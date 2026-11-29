@@ -68,7 +68,7 @@ it('uses the same signed Runtime publication for approved MCP creation and patch
     allowed: () => true, selfId: () => app.getSelf().id, getCatalog: app.getCatalog, saveProject: app.saveProject, changed: vi.fn(),
   })
   const request = (name: string, args: JsonObject): ConfirmRequest => ({
-    name, arguments: args, requestId: 1, signal: new AbortController().signal, definition: { inputSchema: { type: 'object' } },
+    name, arguments: args, requestId: 1, risk: name === 'project.update' ? 'destructive' : 'write', signal: new AbortController().signal, definition: { inputSchema: { type: 'object' } },
   })
   async function save(req: ConfirmRequest) {
     const confirmation = writer.confirm(req, 'gateway-fingerprint')

@@ -66,7 +66,7 @@ it('dismisses the visible dialog on timeout and never publishes', async () => {
   vi.useFakeTimers()
   try {
     const pending = writer.confirm({ name: 'project.create', arguments: { title: 'Game', summary: 'Summary' },
-      requestId: 1, signal: new AbortController().signal, definition: { inputSchema: { type: 'object' } } }, approval.fingerprint)
+      requestId: 1, risk: 'write', signal: new AbortController().signal, definition: { inputSchema: { type: 'object' } } }, approval.fingerprint)
     expect(host.querySelector('dialog')?.open).toBe(true)
     await act(async () => { await vi.advanceTimersByTimeAsync(APPROVAL_TIMEOUT_MS) })
     expect(await pending).toBe(false)

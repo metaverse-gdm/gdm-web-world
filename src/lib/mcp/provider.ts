@@ -104,7 +104,10 @@ export function createMcpController(preferences: ReturnType<typeof createLocalPr
     if (!active || !view.ready || view.busy) return
     update({ busy: true, operationError: false })
     try { await operation(active) }
-    catch { if (provider === active) update({ operationError: true }) }
+    catch (error) {
+      console.warn('[mcp] operation failed', error)
+      if (provider === active) update({ operationError: true })
+    }
     finally { if (provider === active) update({ busy: false }) }
   }
   const unsubscribe = preferences.subscribe(sync)

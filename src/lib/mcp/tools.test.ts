@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { McpServer } from '@tik-choco/mistlib-mcp/mcp'
+import { DEFINITION_DIGEST_META, definitionDigest, McpServer } from '@tik-choco/mistlib-mcp/mcp'
 import { MCP_VERSION, publicToolName } from '@tik-choco/mistlib-mcp/wire'
 import { createDidIdentity } from '../../crypto/didIdentity'
 import { approve, PROJECT_ID, revoke, upsert } from '../../test/fixtures'
@@ -20,7 +20,11 @@ async function rpc(method: string, params: object = {}) {
   await vi.waitFor(() => expect(responses.some(response => response.id === id)).toBe(true))
   return responses.find(response => response.id === id)!
 }
-const call = (name: string, args: object = {}) => rpc('tools/call', { name, arguments: args })
+const call = (name: string, args: object = {}) => {
+  const tool = server.catalog().find(tool => tool.name === name)
+  return rpc('tools/call', { name, arguments: args,
+    _meta: { [DEFINITION_DIGEST_META]: tool && definitionDigest(name, tool) } })
+}
 
 beforeEach(async () => {
   const root = await createDidIdentity()
