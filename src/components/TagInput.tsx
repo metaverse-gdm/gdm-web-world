@@ -1,6 +1,9 @@
 import { useId, useRef, useState } from 'preact/hooks'
+import type { ComponentProps } from 'preact'
 import { useMessages } from '../i18n'
 import { LIMITS } from '../lib/wires'
+import { Icon } from './Icon'
+import { InfoHint } from './InfoHint'
 
 const separators = /[,、]/
 export function mergeTags(tags: readonly string[], input: string): string[] {
@@ -9,8 +12,13 @@ export function mergeTags(tags: readonly string[], input: string): string[] {
   return [...new Set([...tags, ...additions])].slice(0, LIMITS.tags)
 }
 
-export function TagInput({ tags, pending, onChange, onPendingChange }: {
+export function TagInput({ tags, pending, onChange, onPendingChange, label, placeholder, labelIcon, hint,
+  maxLength = LIMITS.tag, maxCount = LIMITS.tags, merge = mergeTags, display = tag => tag,
+  removeLabel, suggestions }: {
   tags: string[]; pending: string; onChange(tags: string[]): void; onPendingChange(text: string): void
+  label?: string; placeholder?: string; maxLength?: number; maxCount?: number; labelIcon?: ComponentProps<typeof Icon>['name']; hint?: string
+  merge?(tags: readonly string[], input: string): string[]; display?(tag: string): string
+  removeLabel?(label: string): string; suggestions?: readonly string[]
 }) {
   const t = useMessages()
   const id = useId()
@@ -18,10 +26,10 @@ export function TagInput({ tags, pending, onChange, onPendingChange }: {
   const composing = useRef(false)
   const [selected, setSelected] = useState<string>()
   const [leaving, setLeaving] = useState<{ tag: string; index: number }[]>([])
-  const atLimit = tags.length >= LIMITS.tags
+  const atLimit = tags.length >= maxCount
 
   function commit(text: string) {
-    const next = mergeTags(tags, text)
+    const next = merge(tags, text)
     if (next.length !== tags.length) {
       setLeaving(previous => previous.filter(({ tag }) => !next.includes(tag)))
       onChange(next)
@@ -46,16 +54,16 @@ export function TagInput({ tags, pending, onChange, onPendingChange }: {
   const chips = tags.map(tag => ({ tag, removed: false }))
   for (const { tag, index } of [...leaving].reverse()) chips.splice(index, 0, { tag, removed: true })
   return <div class="tag-editor">
-    <label htmlFor={id}>{t.tags}</label>
-    <div class="tag-input" onClick={event => { if (!(event.target instanceof HTMLButtonElement)) input.current?.focus() }}>
+    <div class="field-label"><label htmlFor={id}><span class="field-label">{labelIcon && <Icon name={labelIcon} />}{label ?? t.tags}</span></label>{hint && <InfoHint>{hint}</InfoHint>}</div>
+    <div class="tag-input" onClick={event => { if (!(event.target instanceof Element && event.target.closest('button'))) input.current?.focus() }}>
       {chips.map(({ tag, removed }) => <span class="tag-chip" key={tag} data-selected={selected === tag}
         data-leaving={removed} aria-hidden={removed || undefined} onAnimationEnd={event => {
           if (removed && event.target === event.currentTarget) setLeaving(previous => previous.filter(chip => chip.tag !== tag))
         }}>
-        <span>{tag}</span><button type="button" aria-label={t.removeTag(tag)} disabled={removed}
-          onClick={() => remove(tag)}>×</button>
+        <span>{display(tag)}</span><button type="button" aria-label={(removeLabel ?? t.removeTag)(display(tag))} disabled={removed}
+          onClick={() => remove(tag)}><Icon name="close" /></button>
       </span>)}
-      <input id={id} ref={input} value={pending} maxLength={LIMITS.tag} readOnly={atLimit} aria-describedby={id + '-count'}
+      <input id={id} ref={input} value={pending} placeholder={atLimit ? undefined : placeholder} maxLength={maxLength} readOnly={atLimit} aria-describedby={id + '-count'}
         onInput={event => edit(event.currentTarget.value, composing.current || event.isComposing)}
         onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={event => { composing.current = false; edit(event.currentTarget.value) }}
@@ -80,7 +88,12 @@ export function TagInput({ tags, pending, onChange, onPendingChange }: {
             else setSelected(last)
           }
         }} />
-      <span class="tag-count muted" id={id + '-count'}>{tags.length}/{LIMITS.tags}</span>
+      <span class="tag-count muted" id={id + '-count'}>{tags.length}/{maxCount}</span>
     </div>
+    {suggestions && <div class="tag-suggestions">
+      {suggestions.map(tag => <button type="button" key={tag} value={tag}
+        disabled={atLimit || merge(tags, tag).length === tags.length}
+        onClick={() => commit([pending, tag].join(','))}><Icon name="plus" />{display(tag)}</button>)}
+    </div>}
   </div>
 }

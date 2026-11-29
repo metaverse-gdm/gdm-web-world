@@ -5,6 +5,8 @@
 .media-editor-count { font-variant-numeric: tabular-nums; }
 .media-editor-url { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .media-editor-url .error { grid-column: 1 / -1; }
+.media-url-pending { grid-column: 1 / -1; justify-content: end; }
+.media-url-pending .error { flex: 1 1 180px; }
 .media-editor-url button svg { width: 16px; height: 16px; flex-shrink: 0; }
 .media-editor-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 172px), 1fr));

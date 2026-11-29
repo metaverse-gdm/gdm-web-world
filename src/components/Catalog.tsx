@@ -1,6 +1,6 @@
 import { useContext, useMemo, useRef, useState } from 'preact/hooks'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
-import { compareStrings } from '../lib/wireSign'
+import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
 import { EmptyState } from './common'
@@ -19,17 +19,14 @@ export function CatalogPage({ projects, displayNameFor, avatarFor, groupFor, tra
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const [tag, setTag] = useState('')
+  const [recruitingOnly, setRecruitingOnly] = useState(false)
   const [sort, setSort] = useState<'createdAt' | 'updatedAt'>('updatedAt')
   const entries = useMemo(() => [...projects.values()], [projects])
   const tags = useMemo(() => [...new Set(entries.flatMap(project => project.tags))].sort((a, b) => a.localeCompare(b, locale)), [entries, locale])
   const tagOptions = useMemo(() => [{ value: '', label: t.allTags }, ...tags.map(value => ({ value, label: value }))], [tags, t.allTags])
   const activeTag = tags.includes(tag) ? tag : ''
-  const text = query.trim().toLocaleLowerCase(locale)
-  const shown = useMemo(() => entries.filter(project => (!activeTag || project.tags.includes(activeTag))
-    && (!text || [project.title, project.summary, ...project.tags,
-      ...Object.values(project.translations ?? {}).flatMap(({ title, summary }) => [title, summary]),
-    ].some(field => field.toLocaleLowerCase(locale).includes(text))))
-    .sort((a, b) => b[sort] - a[sort] || compareStrings(a.projectId, b.projectId)), [entries, activeTag, text, sort, locale])
+  const shown = useMemo(() => searchProjects(entries, { query, tag: activeTag, sort, locale, recruitingOnly }),
+    [entries, activeTag, query, sort, locale, recruitingOnly])
   const order = useMemo(() => shown.map(project => project.projectId).join(','), [shown])
 
   return <>
@@ -45,6 +42,9 @@ export function CatalogPage({ projects, displayNameFor, avatarFor, groupFor, tra
       <Select<'createdAt' | 'updatedAt'> ariaLabel={t.sort} value={sort} onChange={setSort} options={[
         { value: 'updatedAt', label: t.updatedFirst }, { value: 'createdAt', label: t.createdFirst },
       ]} />
+      <label class="check-row recruitment-filter">
+        <input type="checkbox" checked={recruitingOnly} onChange={event => setRecruitingOnly(event.currentTarget.checked)} />{t.recruitment.only}
+      </label>
     </div>
     <span class="sr-only" role="status">{t.results(shown.length)}</span>
     <ProjectGrid projects={shown} order={order} label={label ?? t.catalog} displayNameFor={displayNameFor} avatarFor={avatarFor} groupFor={groupFor}
@@ -52,7 +52,7 @@ export function CatalogPage({ projects, displayNameFor, avatarFor, groupFor, tra
     {shown.length === 0 && (entries.length === 0
       ? <EmptyState message={emptyMessage ?? t.noProjects} />
       : <EmptyState message={t.noMatches}>
-          <button type="button" onClick={() => { setTag(''); setQuery('') }}>{t.clearFilters}</button>
+          <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false) }}>{t.clearFilters}</button>
         </EmptyState>)}
   </>
 }

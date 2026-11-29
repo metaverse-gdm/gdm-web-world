@@ -1,0 +1,152 @@
+import { toolResult } from '@tik-choco/mistlib-mcp/mcp'
+import type { JsonObject, JsonSchema, Provider, ToolDefinition, ToolHandler } from '@tik-choco/mistlib-mcp'
+import { projectGroup } from '../catalogStore'
+import type { Catalog, GroupView } from '../catalogStore'
+import { searchProjects } from '../projectSearch'
+import { compareStrings } from '../wireSign'
+import { LIMITS, personId, validId } from '../wires'
+import type { ProjectRecord } from '../wires'
+import { createProperties, updateProperties } from './write'
+import type { createProjectWriter } from './write'
+
+export const MCP_NAMESPACE = 'gdm-world'
+export const MAX_PAGE_SIZE = 50
+export const MAX_OUTPUT_BYTES = 64 * 1024
+const DEFAULT_PAGE_SIZE = 20
+const encoder = new TextEncoder()
+const bytes = (value: JsonObject) => encoder.encode(JSON.stringify(value)).length
+const pageProperties = {
+  offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+  limit: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE },
+}
+const sortProperty = { type: 'string', enum: ['updatedAt', 'createdAt'] }
+const schema = (properties: JsonObject, required: string[] = []): JsonSchema => ({
+  type: 'object', properties, required, additionalProperties: false,
+})
+const definition = (description: string, inputSchema: JsonSchema): ToolDefinition => ({
+  description, inputSchema, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+})
+const error = (text: string) => toolResult({ content: [{ type: 'text', text }], isError: true })
+
+function page<T>(entries: readonly T[], args: JsonObject, project: (entry: T) => JsonObject) {
+  const offset = (args.offset as number | undefined) ?? 0
+  const limit = (args.limit as number | undefined) ?? DEFAULT_PAGE_SIZE
+  const items: JsonObject[] = []
+  const result = (): JsonObject => ({
+    items, total: entries.length, offset, nextOffset: offset + items.length < entries.length ? offset + items.length : null,
+  })
+  for (const entry of entries.slice(offset, offset + limit)) {
+    items.push(project(entry))
+    if (bytes(result()) > MAX_OUTPUT_BYTES) {
+      items.pop()
+      break
+    }
+  }
+  return result()
+}
+
+function projectSummary(catalog: Catalog, project: ProjectRecord): JsonObject {
+  const group = projectGroup(catalog, project)
+  return {
+    id: project.projectId, title: project.title, summary: project.summary, tags: project.tags,
+    createdAt: project.createdAt, updatedAt: project.updatedAt, recruiting: !!project.recruitment,
+    ...(project.lang ? { lang: project.lang } : {}),
+    ...(group ? { groupId: group.record.groupId } : {}),
+  }
+}
+
+function projectDetail(catalog: Catalog, project: ProjectRecord): JsonObject {
+  const authorId = personId(project)
+  const authorName = catalog.profiles.get(authorId)?.displayName
+  return {
+    ...projectSummary(catalog, project), description: project.description,
+    authorId, ...(authorName ? { authorName } : {}),
+    ...(project.translations ? { translations: project.translations } : {}),
+    ...(project.url ? { url: project.url } : {}), ...(project.repoUrl ? { repoUrl: project.repoUrl } : {}),
+    ...(project.thumbnailCid ? { thumbnailCid: project.thumbnailCid } : {}),
+    ...(project.thumbnailUrl ? { thumbnailUrl: project.thumbnailUrl } : {}),
+    ...(project.media ? { media: project.media } : {}),
+    recruitment: project.recruitment ?? null,
+  }
+}
+
+function groupSummary({ record, members }: GroupView): JsonObject {
+  return {
+    id: record.groupId, name: record.name, bio: record.bio ?? '', memberCount: members.length,
+    createdAt: record.createdAt, updatedAt: record.updatedAt,
+    ...(record.avatarCid ? { avatarCid: record.avatarCid } : {}),
+  }
+}
+
+/** Only publish the live, verified catalog, not raw wires, local drafts or approval requests. */
+export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, getCatalog: () => Catalog) {
+  function register(name: string, def: ToolDefinition, handler: ToolHandler) {
+    provider.registerTool(name, def, (args, context) => {
+      context.signal.throwIfAborted()
+      return handler(args, context)
+    })
+  }
+  register('project.list', definition('List published projects, newest first, with offset pagination.', schema({
+    ...pageProperties, sort: sortProperty,
+  })), args => {
+    const catalog = getCatalog()
+    return page(searchProjects(catalog.projects.values(), { sort: args.sort as 'updatedAt' | 'createdAt' | undefined }), args,
+      project => projectSummary(catalog, project))
+  })
+  register('project.search', definition('Search published projects by title, summary (including translations), tags and recruitment.', schema({
+    ...pageProperties, sort: sortProperty, query: { type: 'string', maxLength: LIMITS.summary },
+    tag: { type: 'string', maxLength: LIMITS.tag }, recruitingOnly: { type: 'boolean' },
+  })), args => {
+    const catalog = getCatalog()
+    return page(searchProjects(catalog.projects.values(), {
+      query: args.query as string | undefined, tag: args.tag as string | undefined,
+      recruitingOnly: args.recruitingOnly as boolean | undefined, sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
+    }), args, project => projectSummary(catalog, project))
+  })
+  register('project.get', definition('Get a published project by ID, including its public recruitment information.', schema({
+    id: { type: 'string', minLength: 36, maxLength: 36 },
+  }, ['id'])), args => {
+    if (!validId(args.id)) return error('Invalid project ID')
+    const catalog = getCatalog()
+    const project = catalog.projects.get(args.id)
+    if (!project) return error('Project not found')
+    const result = projectDetail(catalog, project)
+    return bytes(result) <= MAX_OUTPUT_BYTES ? result : error('Project detail exceeds output size limit')
+  })
+  register('group.list', definition('List published groups with their current member counts, with offset pagination.', schema(pageProperties)), args => {
+    const groups = [...getCatalog().groups.values()].sort((a, b) => b.record.updatedAt - a.record.updatedAt
+      || compareStrings(a.record.groupId, b.record.groupId))
+    return page(groups, args, groupSummary)
+  })
+}
+
+export function registerWriteTools(provider: Pick<Provider, 'registerTool'>, getCatalog: () => Catalog, writer: ReturnType<typeof createProjectWriter>) {
+  const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  const handler: ToolHandler = async (_args, context) => {
+    try {
+      const projectId = await writer.publish(context)
+      const catalog = getCatalog()
+      const project = catalog.projects.get(projectId)
+      if (!project) return error('Published project is not currently visible')
+      const result = { projectId, ...projectDetail(catalog, project) }
+      return bytes(result) <= MAX_OUTPUT_BYTES ? result : error('Project detail exceeds output size limit')
+    } catch {
+      return error('Project could not be saved; confirmation, permission or project state changed')
+    }
+  }
+  const removeCreate = provider.registerTool('project.create', {
+    description: 'Publish a new project after explicit browser confirmation. Title and summary are required; description and tags default to empty. Media and thumbnail URLs must use HTTPS.',
+    inputSchema: schema(createProperties, ['title', 'summary']), annotations,
+  }, handler)
+  try {
+    const removeUpdate = provider.registerTool('project.update', {
+      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change; null clears an optional field, including recruitment. Nested objects and arrays replace the whole field.',
+      inputSchema: { ...schema(updateProperties, ['projectId']), minProperties: 2 },
+      annotations: { ...annotations, destructiveHint: true },
+    }, handler)
+    return () => { removeUpdate(); removeCreate() }
+  } catch (reason) {
+    removeCreate()
+    throw reason
+  }
+}

@@ -1,11 +1,12 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { LanguageContext, messages } from '../i18n'
+import { LanguageContext, languages, messages } from '../i18n'
 import type { ProjectFields } from '../lib/wires'
 import { ProjectCardView } from './ProjectCard'
 import { ProjectDetailBody } from './ProjectDetail'
 import { ProjectPreviewDialog } from './ProjectPreview'
+import { ToastContext } from './Toast'
 
 const t = messages.en
 const imageUrl = 'https://example.com/train.png'
@@ -182,4 +183,49 @@ it('closes on a backdrop press, but not a click or drag originating in the panel
   })
   expect(onClose).toHaveBeenCalledTimes(1)
   expect(dialog().open).toBe(false)
+})
+
+it.each(languages)('shows the recruiting badge, translated roles, Markdown and a contact link in %s', language => {
+  const labels = messages[language].recruitment
+  const contact = 'https://example.com/apply'
+  const data = { fields: { ...fields, recruitment: { roles: ['programmer', 'writer', 'Animator', 'その他担当', 'constructor', 'other'], description: '**Join us**', contact } }, updatedAt, authorDid, authorName }
+  act(() => render(<LanguageContext.Provider value={language}><ProjectDetailBody {...data} /><ProjectCardView {...data} /></LanguageContext.Provider>, host))
+  expect(host.querySelector('.work-card .recruitment-badge')?.textContent).toBe(labels.active)
+  expect([...host.querySelectorAll('.recruitment-details .work-tags li')].map(li => li.textContent)).toEqual([labels.roleNames.programmer, labels.roleNames.writer, 'Animator', 'その他担当', 'constructor', labels.roleNames.other])
+  expect(host.querySelector('.recruitment-description strong')?.textContent).toBe('Join us')
+  const link = host.querySelector<HTMLAnchorElement>('.recruitment-details a.button')!
+  expect(link.getAttribute('href')).toBe(contact)
+  expect(link.textContent).toContain(labels.apply)
+  expect(link.target).toBe('_blank')
+  expect(link.rel).toBe('noopener noreferrer')
+})
+
+it.each(['team@example.com', 'javascript:alert(1)'])('renders non-HTTP contact as plain text, not a link (%s)', contact => {
+  const data = { fields: { ...fields, recruitment: { roles: [], description: '', contact } }, updatedAt, authorDid, authorName }
+  act(() => render(<ProjectDetailBody {...data} />, host))
+  expect(host.querySelector('.recruitment-contact bdi')?.textContent).toBe(contact)
+  expect(host.querySelector('.recruitment-details a')).toBeNull()
+  expect(host.querySelector('.recruitment-contact button')).not.toBeNull()
+})
+
+it('copies a text contact without opening a URL and reports success', async () => {
+  const contact = 'team@example.com'
+  const data = { fields: { ...fields, recruitment: { roles: [], description: '', contact } }, updatedAt, authorDid, authorName }
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  const showToast = vi.fn()
+  try {
+    act(() => render(<LanguageContext.Provider value="en"><ToastContext.Provider value={showToast}>
+      <ProjectDetailBody {...data} />
+    </ToastContext.Provider></LanguageContext.Provider>, host))
+    await act(async () => host.querySelector<HTMLButtonElement>('.recruitment-contact button')!.click())
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(contact)
+    expect(showToast).toHaveBeenCalledExactlyOnceWith({ message: t.copied, kind: 'status' })
+  } finally { writeText.mockRestore() }
+})
+
+it('renders legacy projects with no recruitment UI', () => {
+  const data = { fields, updatedAt, authorDid, authorName }
+  act(() => render(<><ProjectDetailBody {...data} /><ProjectCardView {...data} /></>, host))
+  expect(host.querySelector('.recruitment-details')).toBeNull()
+  expect(host.querySelector('.recruitment-badge')).toBeNull()
 })

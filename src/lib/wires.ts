@@ -10,6 +10,7 @@ import { isSignature, verifyWire } from './wireSign'
 
 export const LIMITS = {
   title: 100, summary: 240, description: 4000, url: 512, tags: 8, tag: 24,
+  recruitmentRole: 24, recruitmentRoles: 8, recruitmentDescription: 1000, recruitmentContact: 512,
   // Leave room for mistlib's framing within its 64 KiB transport limit.
   displayName: 48, bio: 1000, request: 600, note: 240, wireBytes: 63 * 1024, recordBytes: 56 * 1024, syncKeys: 128, syncRecords: 64,
   statsProjects: 200, statsBytes: 10 * 1024, groupName: 48, groupMembers: 50, media: 12,
@@ -25,6 +26,9 @@ export type ProjectText = { title: string; summary: string; description: string 
  * The first entry is the project's cover.
  */
 export type MediaItem = { cid: string; thumb?: string } | { url: string }
+export const recruitmentRoles = ['programmer', 'graphics', 'sound', 'planner', 'writer', 'tester', 'other'] as const
+export type RecruitmentRole = typeof recruitmentRoles[number]
+export type ProjectRecruitment = { roles: string[]; description: string; contact?: string }
 export type ProjectFields = ProjectText & {
   lang?: Language; translations?: Partial<Record<Language, ProjectText>>
   url?: string; repoUrl?: string; tags: string[]; thumbnailCid?: string; thumbnailUrl?: string
@@ -32,6 +36,8 @@ export type ProjectFields = ProjectText & {
   media?: MediaItem[]
   /** Shown under the group only while the author is one of its current members. */
   groupId?: string
+  /** Present only while the project is recruiting. */
+  recruitment?: ProjectRecruitment
 }
 type ProjectUpsert = ProjectFields & {
   type: 'gdmw:project-upsert'; projectId: string; createdAt: number; updatedAt: number; rev: number
@@ -136,7 +142,18 @@ export function validMediaList(value: unknown, draft = false): value is MediaIte
     && value.every(item => validMediaItem(item, draft))
 }
 
-const projectKeys = ['title', 'summary', 'description', 'lang', 'translations', 'url', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId']
+export function validRecruitment(value: unknown, draft = false): boolean {
+  return isObject(value) && hasOnly(value, draft ? ['enabled', 'roles', 'description', 'contact'] : ['roles', 'description', 'contact'])
+    && (!draft || typeof value.enabled === 'boolean')
+    && Array.isArray(value.roles) && value.roles.length <= LIMITS.recruitmentRoles
+    && value.roles.every(role => bounded(role, LIMITS.recruitmentRole) && role.trim() === role)
+    && new Set(value.roles.map(role => role.toLowerCase())).size === value.roles.length
+    && bounded(value.description, LIMITS.recruitmentDescription, true)
+    && (value.contact === undefined || bounded(value.contact, LIMITS.recruitmentContact, draft)
+      && (draft || value.contact.trim() === value.contact))
+}
+
+const projectKeys = ['title', 'summary', 'description', 'lang', 'translations', 'url', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment']
 export function validProjectFields(value: Record<string, unknown>): boolean {
   return validProjectText(value, false) && validProjectLanguages(value)
     && (value.url === undefined || isHttpUrl(value.url))
@@ -148,6 +165,7 @@ export function validProjectFields(value: Record<string, unknown>): boolean {
     && (value.thumbnailUrl === undefined || value.thumbnailCid === undefined && isHttpsUrl(value.thumbnailUrl))
     && (value.media === undefined || validMediaList(value.media))
     && (value.groupId === undefined || validId(value.groupId))
+    && (value.recruitment === undefined || validRecruitment(value.recruitment))
 }
 
 export function validGroupFields(value: Record<string, unknown>): boolean {

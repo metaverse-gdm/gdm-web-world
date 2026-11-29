@@ -8,6 +8,7 @@ import { createLocalPreferences, emptyDraft } from '../lib/localPreferences'
 import type { Draft } from '../lib/localPreferences'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
+import { LIMITS } from '../lib/wires'
 import { PROJECT_ID, projectFields } from '../test/fixtures'
 import { ProjectForm } from './ProjectForm'
 import { translateProjectText } from '../lib/ai/translate'
@@ -49,24 +50,164 @@ function setup(project?: ProjectRecord, draft?: Draft) {
   return { preferences, saveProject }
 }
 
+const sectionTab = (section: string) => host.querySelector<HTMLButtonElement>(`.project-form-tabs [id$="-${section}"]`)!
+const sectionPanel = (section: string) => host.querySelector<HTMLElement>(`.project-form-panel[id$="-${section}"]`)!
+function openSection(section: string) {
+  act(() => sectionTab(section).click())
+  expect(sectionPanel(section).hidden).toBe(false)
+}
+
 function type(selector: string, value: string) {
   const input = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!
+  const panel = input.closest<HTMLElement>('.project-form-panel')
+  if (panel?.hidden) openSection(panel.id.split('-').at(-1)!)
   act(() => {
     input.value = value
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
   })
 }
 
-const activePanel = '[role="tabpanel"]:not([hidden])'
+const activePanel = '.post-languages [role="tabpanel"]:not([hidden])'
 const tab = (lang: string) => host.querySelector<HTMLButtonElement>(`[role="tab"][lang="${lang}"]`)!
 const submit = () => act(async () => {
   host.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }))
+})
+
+it('shows only the selected section and keeps common actions available in every section', () => {
+  setup()
+  expect(sectionTab('basic').getAttribute('aria-selected')).toBe('true')
+  for (const section of ['basic', 'media', 'links', 'recruitment']) {
+    openSection(section)
+    for (const panel of host.querySelectorAll<HTMLElement>('.project-form-panel')) {
+      expect(panel.hidden).toBe(panel !== sectionPanel(section))
+    }
+    const selected = sectionTab(section)
+    expect(selected.getAttribute('aria-selected')).toBe('true')
+    expect(selected.getAttribute('aria-controls')).toBe(sectionPanel(section).id)
+    expect(sectionPanel(section).getAttribute('aria-labelledby')).toBe(selected.id)
+    expect(selected.tabIndex).toBe(0)
+    expect(host.querySelectorAll('.project-form-tabs [tabindex="0"]')).toHaveLength(1)
+    expect(host.querySelector('button[type="submit"]')?.closest('[role="tabpanel"]')).toBeNull()
+    expect(button('Preview').closest('[role="tabpanel"]')).toBeNull()
+  }
+})
+
+it('moves and focuses section tabs with arrows, Home and End without changing the language tab', () => {
+  setup()
+  act(() => tab('ja').click())
+  const key = (from: string, pressed: string, to: string) => {
+    sectionTab(from).focus()
+    act(() => { sectionTab(from).dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(sectionTab(to))
+    expect(sectionTab(to).getAttribute('aria-selected')).toBe('true')
+    expect(sectionPanel(to).hidden).toBe(false)
+  }
+  key('basic', 'ArrowRight', 'media')
+  key('media', 'ArrowLeft', 'basic')
+  key('basic', 'ArrowLeft', 'recruitment')
+  key('recruitment', 'ArrowRight', 'basic')
+  key('basic', 'End', 'recruitment')
+  key('recruitment', 'Home', 'basic')
+  expect(tab('ja').getAttribute('aria-selected')).toBe('true')
+})
+
+it('keeps draft text, pending tags and roles, gallery and pending media URL across sections', async () => {
+  const { preferences, saveProject } = setup()
+  type(activePanel + ' input', 'Title')
+  type(activePanel + ' textarea', 'Summary')
+  type('.tag-input input', 'Pending tag')
+  openSection('media')
+  type('.media-editor-url input', 'https://example.com/image.png')
+  act(() => button('Add').click())
+  type('.media-editor-url input', 'https://example.com/video.mp4')
+  openSection('links')
+  type('input[type="url"]', 'https://example.com/game')
+  openSection('recruitment')
+  act(() => recruitmentSwitch().click())
+  expect(sectionTab('recruitment').querySelector('.project-tab-active')).not.toBeNull()
+  type('.recruitment-editor .tag-input input', 'Pending role')
+  type('textarea[name="recruitment-description"]', 'Join us')
+  openSection('basic')
+  expect(host.querySelector<HTMLInputElement>(activePanel + ' input')?.value).toBe('Title')
+  expect(host.querySelector<HTMLInputElement>('.tag-input input')?.value).toBe('Pending tag')
+  openSection('media')
+  expect(host.querySelector<HTMLInputElement>('.media-editor-url input')?.value).toBe('https://example.com/video.mp4')
+  expect(sectionPanel('media').querySelectorAll('.media-editor-tile')).toHaveLength(1)
+  openSection('recruitment')
+  expect(roleInput().value).toBe('Pending role')
+  expect(createLocalPreferences().get().drafts.new.value).toMatchObject({
+    title: 'Title', summary: 'Summary', url: 'https://example.com/game',
+    media: [{ url: 'https://example.com/image.png' }], recruitment: { enabled: true, description: 'Join us' },
+  })
+  expect(preferences.get().drafts.new.value?.summary).toBe('Summary')
+  await submit()
+  expect(saveProject).not.toHaveBeenCalled()
+  expect(sectionPanel('media').hidden).toBe(false)
+  expect(sectionTab('media').dataset.error).toBe('true')
+  expect(host.querySelector('.media-url-pending [role="alert"]')?.textContent).toContain('not been added')
+  expect(document.activeElement).toBe(host.querySelector('.media-editor-url input'))
+  act(() => button('Discard').click())
+  expect(sectionTab('media').dataset.error).toBe('false')
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    tags: ['Pending tag'], recruitment: { roles: ['Pending role'], description: 'Join us' },
+    media: [{ url: 'https://example.com/image.png' }],
+  }), undefined)
+})
+
+it('commits a focused tag on blur when moving to another section, without losing it from the draft', () => {
+  const { preferences } = setup()
+  const input = sectionPanel('basic').querySelector<HTMLInputElement>('.tag-input input')!
+  input.focus()
+  type('.tag-input input', 'Blur tag')
+  act(() => { sectionTab('media').focus() })
+  openSection('media')
+  expect(preferences.get().drafts.new.value?.tags).toBe('Blur tag')
+  openSection('basic')
+  expect(sectionPanel('basic').querySelector('.tag-chip > span')?.textContent).toBe('Blur tag')
+})
+
+it('marks all invalid sections and reveals and focuses the first invalid field in section order', async () => {
+  const { saveProject } = setup()
+  type('input[type="url"]', 'invalid')
+  type('input[id$="-repoUrl"]', 'ftp://example.com/repo')
+  type('.media-editor-url input', 'http://example.com/image.png')
+  act(() => button('Add').click())
+  expect(sectionTab('media').dataset.error).toBe('true')
+  openSection('recruitment')
+  await submit()
+  expect(sectionTab('basic').dataset.error).toBe('true')
+  expect(sectionTab('links').dataset.error).toBe('true')
+  expect(sectionPanel('basic').hidden).toBe(false)
+  expect(document.activeElement).toBe(host.querySelector(activePanel + ' input'))
+  type(activePanel + ' input', 'Title')
+  type(activePanel + ' textarea', 'Summary')
+  expect(sectionTab('basic').dataset.error).toBe('false')
+  await submit()
+  expect(sectionPanel('media').hidden).toBe(false)
+  expect(document.activeElement).toBe(host.querySelector('.media-editor-url input'))
+  type('.media-editor-url input', 'https://example.com/image.png')
+  act(() => button('Add').click())
+  expect(sectionTab('media').dataset.error).toBe('false')
+  await submit()
+  expect(sectionPanel('links').hidden).toBe(false)
+  expect(document.activeElement).toBe(host.querySelector('input[id$="-url"]'))
+  type('input[id$="-url"]', 'https://example.com')
+  await submit()
+  expect(sectionTab('links').dataset.error).toBe('true')
+  expect(document.activeElement).toBe(host.querySelector('input[id$="-repoUrl"]'))
+  expect(saveProject).not.toHaveBeenCalled()
+  type('input[id$="-repoUrl"]', 'https://example.com/repo')
+  expect(sectionTab('links').dataset.error).toBe('false')
+  await submit()
+  expect(saveProject).toHaveBeenCalledOnce()
 })
 
 it('publishes a project without a URL and clears its draft', async () => {
   const { preferences, saveProject } = setup()
   type(activePanel + ' input', 'Game without a website')
   type(activePanel + ' textarea', 'A work in progress')
+  openSection('links')
   const url = host.querySelector<HTMLInputElement>('input[type="url"]')!
   expect(url.required).toBe(false)
   expect(url.value).toBe('')
@@ -74,6 +215,7 @@ it('publishes a project without a URL and clears its draft', async () => {
   await submit()
   expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Game without a website', summary: 'A work in progress' }), undefined)
   expect(saveProject.mock.calls[0][0]).not.toHaveProperty('url')
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('recruitment')
   expect(preferences.get().drafts.new.value).toBeNull()
   expect(resolvePreviewImage).not.toHaveBeenCalled()
 })
@@ -91,6 +233,7 @@ it('still rejects a malformed URL when one is entered', async () => {
 it('allows editing a project without a URL and removing an existing URL', async () => {
   const project = { ...projectFields, url: undefined, projectId: PROJECT_ID } as ProjectRecord
   const { saveProject } = setup(project)
+  openSection('links')
   expect(host.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe('')
   type('input[type="url"]', 'https://example.com/game')
   type('input[type="url"]', '')
@@ -107,6 +250,10 @@ function configureAi() {
 }
 
 const button = (label: string) => [...host.querySelectorAll('button')].find(element => element.textContent === label)!
+function translate(label: string) {
+  button('AI translate').click()
+  button(label).click()
+}
 const translated = { title: '中文标题', summary: '中文概要', description: '# 说明' }
 
 it('fills the selected target tab as a draft and keeps the primary language', async () => {
@@ -116,7 +263,7 @@ it('fills the selected target tab as a draft and keeps the primary language', as
   type(activePanel + ' input', 'English title')
   type(activePanel + ' textarea', 'English summary')
   act(() => tab('zh-Hans').click())
-  await act(async () => { button('AI translate from English').click(); await vi.dynamicImportSettled() })
+  await act(async () => { translate('AI translate from English'); await vi.dynamicImportSettled() })
   expect(translateProjectText).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'English title' }), 'en', 'zh')
   expect(preferences.get().drafts.new.value).toMatchObject({ lang: 'en', title: 'English title', translations: { zh: translated } })
   expect(host.querySelector<HTMLInputElement>(activePanel + ' input')?.value).toBe(translated.title)
@@ -127,7 +274,7 @@ it('offers a settings link when no model is configured', async () => {
   setup()
   type(activePanel + ' input', 'English title')
   act(() => tab('zh-Hans').click())
-  await act(async () => { button('AI translate from English').click() })
+  await act(async () => { translate('AI translate from English') })
   expect(host.querySelector('a[href="#/settings"]')?.textContent).toBe('Open AI translation settings')
   expect(translateProjectText).not.toHaveBeenCalled()
 })
@@ -138,9 +285,9 @@ it('bulk translates only empty tabs and preserves edits made during the request'
   act(() => preferences.setDraft('new', { ...emptyDraft(), lang: 'en', title: 'Title', summary: 'Summary', translations: { ja: { title: '日本語', summary: '', description: '' } } }))
   let complete!: (value: typeof translated) => void
   vi.mocked(translateProjectText).mockReturnValue(new Promise(resolve => { complete = resolve }))
-  act(() => button('AI translate empty languages').click())
+  act(() => translate('AI translate empty languages'))
   await vi.waitFor(() => expect(translateProjectText).toHaveBeenCalledTimes(1))
-  expect(button('AI translate empty languages').disabled).toBe(true)
+  expect(button('AI translate').disabled).toBe(true)
   expect(host.querySelector('[role="status"]')?.textContent).toContain('Translating')
   type('input[type="url"]', 'https://project.example')
   await act(async () => { complete(translated) })
@@ -154,7 +301,7 @@ it('asks before overwriting existing translations and respects cancellation', as
   act(() => tab('zh-Hans').click())
   const confirm = vi.fn(() => false)
   vi.stubGlobal('confirm', confirm)
-  await act(async () => { button('AI translate from English').click() })
+  await act(async () => { translate('AI translate from English') })
   expect(confirm).toHaveBeenCalledOnce()
   expect(translateProjectText).not.toHaveBeenCalled()
   expect(preferences.get().drafts.new.value?.translations?.zh).toEqual(translated)
@@ -166,7 +313,7 @@ it('translates empty languages sequentially and skips a tab filled during transl
   act(() => preferences.setDraft('new', { ...emptyDraft(), lang: 'en', title: 'Title', summary: 'Summary' }))
   let complete!: (value: typeof translated) => void
   vi.mocked(translateProjectText).mockReturnValueOnce(new Promise(resolve => { complete = resolve })).mockResolvedValue(translated)
-  act(() => button('AI translate empty languages').click())
+  act(() => translate('AI translate empty languages'))
   await vi.waitFor(() => expect(translateProjectText).toHaveBeenCalledTimes(1))
   expect(translateProjectText).toHaveBeenCalledWith(expect.anything(), 'en', 'ja')
   act(() => tab('zh-Hans').click())
@@ -184,7 +331,7 @@ it('opens the incomplete language and publishes the translations and pending tag
   })
   expect(document.activeElement).toBe(tab('zh-Hans'))
   type(activePanel + ' textarea', '中文概要')
-  expect(tab('zh-Hans').dataset.filled).toBe('true')
+  expect(tab('zh-Hans').dataset.state).toBe('partial')
   act(() => tab('en').click())
   type(activePanel + ' input', 'English title')
   type(activePanel + ' textarea', 'English summary')
@@ -207,17 +354,116 @@ it('opens the incomplete language and publishes the translations and pending tag
   expect(saveProject.mock.calls[0][0]).not.toHaveProperty('media')
 })
 
-it('promotes a filled language when the default tab is empty and uses the gallery as the only image editor', async () => {
+it('uses a segmented tablist with keyboard focus and visible, non-color language states', async () => {
+  setup()
+  expect(tab('en').closest('.language-switcher')?.getAttribute('role')).toBe('tablist')
+  expect(tab('en').getAttribute('aria-label')).toContain('Original · Empty')
+  expect(tab('en').dataset.original).toBe('true')
+  expect(tab('en').textContent).toContain('◆')
+  expect(tab('en').textContent).toContain('○')
+  expect(host.textContent).toContain('Original: English')
+  act(() => { tab('en').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })) })
+  expect(document.activeElement).toBe(tab('ja'))
+  expect(tab('ja').tabIndex).toBe(0)
+  type(activePanel + ' input', '日本語')
+  expect(tab('ja').dataset.state).toBe('partial')
+  expect(tab('ja').textContent).toContain('…')
+  type(activePanel + ' textarea', '概要')
+  expect(tab('ja').dataset.state).toBe('complete')
+  expect(tab('ja').textContent).toContain('✓')
+  await submit()
+  expect(tab('en').dataset.state).toBe('error')
+  expect(tab('en').textContent).toContain('!')
+  expect(tab('en').getAttribute('aria-controls')).toBe(host.querySelector(activePanel)?.id)
+  expect(tab('zh-Hans').dataset.state).toBe('empty')
+})
+
+it('swaps the original with a translation without losing any text, then publishes the new original', async () => {
+  const english = { title: 'English', summary: 'English summary', description: 'English details' }
+  const japanese = { title: '日本語', summary: '概要', description: '説明' }
+  const { preferences, saveProject } = setup(undefined, { ...emptyDraft(), ...english, lang: 'en', translations: { ja: japanese, zh: translated }, tags: 'Game' })
+  act(() => tab('ja').click())
+  act(() => button('Set as original').click())
+  expect(host.textContent).toContain('Original: 日本語')
+  expect(preferences.get().drafts.new.value).toMatchObject({ lang: 'ja', ...japanese, translations: { en: english, zh: translated }, tags: 'Game' })
+  expect(preferences.get().drafts.new.value?.translations).not.toHaveProperty('ja')
+  act(() => tab('en').click())
+  expect(host.querySelector<HTMLInputElement>(activePanel + ' input')?.value).toBe(english.title)
+  act(() => tab('zh-Hans').click())
+  expect(host.querySelector<HTMLInputElement>(activePanel + ' input')?.value).toBe(translated.title)
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ lang: 'ja', ...japanese, translations: { en: english, zh: translated } }), undefined)
+})
+
+it('marks title and summary required, makes empty translations optional, and counts description characters per language', () => {
+  setup()
+  expect(host.querySelectorAll(`${activePanel} label .required-mark`)).toHaveLength(2)
+  expect(host.querySelector<HTMLInputElement>(activePanel + ' input')?.required).toBe(true)
+  expect(host.querySelector<HTMLTextAreaElement>(activePanel + ' textarea')?.required).toBe(true)
+  expect(host.querySelector(`${activePanel} .text-count`)?.textContent).toBe(`0/${LIMITS.description}`)
+  type(`${activePanel} textarea[id$="-description"]`, '**Bold**')
+  expect(host.querySelector(`${activePanel} .text-count`)?.textContent).toBe(`8/${LIMITS.description}`)
+  act(() => tab('ja').click())
+  expect(host.querySelector<HTMLInputElement>(activePanel + ' input')?.required).toBe(false)
+  expect(host.querySelector(`${activePanel} .text-count`)?.textContent).toBe(`0/${LIMITS.description}`)
+  type(`${activePanel} textarea[id$="-description"]`, '説明')
+  expect(host.querySelector<HTMLInputElement>(activePanel + ' input')?.required).toBe(true)
+  expect(host.querySelector(`${activePanel} .text-count`)?.textContent).toBe(`2/${LIMITS.description}`)
+  expect(host.querySelector(`${activePanel} .project-description-field .info-hint`)).not.toBeNull()
+  act(() => tab('en').click())
+  expect(host.querySelector(`${activePanel} .text-count`)?.textContent).toBe(`8/${LIMITS.description}`)
+})
+
+it('reveals the media tab for an unadded URL and publishes once it has been added', async () => {
+  const { saveProject } = setup(undefined, { ...emptyDraft(), title: 'Title', summary: 'Summary' })
+  type('.media-editor-url input', 'https://example.com/image.png')
+  openSection('links')
+  await submit()
+  expect(saveProject).not.toHaveBeenCalled()
+  expect(sectionPanel('media').hidden).toBe(false)
+  const input = host.querySelector<HTMLInputElement>('.media-editor-url input')!
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toContain('Add or Discard')
+  act(() => button('Add').click())
+  expect(input.value).toBe('')
+  expect(input.getAttribute('aria-invalid')).toBeNull()
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ media: [{ url: 'https://example.com/image.png' }] }), undefined)
+})
+
+it('keeps one AI translation disclosure with individual and bulk actions on a separate row', () => {
+  setup(undefined, { ...emptyDraft(), title: 'Title', summary: 'Summary' })
+  act(() => tab('ja').click())
+  const trigger = button('AI translate')
+  const options = document.getElementById(trigger.getAttribute('aria-controls')!)!
+  expect(options.hidden).toBe(true)
+  expect(trigger.closest('.language-switcher')).toBeNull()
+  act(() => trigger.click())
+  expect(options.hidden).toBe(false)
+  expect(options.querySelectorAll('button')).toHaveLength(2)
+  act(() => { button('AI translate from English').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(options.hidden).toBe(true)
+  expect(document.activeElement).toBe(trigger)
+})
+
+it('requires explicitly setting a filled language as the original when the default is empty and uses only the gallery', async () => {
   const { saveProject } = setup()
+  openSection('media')
   expect(host.querySelectorAll('input[type="file"]')).toHaveLength(1)
   expect(host.querySelectorAll('input[inputmode="url"]')).toHaveLength(1)
   expect(host.querySelector('.image-url-field, .draft-image')).toBeNull()
+  openSection('basic')
   act(() => tab('ja').click())
   type(activePanel + ' input', '日本語タイトル')
   type(activePanel + ' textarea', '日本語概要')
   type('input[type="url"]', 'https://project.example')
   type('.media-editor-url input', 'https://project.example/image.png')
   act(() => button('Add').click())
+  await submit()
+  expect(saveProject).not.toHaveBeenCalled()
+  expect(tab('en').getAttribute('aria-selected')).toBe('true')
+  act(() => tab('ja').click())
+  act(() => button('Set as original').click())
   await submit()
   expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     lang: 'ja', title: '日本語タイトル', summary: '日本語概要',
@@ -239,7 +485,8 @@ it('migrates a stored draft cover to the first item and saves only the gallery',
   const media = [{ cid, thumb: cid }, { url: galleryUrl }]
   expect(preferences.get().drafts.new.value?.media).toEqual(media)
   expect(preferences.get().drafts.new.value).not.toHaveProperty('thumbnailCid')
-  expect(host.querySelector('.media-editor-tile[data-cover="true"] .media-editor-cover-badge')?.textContent).toBe('Thumbnail')
+  openSection('media')
+  expect(host.querySelector('.media-editor-tile[data-cover="true"] .media-editor-cover-badge')?.textContent).toBe('Cover')
   await submit()
   expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ media }), undefined)
   expect(saveProject.mock.calls[0][0]).not.toHaveProperty('thumbnailCid')
@@ -249,6 +496,7 @@ it('migrates a stored draft cover to the first item and saves only the gallery',
 it('folds a published legacy URL into the gallery when editing and saves no legacy fields', async () => {
   const project = { ...projectFields, projectId: PROJECT_ID, thumbnailUrl: legacyUrl, media: [{ url: galleryUrl }, { url: legacyUrl }] } as ProjectRecord
   const { saveProject } = setup(project)
+  openSection('media')
   expect([...host.querySelectorAll('.media-editor-tile img')].map(img => img.getAttribute('src'))).toEqual([legacyUrl, galleryUrl])
   await submit()
   expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ media: [{ url: legacyUrl }, { url: galleryUrl }] }), PROJECT_ID)
@@ -261,6 +509,7 @@ it('debounces the automatic preview URL and hides the preview when media is adde
   vi.stubGlobal('IntersectionObserver', undefined)
   setup()
   type('input[type="url"]', 'http://example.com/game')
+  openSection('media')
   expect(host.querySelector('.media-editor-auto-cover')).toBeNull()
   await act(async () => { await vi.advanceTimersByTimeAsync(350) })
   expect(host.querySelector('.media-editor-auto-cover')).not.toBeNull()
@@ -285,6 +534,7 @@ it('persists gallery URLs in the draft and includes them when publishing', async
 it('loads the published gallery when editing and omits the emptied gallery on save', async () => {
   const project = { ...projectFields, projectId: PROJECT_ID, media: [{ url: galleryUrl }] } as ProjectRecord
   const { preferences, saveProject } = setup(project)
+  openSection('media')
   expect(host.querySelector('.media-editor-tile img')?.getAttribute('src')).toBe(galleryUrl)
   act(() => host.querySelector<HTMLButtonElement>('.media-editor [data-action="remove"]')!.click())
   expect(preferences.get().drafts[PROJECT_ID].value?.media).toBeUndefined()
@@ -306,6 +556,7 @@ it('omits invalid draft media and blocks publishing until an image upload finish
   let finishThumb!: (cid: string) => void
   vi.mocked(saveMediaImage).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   vi.mocked(saveThumbnail).mockReturnValueOnce(new Promise(resolve => { finishThumb = resolve }))
+  openSection('media')
   const picker = host.querySelector<HTMLInputElement>('.media-editor input[type="file"]')!
   const transfer = new DataTransfer()
   transfer.items.add(new File(['image'], 'gallery.png', { type: 'image/png' }))
@@ -341,4 +592,99 @@ it('previews the unsaved draft without submitting it', () => {
   act(() => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click())
   expect(host.querySelector('dialog')).toBeNull()
   expect(saveProject).not.toHaveBeenCalled()
+})
+
+const recruitmentSwitch = () => host.querySelector<HTMLInputElement>('input[name="recruitment-enabled"]')!
+const recruitmentRole = (role: string) => host.querySelector<HTMLButtonElement>(`.recruitment-editor .tag-suggestions button[value="${role}"]`)!
+const roleInput = () => host.querySelector<HTMLInputElement>('.recruitment-editor .tag-input input')!
+const roleKey = (key: string) => act(() => { roleInput().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
+const removeRole = (role: string) => act(() => host.querySelector<HTMLButtonElement>(`.recruitment-editor button[aria-label="Remove role “${role}”"]:not([disabled])`)!.click())
+
+it('starts with recruitment off, persists the selected roles and text in the draft, and publishes them', async () => {
+  const { preferences, saveProject } = setup()
+  openSection('recruitment')
+  expect(recruitmentSwitch().checked).toBe(false)
+  expect(recruitmentRole('programmer')).toBeNull()
+  expect(host.querySelector('.recruitment-editor .info-hint')).not.toBeNull()
+  type(activePanel + ' input', 'Game')
+  type(activePanel + ' textarea', 'Summary')
+  openSection('recruitment')
+  act(() => recruitmentSwitch().click())
+  act(() => recruitmentRole('programmer').click())
+  act(() => recruitmentRole('sound').click())
+  act(() => recruitmentRole('tester').click())
+  removeRole('Sound')
+  type('.recruitment-editor .tag-input input', '  Level artist  ')
+  roleKey('Enter')
+  type('.recruitment-editor .tag-input input', 'Producer,Lighting')
+  removeRole('Lighting')
+  type('.recruitment-editor .tag-input input', 'プログラマー')
+  roleKey('Enter')
+  type('.recruitment-editor .tag-input input', 'producer')
+  roleKey(',')
+  type('.recruitment-editor .tag-input input', '美术')
+  roleKey('Enter')
+  type('textarea[name="recruitment-description"]', 'Looking for **collaborators**.')
+  type('input[name="recruitment-contact"]', '  https://example.com/apply  ')
+  const expected = { roles: ['programmer', 'tester', 'Level artist', 'Producer', 'graphics'], description: 'Looking for **collaborators**.', contact: 'https://example.com/apply' }
+  expect(createLocalPreferences().get().drafts.new.value?.recruitment).toEqual({ ...expected, enabled: true, contact: '  https://example.com/apply  ' })
+  act(() => recruitmentSwitch().click())
+  expect(recruitmentRole('programmer')).toBeNull()
+  act(() => recruitmentSwitch().click())
+  expect(recruitmentRole('programmer').disabled).toBe(true)
+  expect(recruitmentRole('tester').disabled).toBe(true)
+  expect(recruitmentRole('sound').disabled).toBe(false)
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ recruitment: expected }), undefined)
+  expect(preferences.get().drafts.new.value).toBeNull()
+})
+
+it('loads published recruitment into the editor and ends recruitment by omitting its field', async () => {
+  const recruitment = { roles: ['graphics', 'other', 'Animator'], description: 'Artists wanted', contact: 'team@example.com' }
+  const project = { ...projectFields, projectId: PROJECT_ID, recruitment } as ProjectRecord
+  const { preferences, saveProject } = setup(project)
+  openSection('recruitment')
+  expect(recruitmentSwitch().checked).toBe(true)
+  expect(recruitmentRole('graphics').disabled).toBe(true)
+  expect(recruitmentRole('other')).toBeNull()
+  expect([...host.querySelectorAll('.recruitment-editor .tag-chip > span')].map(chip => chip.textContent)).toEqual(['Graphics', 'Other', 'Animator'])
+  expect(host.querySelector<HTMLInputElement>('input[name="recruitment-contact"]')?.value).toBe(recruitment.contact)
+  act(() => recruitmentSwitch().click())
+  expect(preferences.get().drafts[PROJECT_ID].value?.recruitment).toEqual({ ...recruitment, enabled: false })
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: project.title }), PROJECT_ID)
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('recruitment')
+})
+
+it('disables additional roles at the limit and allows removing and re-adding a role', () => {
+  const { preferences } = setup(undefined, { ...emptyDraft(), recruitment: { enabled: true, roles: [], description: '' } })
+  openSection('recruitment')
+  type('.recruitment-editor .tag-input input', Array.from({ length: LIMITS.recruitmentRoles + 1 }, (_, i) => `Role ${i}`).join(','))
+  expect(roleInput().maxLength).toBe(LIMITS.recruitmentRole)
+  expect(roleInput().readOnly).toBe(true)
+  expect(recruitmentRole('programmer').disabled).toBe(true)
+  expect(preferences.get().drafts.new.value?.recruitment?.roles).toHaveLength(LIMITS.recruitmentRoles)
+  removeRole('Role 0')
+  expect(roleInput().readOnly).toBe(false)
+  expect(recruitmentRole('programmer').disabled).toBe(false)
+  act(() => recruitmentRole('programmer').click())
+  expect(preferences.get().drafts.new.value?.recruitment?.roles.at(-1)).toBe('programmer')
+  expect(roleInput().readOnly).toBe(true)
+})
+
+it('shows a recruitment preview from a stored draft and saves without a blank optional contact', async () => {
+  const { saveProject } = setup(undefined, { ...emptyDraft(), title: 'Game', summary: 'Summary',
+    recruitment: { enabled: true, roles: ['writer'], description: '**Join us**', contact: ' ' } })
+  openSection('recruitment')
+  expect(recruitmentSwitch().checked).toBe(true)
+  type('.recruitment-editor .tag-input input', 'Sound')
+  act(() => button('Preview').click())
+  const dialog = host.querySelector('dialog')!
+  expect(dialog.querySelector('.recruitment-description strong')?.textContent).toBe('Join us')
+  expect(dialog.querySelector('.recruitment-details a.button')).toBeNull()
+  expect([...dialog.querySelectorAll('.recruitment-details .work-tags li')].map(li => li.textContent)).toEqual(['Writer', 'Sound'])
+  expect(saveProject).not.toHaveBeenCalled()
+  act(() => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click())
+  await submit()
+  expect(saveProject.mock.calls[0][0].recruitment).toEqual({ roles: ['writer', 'sound'], description: '**Join us**' })
 })

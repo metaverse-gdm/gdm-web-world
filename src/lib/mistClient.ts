@@ -68,7 +68,7 @@ export function acquireRoom(roomId: string) {
   }
 }
 
-export function createMistNode(): MistNodeLike {
+export function createMistNode(): MistNodeLike & Required<Pick<MistNodeLike, 'joinRoomAsync'>> {
   let lease: ReturnType<typeof acquireRoom> | undefined
   let unsubscribe: (() => void) | undefined
   let currentRoom: string | undefined

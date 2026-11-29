@@ -9,6 +9,8 @@ import { createRuntime } from './runtime'
 import { utcDay } from './statsDays'
 import { makeWire, readRecord } from './wires'
 import type { Runtime } from './runtime'
+import type { ConfirmRequest, JsonObject } from '@tik-choco/mistlib-mcp'
+import { createProjectWriter } from './mcp/write'
 
 vi.mock('../config', async importOriginal => ({
   ...await importOriginal<typeof import('../config')>(), ROOT_ADMIN_DIDS: [],
@@ -54,6 +56,63 @@ it('publishes and updates a project without a URL as a signed catalog record', a
   expect(app.getCatalog().projects.get(id)).toMatchObject({ rev: 3 })
   expect(app.getCatalog().projects.get(id)).not.toHaveProperty('url')
   await expect(app.saveProject({ ...fields, url: 'not a URL' }, id)).rejects.toThrow()
+})
+
+it('uses the same signed Runtime publication for approved MCP creation and patches', async () => {
+  const [root, other] = await identities()
+  ROOT_ADMIN_DIDS.push(root.did)
+  const app = runtime = await createRuntime()
+  const now = Date.now()
+  receive()([await approve(root, app.identity, 'member', now), await approve(root, other, 'member', now), await upsert(other)], false)
+  const writer = createProjectWriter({
+    allowed: () => true, selfId: () => app.getSelf().id, getCatalog: app.getCatalog, saveProject: app.saveProject, changed: vi.fn(),
+  })
+  const request = (name: string, args: JsonObject): ConfirmRequest => ({
+    name, arguments: args, requestId: 1, signal: new AbortController().signal, definition: { inputSchema: { type: 'object' } },
+  })
+  async function save(req: ConfirmRequest) {
+    const confirmation = writer.confirm(req, 'gateway-fingerprint')
+    writer.decide(writer.getApproval()!, true)
+    expect(await confirmation).toBe(true)
+    return writer.publish(req)
+  }
+  try {
+    const groupId = await app.saveGroup({ name: 'Team', members: [] })
+    const id = await save(request('project.create', {
+      title: 'Posted', summary: 'Summary', description: 'Details', tags: ['game'], lang: 'ja', groupId,
+      url: 'https://example.com', media: [{ url: 'https://example.com/art.png' }],
+      recruitment: { roles: ['tester'], description: 'Join' },
+    }))
+    const first = app.getCatalog().projects.get(id)!
+    expect(readRecord(JSON.parse(JSON.stringify(first)))).toEqual(first)
+    expect(sent()).toHaveBeenLastCalledWith(null, first)
+    expect(await save(request('project.update', { projectId: id, title: 'Edited', recruitment: null }))).toBe(id)
+    const second = app.getCatalog().projects.get(id)!
+    expect(second).toMatchObject({ title: 'Edited', summary: first.summary, description: first.description, url: first.url,
+      tags: first.tags, lang: 'ja', media: first.media, groupId, rev: 2, createdAt: first.createdAt })
+    expect(second).not.toHaveProperty('recruitment')
+    expect(readRecord(JSON.parse(JSON.stringify(second)))).toEqual(second)
+    expect(sent()).toHaveBeenLastCalledWith(null, second)
+    expect(await writer.confirm(request('project.update', { projectId: PROJECT_ID, title: 'Stolen' }), 'gateway-fingerprint')).toBe(false)
+  } finally { writer.cancelAll() }
+})
+
+it('publishes, broadcasts and ends recruitment through the existing project save path', async () => {
+  const [root] = await identities()
+  ROOT_ADMIN_DIDS.push(root.did)
+  const app = runtime = await createRuntime()
+  receive()([await approve(root, app.identity, 'member', Date.now())], false)
+  const fields = { title: 'Game', summary: 'Fun', description: '', tags: [] }
+  const recruitment = { roles: ['tester' as const], description: 'Help us test', contact: 'team@example.com' }
+  const id = await app.saveProject({ ...fields, recruitment })
+  const record = app.getCatalog().projects.get(id)!
+  expect(record.recruitment).toEqual(recruitment)
+  expect(readRecord(JSON.parse(JSON.stringify(record)))).toEqual(record)
+  expect(sent()).toHaveBeenCalledWith(null, record)
+  await app.saveProject(fields, id)
+  expect(app.getCatalog().projects.get(id)).toMatchObject({ rev: 2 })
+  expect(app.getCatalog().projects.get(id)).not.toHaveProperty('recruitment')
+  expect(sent()).toHaveBeenCalledWith(null, app.getCatalog().projects.get(id))
 })
 
 it('falls back to the latest retained request name for an approved person until a profile arrives', async () => {

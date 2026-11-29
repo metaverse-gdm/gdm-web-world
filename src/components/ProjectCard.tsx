@@ -44,6 +44,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
           openProjectFromCatalog(projectId)
         }}>{displayTitle}</a> : displayTitle}
       </h2>
+      {fields.recruitment && <span class="recruitment-badge">{t.recruitment.active}</span>}
       <p class="work-meta">
         <DateText at={updatedAt} dateOnly /><span aria-hidden="true"> · </span>
         <span class="sr-only">{t.author} </span>

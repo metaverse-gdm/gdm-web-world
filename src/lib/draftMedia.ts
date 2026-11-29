@@ -3,6 +3,7 @@ import type { Language } from '../i18n'
 import { mergeTags } from '../components/TagInput'
 import type { Draft } from './localPreferences'
 import { mediaKey } from './media'
+import { mergeRecruitmentRoles } from './recruitmentRoles'
 import { LIMITS, validMediaItem } from './wires'
 import type { MediaItem, ProjectFields, ProjectText } from './wires'
 
@@ -25,17 +26,20 @@ export function foldLegacyCover(draft: Draft): Draft {
 /** Build the same fields for an unsaved preview and for publishing.
  * The caller still validates required text and any supplied URLs before saving.
  */
-export function draftToFields(draft: Draft, primary: Language, pendingTag = ''): ProjectFields {
+export function draftToFields(draft: Draft, primary: Language, pendingTag = '', pendingRole = ''): ProjectFields {
   const value = foldLegacyCover(draft)
   const filled = [primary, ...languages.filter(language => language !== primary)].flatMap(language => {
     const source = language === primary ? value : value.translations?.[language]
     if (!source) return []
     const text: ProjectText = { title: source.title.trim(), summary: source.summary.trim(), description: source.description }
-    return text.title || text.summary || text.description.trim() ? [{ language, text }] : []
+    // Never silently promote a translation: the explicitly selected original must be validated as such.
+    return language === primary || text.title || text.summary || text.description.trim() ? [{ language, text }] : []
   })
   const [main = { language: primary, text: { title: '', summary: '', description: '' } }, ...others] = filled
   const media = value.media?.filter(item => validMediaItem(item))
   const url = value.url.trim()
+  const recruitment = value.recruitment?.enabled ? value.recruitment : undefined
+  const contact = recruitment?.contact?.trim()
   return {
     ...main.text, lang: main.language,
     translations: others.length ? Object.fromEntries(others.map(({ language, text }) => [language, text])) : undefined,
@@ -43,5 +47,6 @@ export function draftToFields(draft: Draft, primary: Language, pendingTag = ''):
     tags: mergeTags(mergeTags([], value.tags), pendingTag),
     ...(media?.length ? { media } : {}),
     ...(value.groupId ? { groupId: value.groupId } : {}),
+    ...(recruitment ? { recruitment: { roles: mergeRecruitmentRoles(recruitment.roles, pendingRole), description: recruitment.description, ...(contact ? { contact } : {}) } } : {}),
   }
 }

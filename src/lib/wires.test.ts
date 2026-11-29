@@ -6,7 +6,7 @@ import type { DidIdentity } from '../crypto/didIdentity'
 import { identities, PROJECT_ID, projectFields, upsert } from '../test/fixtures'
 import { CLOCK_SKEW_MS, DAY_MS } from './delegation'
 import { localizedProject } from './localizedProject'
-import { isCatalog, isHttpUrl, isRecord, LIMITS, makeWire, readRecord, readWire } from './wires'
+import { isCatalog, isHttpUrl, isRecord, LIMITS, makeWire, readRecord, readWire, recruitmentRoles, validRecruitment } from './wires'
 import { stableStringify, verifyWire } from './wireSign'
 
 let alice: DidIdentity, bob: DidIdentity
@@ -16,6 +16,45 @@ const chinese = { title: '列车应用', summary: '查看时刻表', description
 beforeAll(async () => {
   [alice, bob] = await identities()
   signed = await upsert(alice)
+})
+
+describe('project recruitment', () => {
+  const recruitment = { roles: ['programmer' as const, 'sound' as const], description: '**Join us**', contact: 'https://example.com/apply' }
+
+  it('round-trips a signed project and accepts legacy records without recruitment', async () => {
+    const record = await upsert(alice, { recruitment })
+    expect(readRecord(JSON.parse(JSON.stringify(record)))).toEqual(record)
+    expect(readRecord(JSON.parse(JSON.stringify(signed)))).toEqual(signed)
+    expect(signed).not.toHaveProperty('recruitment')
+    const noContact = await upsert(alice, { recruitment: { roles: [], description: '' } })
+    expect(readRecord(JSON.parse(JSON.stringify(noContact)))).toEqual(noContact)
+    const allLegacy = await upsert(alice, { recruitment: { ...recruitment, roles: [...recruitmentRoles] } })
+    expect(readRecord(JSON.parse(JSON.stringify(allLegacy)))).toEqual(allLegacy)
+    const custom = await upsert(alice, { recruitment: { ...recruitment, roles: ['programmer', 'Animator', '未知ロール', 'a'.repeat(LIMITS.recruitmentRole), '5', '6', '7', '8'] } })
+    expect(readRecord(JSON.parse(JSON.stringify(custom)))).toEqual(custom)
+    expect(validRecruitment({ ...custom.recruitment, enabled: true }, true)).toBe(true)
+  })
+
+  it.each([
+    null, false, { ...recruitment, enabled: false },
+    { ...recruitment, roles: ['programmer', 'programmer'] }, { ...recruitment, roles: 'programmer' },
+    { ...recruitment, roles: ['Animator', 'animator'] }, { ...recruitment, roles: ['programmer', 'PROGRAMMER'] },
+    { ...recruitment, roles: [''] }, { ...recruitment, roles: [' '] }, { ...recruitment, roles: [' Artist'] },
+    { ...recruitment, roles: ['Artist '] }, { ...recruitment, roles: [42] }, { ...recruitment, roles: [null] },
+    { ...recruitment, roles: ['a'.repeat(LIMITS.recruitmentRole + 1)] },
+    { ...recruitment, roles: Array.from({ length: LIMITS.recruitmentRoles + 1 }, (_, i) => `Role ${i}`) },
+    { ...recruitment, description: undefined }, { ...recruitment, description: 'a'.repeat(LIMITS.recruitmentDescription + 1) },
+    { ...recruitment, contact: 1 }, { ...recruitment, contact: '' }, { ...recruitment, contact: 'a'.repeat(LIMITS.recruitmentContact + 1) },
+    { ...recruitment, unexpected: true },
+  ])('rejects invalid recruitment even in a signed record (%o)', async value => {
+    expect(readRecord(await signWireWithDelegation({ ...signed, recruitment: value }, alice))).toBeUndefined()
+  })
+
+  it.each([['Animator', 'ANIMATOR'], [''], [' '], [' Artist'], ['Artist '], [null],
+    ['a'.repeat(LIMITS.recruitmentRole + 1)], Array.from({ length: LIMITS.recruitmentRoles + 1 }, (_, i) => `Role ${i}`),
+  ].map(roles => ({ roles })))('rejects invalid roles in a draft ($roles)', ({ roles }) => {
+    expect(validRecruitment({ ...recruitment, enabled: false, roles }, true)).toBe(false)
+  })
 })
 
 describe('group wires', () => {

@@ -11,11 +11,13 @@ import * as thumbnails from './lib/thumbnails'
 import { tagHref } from './hooks/useHashRoute'
 import { projectGroup } from './lib/catalogStore'
 import type { GroupView } from './lib/catalogStore'
+import { LIMITS } from './lib/wires'
 import type { GroupRecord, ProjectRecord, Role } from './lib/wires'
 import { reducedMotionQuery } from './styles/motion'
 import { PROJECT_ID, upsert } from './test/fixtures'
 
 vi.mock('./lib/runtime', () => ({ createRuntime: vi.fn() }))
+vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null }))
 
 const detailHash = `#/p/${PROJECT_ID}`
 let host: HTMLDivElement
@@ -57,27 +59,44 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   const roles = new Map<string, Role>(viewer === 'public' ? [] : [[id, viewer === 'admin' ? 'admin' : 'member']])
   const trackProject = vi.fn()
   const getProjectStats = vi.fn(() => createStatsStore().summary(PROJECT_ID, project.fromId))
-  const saveProfile = vi.fn(async () => {})
-  const saveGroup = vi.fn(async () => GROUP_ID)
+  let profileName = 'Team Sakura'
+  let profileBio = 'We make **games**.'
+  const saveProfile = vi.fn(async (fields: Parameters<Runtime['saveProfile']>[0]) => {
+    profileName = fields.displayName
+    profileBio = fields.bio
+    if (fields.avatarCid !== undefined) avatarCid = fields.avatarCid ?? undefined
+    refresh()
+  })
+  const saveGroup = vi.fn(async (fields: Parameters<Runtime['saveGroup']>[0], groupId?: string) => {
+    const group = groupId && groups.get(groupId)
+    if (group) {
+      groups.set(groupId, { ...group, record: { ...group.record, ...fields, avatarCid: fields.avatarCid } })
+      refresh()
+    }
+    return GROUP_ID
+  })
   const setGroupMembership = vi.fn(async () => {})
   const groups = groupsFor(id)
+  const preferences = createLocalPreferences()
   vi.mocked(createRuntime).mockResolvedValue({
+    identity: { did: id },
     getSelf: () => ({ id }),
     getCatalog: () => ({ projects, roles, groups }),
     groupFor: (record: ProjectRecord) => projectGroup({ groups }, record),
     setGroupMembership,
     getNetwork: () => ({ status: 'joined', peers: 0 }),
-    displayNameFor: (did: string) => did === project.fromId ? 'Team Sakura' : undefined,
-    bioFor: (did: string) => did === project.fromId ? 'We make **games**.' : undefined,
+    displayNameFor: (did: string) => did === project.fromId ? profileName : undefined,
+    bioFor: (did: string) => did === project.fromId ? profileBio : undefined,
     avatarFor: (did: string) => did === project.fromId ? avatarCid : undefined,
     saveProfile,
     saveGroup,
     subscribe(listener: () => void) {
       refresh = listener
-      return () => {}
+      return preferences.subscribe(listener)
     },
     dispose: () => {},
-    preferences: createLocalPreferences(),
+    preferences,
+    mcp: { get: () => ({ state: 'disabled', ready: false, busy: false, operationError: false }), getApproval: () => undefined, decide: vi.fn(), pair: vi.fn(), unpair: vi.fn() },
     deleteProject,
     trackProject,
     getProjectStats,
@@ -100,6 +119,92 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
 function press(target: HTMLElement) {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
 }
+
+it('hides connection status by default and toggles it immediately from developer options across reloads', async () => {
+  const status = () => host.querySelector('.site-header .network')
+  const developerOptions = () => host.querySelector<HTMLDetailsElement>('.developer-settings')!
+  const toggle = () => developerOptions().querySelector<HTMLInputElement>('input[role="switch"]')!
+  await setup()
+  expect(status()).toBeNull()
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/settings"]')!.click())
+  await vi.waitFor(() => expect(developerOptions()).not.toBeNull())
+  expect(developerOptions().open).toBe(false)
+  expect(developerOptions().querySelector('summary')?.textContent).toBe('Developer options')
+  expect(toggle().checked).toBe(false)
+  act(() => { developerOptions().open = true; toggle().click() })
+  expect(toggle().checked).toBe(true)
+  expect(status()?.getAttribute('data-status')).toBe('joined')
+  expect(status()?.getAttribute('role')).toBe('status')
+
+  act(() => render(null, host))
+  await setup()
+  expect(toggle().checked).toBe(true)
+  expect(status()).not.toBeNull()
+  act(() => { developerOptions().open = true; toggle().click() })
+  expect(toggle().checked).toBe(false)
+  expect(status()).toBeNull()
+
+  act(() => render(null, host))
+  await setup()
+  expect(toggle().checked).toBe(false)
+  expect(status()).toBeNull()
+})
+
+it('shares the segmented language control between header and form with independent selections', async () => {
+  await setup('member')
+  const headerLanguage = (lang: string) => host.querySelector<HTMLButtonElement>(`.site-header .language-switcher button[lang="${lang}"]`)!
+  expect(headerLanguage('en').getAttribute('aria-pressed')).toBe('true')
+  expect(headerLanguage('ja').textContent).toBe('JP')
+  act(() => headerLanguage('zh-Hans').click())
+  expect(localStorage.getItem('gdm-world:language')).toBe('zh')
+  expect(headerLanguage('zh-Hans').getAttribute('aria-pressed')).toBe('true')
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/new"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.project-form')).not.toBeNull())
+  const formLanguage = (lang: string) => host.querySelector<HTMLButtonElement>(`.project-form .language-switcher [lang="${lang}"]`)!
+  expect(formLanguage('zh-Hans').getAttribute('aria-selected')).toBe('true')
+  act(() => formLanguage('en').click())
+  expect(formLanguage('en').getAttribute('aria-selected')).toBe('true')
+  expect(headerLanguage('zh-Hans').getAttribute('aria-pressed')).toBe('true')
+  act(() => headerLanguage('ja').click())
+  expect(headerLanguage('ja').getAttribute('aria-pressed')).toBe('true')
+  expect(formLanguage('en').getAttribute('aria-selected')).toBe('true')
+  expect(host.querySelector('.project-form')?.textContent).toContain('原文: 中文')
+})
+
+it('filters the catalog to recruiting projects, updates the filter on sync, and clears it with search', async () => {
+  const { setProjects } = await setup()
+  const recruitingId = '190b17ef-7ad2-43e4-b374-351e89cc5c45'
+  const author = await createDidIdentity()
+  const recruiting = await upsert(author, { projectId: recruitingId, title: 'Recruiting game', url: undefined,
+    recruitment: { roles: ['programmer'], description: 'Help wanted', contact: 'https://example.com/apply' } })
+  const entries = new Map([[PROJECT_ID, project], [recruitingId, recruiting]])
+  const shown = () => [...host.querySelectorAll('[data-project]')].map(element => element.getAttribute('data-project'))
+  const only = () => filters().querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  const search = filters().querySelector<HTMLInputElement>('input[type="search"]')!
+  setProjects(entries)
+  expect(only().checked).toBe(false)
+  expect(shown()).toEqual([PROJECT_ID, recruitingId])
+  expect(host.querySelector(`[data-project="${PROJECT_ID}"] .recruitment-badge`)).toBeNull()
+  expect(host.querySelector(`[data-project="${recruitingId}"] .recruitment-badge`)?.textContent).toBe('Recruiting')
+  act(() => only().click())
+  expect(shown()).toEqual([recruitingId])
+  act(() => card().click())
+  expect(dialog().querySelector('.recruitment-details')?.textContent).toContain('Help wanted')
+  expect(dialog().querySelector('.recruitment-details a')?.getAttribute('href')).toBe('https://example.com/apply')
+  const closed = await upsert(author, { projectId: recruitingId, title: 'Recruiting game', url: undefined, updatedAt: 21, rev: 2 })
+  setProjects(new Map([[PROJECT_ID, project], [recruitingId, closed]]))
+  expect(shown()).toEqual([])
+  expect(dialog().querySelector('.recruitment-details')).toBeNull()
+  await act(async () => dialog().querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click())
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  setProjects(entries)
+  act(() => { search.value = 'Train'; search.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  expect(shown()).toEqual([])
+  act(() => host.querySelector<HTMLButtonElement>('.empty-state button')!.click())
+  expect(search.value).toBe('')
+  expect(only().checked).toBe(false)
+  expect(shown()).toEqual([PROJECT_ID, recruitingId])
+})
 
 it('opens the dialog over the existing catalog and returns to the card on backdrop dismissal', async () => {
   await setup()
@@ -263,7 +368,7 @@ it('opens the author page from a card and keeps it behind a project opened there
   const profile = host.querySelector<HTMLElement>('.profile-panel')!
   expect(profile.querySelector('h1')!.textContent).toBe('Team Sakura')
   expect(profile.querySelector('.profile-bio strong')!.textContent).toBe('games')
-  expect(profile.querySelector('[aria-label="Edit profile"]')).toBeNull()
+  expect(profile.querySelector('.inline-edit-trigger')).toBeNull()
   expect(host.querySelectorAll('.work-grid > li')).toHaveLength(1)
 
   const opener = card()
@@ -274,15 +379,108 @@ it('opens the author page from a card and keeps it behind a project opened there
   expect(card()).toBe(opener)
 })
 
-it('lets an approved author edit their profile on their own page', async () => {
+function profileEdit(label: string) {
+  act(() => host.querySelector<HTMLButtonElement>(`.profile-panel button[aria-label="${label}"]`)!.click())
+}
+
+function editKey(input: HTMLElement, key: string, modifiers: KeyboardEventInit = {}) {
+  input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers }))
+}
+
+function editValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  act(() => {
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+it('opens each profile text field inline, saves on Enter and blur, and restores focus', async () => {
   history.replaceState(null, '', `#/u/${project.fromId}`)
   const { saveProfile } = await setup('author')
-  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Edit profile"]')!.click())
-  const form = host.querySelector<HTMLFormElement>('.profile-editor')!
-  form.querySelector('textarea')!.value = 'Hello'
-  await act(async () => { form.requestSubmit() })
-  expect(saveProfile).toHaveBeenCalledWith({ displayName: 'Team Sakura', bio: 'Hello' })
-  expect(host.querySelector('.profile-editor')).toBeNull()
+  profileEdit('Edit display name')
+  const name = host.querySelector<HTMLInputElement>('.profile-panel input[aria-label="Display name"]')!
+  expect(document.activeElement).toBe(name)
+  expect(name.maxLength).toBe(LIMITS.displayName)
+  editValue(name, 'New name')
+  await act(async () => editKey(name, 'Enter'))
+  expect(saveProfile).toHaveBeenCalledWith({ displayName: 'New name', bio: 'We make **games**.' })
+  await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Edit display name'))
+  expect(host.querySelector('.profile-panel h1')?.textContent).toBe('New name')
+  profileEdit('Edit about')
+  const bio = host.querySelector<HTMLTextAreaElement>('.profile-bio textarea')!
+  editValue(bio, 'Hello')
+  await act(async () => editKey(bio, 'Enter'))
+  expect(saveProfile).toHaveBeenCalledTimes(1)
+  await act(async () => bio.blur())
+  await vi.waitFor(() => expect(host.querySelector('.profile-bio textarea')).toBeNull())
+  expect(saveProfile).toHaveBeenCalledWith({ displayName: 'New name', bio: 'Hello' })
+  expect(host.querySelector('.toast')?.textContent).toBe('Saved')
+})
+
+it('validates required and length limits, cancels with Escape, and supports Ctrl+Enter for bio', async () => {
+  history.replaceState(null, '', `#/u/${project.fromId}`)
+  const { saveProfile } = await setup('author')
+  profileEdit('Edit display name')
+  const name = host.querySelector<HTMLInputElement>('.profile-panel input')!
+  name.value = '   '
+  act(() => editKey(name, 'Enter'))
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  expect(host.querySelector('.inline-edit-error')?.textContent).toBe('Fill in this field.')
+  name.value = 'x'.repeat(LIMITS.displayName + 1)
+  act(() => editKey(name, 'Enter'))
+  expect(host.querySelector('.inline-edit-error')?.textContent).toContain(String(LIMITS.displayName))
+  act(() => editKey(name, 'Escape'))
+  expect(saveProfile).not.toHaveBeenCalled()
+  expect(host.querySelector('.profile-panel h1')!.textContent).toBe('Team Sakura')
+  profileEdit('Edit about')
+  const bio = host.querySelector<HTMLTextAreaElement>('.profile-bio textarea')!
+  bio.value = 'Updated'
+  await act(async () => editKey(bio, 'Enter', { ctrlKey: true }))
+  expect(saveProfile).toHaveBeenCalledExactlyOnceWith({ displayName: 'Team Sakura', bio: 'Updated' })
+})
+
+it('retains the inline draft and displays a nearby error when saving fails', async () => {
+  history.replaceState(null, '', `#/u/${project.fromId}`)
+  const { saveProfile } = await setup('author')
+  saveProfile.mockRejectedValueOnce(new Error('Offline'))
+  profileEdit('Edit display name')
+  const name = host.querySelector<HTMLInputElement>('.profile-panel input')!
+  act(() => {
+    name.value = 'New name'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => editKey(name, 'Enter'))
+  expect(name.value).toBe('New name')
+  await vi.waitFor(() => expect(host.querySelector('.inline-edit-error')?.textContent).toBe('Offline'))
+  expect(host.querySelector('.toast')?.textContent).toBe('Could not save')
+  await act(async () => editKey(name, 'Enter'))
+  expect(saveProfile).toHaveBeenCalledTimes(2)
+  await vi.waitFor(() => expect(host.querySelector('.profile-panel input')).toBeNull())
+})
+
+it('queues overlapping inline saves without reverting the first saved field', async () => {
+  history.replaceState(null, '', `#/u/${project.fromId}`)
+  const { saveProfile } = await setup('author')
+  const write = saveProfile.getMockImplementation()!
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  saveProfile.mockImplementationOnce(async fields => { await gate; await write(fields) })
+  profileEdit('Edit display name')
+  const name = host.querySelector<HTMLInputElement>('.profile-panel input')!
+  editValue(name, 'New name')
+  await act(async () => editKey(name, 'Enter'))
+  expect(name.readOnly).toBe(true)
+  expect(host.querySelector('.toast')?.textContent).toBe('Saving…')
+  profileEdit('Edit about')
+  const bio = host.querySelector<HTMLTextAreaElement>('.profile-bio textarea')!
+  editValue(bio, 'New bio')
+  await act(async () => editKey(bio, 'Enter', { ctrlKey: true }))
+  expect(saveProfile).toHaveBeenCalledTimes(1)
+  await act(async () => release())
+  await vi.waitFor(() => expect(saveProfile).toHaveBeenLastCalledWith({ displayName: 'New name', bio: 'New bio' }))
+  await vi.waitFor(() => expect(host.querySelector('.profile-bio textarea')).toBeNull())
+  expect(host.querySelector('.profile-panel h1')?.textContent).toBe('New name')
+  expect(host.querySelector('.profile-bio')?.textContent).toBe('New bio')
 })
 
 it('uploads a profile image with the gallery uploader and includes it when saving', async () => {
@@ -291,8 +489,8 @@ it('uploads a profile image with the gallery uploader and includes it when savin
   const upload = vi.spyOn(thumbnails, 'saveMediaImage').mockResolvedValue(cid)
   vi.spyOn(thumbnails, 'loadMediaImage').mockResolvedValue('blob:avatar')
   const { saveProfile } = await setup('author')
-  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Edit profile"]')!.click())
-  const form = host.querySelector<HTMLFormElement>('.profile-editor')!
+  profileEdit('Edit profile image')
+  const form = host.querySelector<HTMLFormElement>('.profile-avatar-edit')!
   const picker = form.querySelector<HTMLInputElement>('input[type="file"]')!
   const file = new File(['image'], 'avatar.png', { type: 'image/png' })
   const transfer = new DataTransfer()
@@ -313,8 +511,8 @@ it('displays and removes an existing profile image', async () => {
   await vi.waitFor(() => expect(host.querySelector('.profile-panel h1 .avatar img')).not.toBeNull())
   expect(host.querySelector('.app-controls .avatar img')).not.toBeNull()
   expect(host.querySelector('.work-meta .avatar img')).not.toBeNull()
-  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Edit profile"]')!.click())
-  const form = host.querySelector<HTMLFormElement>('.profile-editor')!
+  profileEdit('Edit profile image')
+  const form = host.querySelector<HTMLFormElement>('.profile-avatar-edit')!
   act(() => [...form.querySelectorAll('button')].find(button => button.textContent === 'Remove image')!.click())
   expect(form.querySelector('.avatar-editor .avatar svg')).not.toBeNull()
   await act(async () => form.requestSubmit())
@@ -383,15 +581,49 @@ function circle(invited: string[] = [], avatarCid?: string): Map<string, GroupVi
   return new Map([[GROUP_ID, { record, owner: project.fromId, members: [project.fromId], invited, declined: [] }]])
 }
 
-it('lets a group owner clear a group avatar in the existing group editor', async () => {
-  history.replaceState(null, '', `#/g/${GROUP_ID}/edit`)
+it('lets a group owner clear a group avatar inline and keeps member management separate', async () => {
+  history.replaceState(null, '', `#/g/${GROUP_ID}`)
   vi.spyOn(thumbnails, 'loadMediaImage').mockResolvedValue('blob:group-avatar')
   const { saveGroup } = await setup('author', () => circle([], 'A'.repeat(32)))
-  const form = host.querySelector<HTMLFormElement>('.group-form')!
+  expect(host.querySelector('.profile-panel a[href$="/edit"]')?.textContent).toBe('Manage members')
+  profileEdit('Edit profile image')
+  const form = host.querySelector<HTMLFormElement>('.profile-avatar-edit')!
   await vi.waitFor(() => expect(form.querySelector('.avatar-editor img')?.getAttribute('src')).toBe('blob:group-avatar'))
   act(() => [...form.querySelectorAll('button')].find(button => button.textContent === 'Remove image')!.click())
   await act(async () => form.requestSubmit())
   expect(saveGroup).toHaveBeenCalledWith({ name: 'Sakura Circle', bio: 'A **game** circle.', members: [] }, GROUP_ID)
+})
+
+it('lets a group owner edit its name and bio inline without losing invited members', async () => {
+  history.replaceState(null, '', `#/g/${GROUP_ID}`)
+  const invited = (await createDidIdentity()).did
+  const avatarCid = 'A'.repeat(32)
+  vi.spyOn(thumbnails, 'loadMediaImage').mockResolvedValue('blob:group-avatar')
+  const { saveGroup } = await setup('author', () => circle([invited], avatarCid))
+  profileEdit('Edit group name')
+  const name = host.querySelector<HTMLInputElement>('.profile-panel input')!
+  editValue(name, 'New group')
+  await act(async () => editKey(name, 'Enter'))
+  expect(saveGroup).toHaveBeenCalledWith({ name: 'New group', bio: 'A **game** circle.', members: [invited], avatarCid }, GROUP_ID)
+  await vi.waitFor(() => expect(host.querySelector('.profile-panel input')).toBeNull())
+  profileEdit('Edit about')
+  const bio = host.querySelector<HTMLTextAreaElement>('.profile-bio textarea')!
+  editValue(bio, 'New bio')
+  await act(async () => editKey(bio, 'Enter', { metaKey: true }))
+  await vi.waitFor(() => expect(saveGroup).toHaveBeenCalledWith({ name: 'New group', bio: 'New bio', members: [invited], avatarCid }, GROUP_ID))
+})
+
+it('keeps the group edit route for member management only and preserves the profile fields', async () => {
+  history.replaceState(null, '', `#/g/${GROUP_ID}/edit`)
+  const invited = (await createDidIdentity()).did
+  const avatarCid = 'A'.repeat(32)
+  const { saveGroup } = await setup('author', () => circle([invited], avatarCid))
+  const form = host.querySelector<HTMLFormElement>('.group-form')!
+  expect(form.querySelector('h1')?.textContent).toBe('Manage members')
+  expect(form.querySelector('.avatar-editor, textarea, input[name="name"]')).toBeNull()
+  expect(form.querySelector('.member-picker')).not.toBeNull()
+  await act(async () => form.requestSubmit())
+  expect(saveGroup).toHaveBeenCalledExactlyOnceWith({ name: 'Sakura Circle', bio: 'A **game** circle.', members: [invited], avatarCid }, GROUP_ID)
 })
 
 it('keeps the groups page heading accessible without displaying a redundant title', async () => {
@@ -431,6 +663,7 @@ it('links a grouped project to its group page and lets an invitee join from ther
 it('hides pending invitations from other viewers and shows a missing group', async () => {
   history.replaceState(null, '', `#/g/${GROUP_ID}`)
   await setup('public', () => circle([project.fromId.replace(/.$/, 'x')]))
+  expect(host.querySelector('.profile-panel .inline-edit-trigger')).toBeNull()
   expect(host.querySelectorAll('.member-list > li')).toHaveLength(1)
   expect(host.querySelector('.membership-actions')).toBeNull()
   expect(host.querySelector('.nav-dot')).toBeNull()

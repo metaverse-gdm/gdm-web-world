@@ -11,7 +11,12 @@ function validationMessage(field: Field): ValidationMessage {
   return 'invalidField'
 }
 
-export function ValidatedForm({ children, onSubmit, onInput, onReset, ...props }: JSX.IntrinsicElements['form']) {
+type Props = JSX.IntrinsicElements['form'] & {
+  /** Multi-panel forms may reveal and focus invalid fields before native validation. */
+  onValidate?: () => boolean
+}
+
+export function ValidatedForm({ children, onSubmit, onInput, onReset, onValidate, ...props }: Props) {
   const t = useMessages()
   const errorId = useId()
   const [invalid, setInvalid] = useState<{ field: Field; message: ValidationMessage }>()
@@ -32,6 +37,11 @@ export function ValidatedForm({ children, onSubmit, onInput, onReset, ...props }
   }, [field, errorId])
 
   return <form {...props} noValidate onSubmit={event => {
+    if (onValidate && !onValidate()) {
+      event.preventDefault()
+      setInvalid(undefined)
+      return
+    }
     const first = event.currentTarget.querySelector<Field>('input:invalid, textarea:invalid')
     if (first) {
       event.preventDefault()

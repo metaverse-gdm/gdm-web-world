@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { McpServer } from '@tik-choco/mistlib-mcp/mcp'
+import { MCP_VERSION, publicToolName } from '@tik-choco/mistlib-mcp/wire'
+import { createDidIdentity } from '../../crypto/didIdentity'
+import { approve, PROJECT_ID, revoke, upsert } from '../../test/fixtures'
+import { deriveCatalog } from '../catalogStore'
+import { LIMITS, makeWire } from '../wires'
+import { MAX_OUTPUT_BYTES, MCP_NAMESPACE, registerCatalogTools } from './tools'
+
+const SECOND_ID = '190b17ef-7ad2-43e4-b374-351e89cc5c45'
+const GROUP_ID = '190b17ef-7ad2-43e4-b374-351e89cc5c46'
+let server: McpServer
+let responses: Record<string, unknown>[]
+let requestId: number
+let catalog: ReturnType<typeof deriveCatalog>
+const encode = (value: object) => new TextEncoder().encode(JSON.stringify(value))
+async function rpc(method: string, params: object = {}) {
+  const id = ++requestId
+  await server.receive(encode({ jsonrpc: '2.0', id, method, params }))
+  await vi.waitFor(() => expect(responses.some(response => response.id === id)).toBe(true))
+  return responses.find(response => response.id === id)!
+}
+const call = (name: string, args: object = {}) => rpc('tools/call', { name, arguments: args })
+
+beforeEach(async () => {
+  const root = await createDidIdentity()
+  const author = await createDidIdentity()
+  const stranger = await createDidIdentity()
+  const grant = await approve(root, author, 'member', 10)
+  const project = await upsert(author, { groupId: GROUP_ID, lang: 'ja',
+    translations: { en: { title: 'Railway', summary: 'Train schedules', description: 'Details' } },
+    recruitment: { roles: ['tester'], description: 'Test the app', contact: 'public@example.com' },
+  })
+  const other = await upsert(author, { projectId: SECOND_ID, title: 'Game', tags: ['game'], updatedAt: 30 })
+  const hidden = await upsert(stranger, { projectId: crypto.randomUUID(), title: 'Hidden' })
+  const group = await makeWire(author, { type: 'gdmw:group-upsert', groupId: GROUP_ID, name: 'Team',
+    bio: 'Creatives', members: [], createdAt: 15, updatedAt: 15, rev: 1 })
+  catalog = deriveCatalog([grant, project, other, hidden, group], [root.did], 100)
+  responses = []
+  requestId = 0
+  server = new McpServer({ namespace: MCP_NAMESPACE, transport: {
+    send: bytes => { responses.push(JSON.parse(new TextDecoder().decode(bytes))) }, onMessage: () => () => {},
+  } })
+  registerCatalogTools(server, () => catalog)
+  await rpc('initialize', { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+  await server.receive(encode({ jsonrpc: '2.0', method: 'notifications/initialized' }))
+})
+afterEach(() => { server?.dispose() })
+
+it('registers only the four read-only local names, with the namespace mapped by the gateway', async () => {
+  const tools = server.catalog()
+  expect(tools.map(tool => publicToolName(MCP_NAMESPACE, tool.name))).toEqual([
+    'gdm-world__group.list', 'gdm-world__project.get', 'gdm-world__project.list', 'gdm-world__project.search',
+  ])
+  expect(tools.every(tool => tool.annotations?.readOnlyHint === true && tool.inputSchema.additionalProperties === false)).toBe(true)
+})
+
+it('lists verified projects in stable order with pagination and no raw records', async () => {
+  expect(await call('project.list', { limit: 1 })).toMatchObject({ result: { structuredContent: {
+    total: 2, offset: 0, nextOffset: 1, items: [{ id: SECOND_ID, title: 'Game', recruiting: false }],
+  } } })
+  const next = await call('project.list', { offset: 1, limit: 1 })
+  expect(next).toMatchObject({ result: { structuredContent: {
+    total: 2, offset: 1, nextOffset: null, items: [{ id: PROJECT_ID, recruiting: true, groupId: GROUP_ID }],
+  } } })
+  expect(JSON.stringify(next)).not.toContain('signature')
+  expect(await call('project.list', { offset: 99 })).toMatchObject({ result: { structuredContent: { items: [], nextOffset: null } } })
+})
+
+it('searches translated title, summary, tags, and recruiting status through the catalog search', async () => {
+  for (const query of [' RAILWAY ', 'train schedules', 'ツール', '時刻表']) {
+    expect(await call('project.search', { query, recruitingOnly: true })).toMatchObject({ result: { structuredContent: {
+      total: 1, items: [{ id: PROJECT_ID }],
+    } } })
+  }
+  expect(await call('project.search', { tag: 'game', recruitingOnly: true })).toMatchObject({ result: { structuredContent: { total: 0 } } })
+  expect(await call('project.search', { tag: 'game' })).toMatchObject({ result: { structuredContent: { total: 1, items: [{ id: SECOND_ID }] } } })
+})
+
+it('returns current project details including recruitment and rejects unavailable or malformed IDs', async () => {
+  expect(await call('project.get', { id: PROJECT_ID })).toMatchObject({ result: { structuredContent: {
+    id: PROJECT_ID, description: '**電車**', translations: { en: { title: 'Railway' } },
+    recruitment: { roles: ['tester'], description: 'Test the app', contact: 'public@example.com' },
+  } } })
+  expect(await call('project.get', { id: SECOND_ID })).toMatchObject({ result: { structuredContent: { recruitment: null } } })
+  expect(await call('project.get', { id: 'x'.repeat(36) })).toMatchObject({ result: { isError: true } })
+  const author = catalog.projects.get(PROJECT_ID)!
+  // The view can change after registration: the handler must consult it per call.
+  catalog.projects.delete(author.projectId)
+  expect(await call('project.get', { id: PROJECT_ID })).toMatchObject({ result: { isError: true } })
+})
+
+it('lists visible groups, not pending invitations or signed metadata', async () => {
+  expect(await call('group.list')).toMatchObject({ result: { structuredContent: {
+    total: 1, items: [{ id: GROUP_ID, name: 'Team', bio: 'Creatives', memberCount: 1 }], nextOffset: null,
+  } } })
+})
+
+it('rejects bad argument shapes, unknown fields and out-of-range values via SDK JSON Schema', async () => {
+  for (const [name, args] of [
+    ['project.list', { limit: 51 }], ['project.list', { offset: -1 }], ['project.list', { limit: 2.5 }],
+    ['project.list', { sort: 'title' }], ['project.list', { extra: true }],
+    ['project.search', { query: 1 }], ['project.search', { query: 'x'.repeat(LIMITS.summary + 1) }],
+    ['project.search', { recruitingOnly: 'true' }], ['project.search', { tag: 'x'.repeat(LIMITS.tag + 1) }],
+    ['project.get', {}], ['project.get', { id: 'short' }], ['group.list', { limit: 0 }], ['group.list', { unexpected: 1 }],
+  ] as const) {
+    expect(await call(name, args)).toMatchObject({ error: { code: -32602 } })
+  }
+})
+
+it('keeps large list results under the byte limit and continues at the next offset', async () => {
+  const sample = catalog.projects.get(PROJECT_ID)!
+  catalog.projects = new Map(Array.from({ length: 50 }, () => {
+    const projectId = crypto.randomUUID()
+    return [projectId, { ...sample, projectId, title: '漢'.repeat(LIMITS.title), summary: '漢'.repeat(LIMITS.summary),
+      tags: Array.from({ length: LIMITS.tags }, (_, i) => `${i}${'漢'.repeat(LIMITS.tag - 1)}`) }]
+  }))
+  const response = await call('project.list', { limit: 50 }) as { result: { structuredContent: { items: unknown[]; nextOffset: number } } }
+  const result = response.result.structuredContent
+  expect(encode(result).length).toBeLessThanOrEqual(MAX_OUTPUT_BYTES)
+  expect(result.items.length).toBeGreaterThan(0)
+  expect(result.items.length).toBeLessThan(50)
+  expect(result.nextOffset).toBe(result.items.length)
+  expect(await call('project.list', { offset: result.nextOffset, limit: 50 })).toMatchObject({ result: { structuredContent: { total: 50, nextOffset: null } } })
+})
+
+it('does not return a project after revocation', async () => {
+  const root = await createDidIdentity()
+  const author = await createDidIdentity()
+  catalog = deriveCatalog([await approve(root, author, 'member', 10), await upsert(author), await revoke(root, author, 30)], [root.did], 100)
+  expect(await call('project.list')).toMatchObject({ result: { structuredContent: { total: 0 } } })
+  expect(await call('project.get', { id: PROJECT_ID })).toMatchObject({ result: { isError: true } })
+})

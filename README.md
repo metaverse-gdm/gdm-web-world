@@ -46,6 +46,29 @@ tc-game と同じ方式で、`dist/` のうち前回から変わったファイ�
 
 コードで連携できない場合は、設定に表示されたブラウザー DID を使って `mistl key delegate --leaf <did:key>` を実行し、出力を **委譲JSONを貼り付け** に入力します。期限が近づいたら同じ mistl で再連携してください。連携を解除すると、このオリジン上の対応する tc アプリでも解除されます。連携前の投稿と承認は元のブラウザー DID に紐づきます。
 
+## AI 連携（MCP Provider）
+
+1. **設定 → AI 連携（MCP）** で MCP を有効にします（端末ローカルの設定で、既定は OFF）。
+2. mistl MCP Gateway で発行した一回限りのペアリングコードを入力し、**連携する** を押します。上記の DID 委譲とは別の連携です。
+3. 接続状態を確認し、Gateway 側で提供ツールの利用を承認します。AI エージェントは Gateway 経由で次のツールを利用できます。
+
+| ツール | 入力（JSON オブジェクト） |
+| --- | --- |
+| `gdm-world__project.list` | `offset`, `limit`, `sort`（`updatedAt` / `createdAt`） |
+| `gdm-world__project.search` | 一覧の入力に加えて `query`（タイトル・概要・翻訳・タグ）、`tag`（完全一致）、`recruitingOnly`（募集中のみ） |
+| `gdm-world__project.get` | 必須の `id`（一覧の作品 ID）。詳細・募集情報を取得 |
+| `gdm-world__group.list` | `offset`, `limit` |
+| `gdm-world__project.create` | 必須: `title`, `summary`。任意: `description`（既定は空文字）, `tags`（既定は空配列）, `lang`, `translations`, `url`, `repoUrl`, `thumbnailUrl`, `media`, `groupId`, `recruitment` |
+| `gdm-world__project.update` | 必須: `projectId` と変更するフィールド。上記投稿フィールドの指定分のみ更新（配列・オブジェクトはフィールド単位の置換）。任意フィールドの `null` は解除、`recruitment: null` は募集終了 |
+
+一覧は `offset` 既定 0、`limit` 既定 20・最大 50 件です。結果の JSON は最大 64 KiB で、一覧は `nextOffset` が `null` になるまで続けられます。現在表示対象の署名・承認検証済みカタログのみを読み取ります。削除、下書き、承認申請、非公開の統計は提供しません。
+
+**投稿・編集を許可**（端末ローカル、既定 OFF）をオンにすると、投稿・編集の2ツールを追加で公開します。投稿にはメンバー承認が必要で、編集は自分の作品のみ、グループ指定は参加中のグループのみです。言語は `ja` / `en` / `zh`、翻訳は言語ごとに `{title, summary, description}`、募集は `{roles: string[], description, contact?}` です。メディアには HTTPS の `{url}` のみ指定でき、画像アップロードや CID の指定は非対応です（未変更の既存 CID は保持されます）。
+
+書き込み要求ごとに、Gateway の指紋と投稿内容または変更前・変更後の差分がブラウザーに表示されます。承認すると通常の投稿・編集と同じ署名・権限検証を経て反映され、`projectId` と `project.get` と同形式の公開状態を返します。拒否、25 秒の確認期限（SDK 0.1.0 の呼び出し期限は 30 秒）、非表示タブでは実行しません。アプリに届いた複数の確認要求は順番に処理されます。SDK 自体は同一セッションの並行書き込みを Busy として拒否するため、Gateway 側では前の書き込みの完了後に再試行してください。確認中に作品・権限が変わった場合も実行せず、再確認が必要です。
+
+ブラウザーを開いている間だけ提供されます。OFF にすると同じオリジンの GDM World のタブも接続を終了し、次回の有効化まで保存済みのペアリングを保持します。**連携解除** は同一オリジンの MCP 対応アプリで共有される Gateway のペアリングを削除します。
+
 ## 承認と投稿
 
 - ルート DID は常に管理者です。管理者は DID を **メンバー** または **管理者** として承認でき、ルート以外の承認を取り消せます。

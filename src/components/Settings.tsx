@@ -3,13 +3,15 @@ import { ScopeVaultPanel } from '@tik-choco/mistvault/preact'
 import type { VaultLocale } from '@tik-choco/mistvault'
 import type { Runtime } from '../lib/runtime'
 import { CATALOG_SCOPE_ID } from '../config'
-import { useAction } from '../hooks/useAction'
 import { LanguageContext, useMessages } from '../i18n'
 import type { Language } from '../i18n'
 import { LIMITS } from '../lib/wires'
 import { BackLink, CopyDid, ErrorText } from './common'
 import { Icon } from './Icon'
 import { MistlPairing } from './MistlPairing'
+import { InlineTextEdit } from './InlineProfileEdit'
+import { InfoHint } from './InfoHint'
+import { McpSettings } from './McpSettings'
 
 let revealAdvanced = false
 /** Opens the advanced section on the next settings visit (e.g. from the approval prompt). */
@@ -36,9 +38,9 @@ const vaultLocales: Record<Language, VaultLocale> = { ja: 'ja', en: 'en', zh: 'z
 export function SettingsPage({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
   const lang = useContext(LanguageContext)
-  const action = useAction()
   const preferences = runtime.preferences.get()
   const self = runtime.getSelf().id
+  const displayName = preferences.displayName?.value ?? runtime.displayNameFor(self) ?? ''
   const admin = runtime.getCatalog().roles.get(self) === 'admin'
   const [advancedOpen] = useState(() => {
     const open = revealAdvanced || !!runtime.getSelf().expiresSoon
@@ -53,26 +55,18 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
   return <section class="screen-stack content-width" aria-label={t.settings}>
     <BackLink />
     <section class="panel preferences">
-      <label>{t.displayName}
-        <input key={self} maxLength={LIMITS.displayName} disabled={action.busy} aria-describedby="display-name-hint"
-          defaultValue={preferences.displayName?.value ?? runtime.displayNameFor(self) ?? ''}
-          onChange={event => {
-            const input = event.currentTarget
-            const name = input.value.trim()
-            input.value = name
-            void action.run(() => runtime.saveDisplayName(name))
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !event.isComposing) event.currentTarget.blur()
-          }} />
-        <span id="display-name-hint" class="muted">{t.displayNameHint}</span>
-      </label>
-      <ErrorText message={action.error} />
+      <div class="profile-subheading">{t.displayName}<InfoHint>{t.displayNameHint}</InfoHint></div>
+      <InlineTextEdit key={self} label={t.displayName} maxLength={LIMITS.displayName}
+        value={displayName}
+        onSave={name => runtime.saveDisplayName(name)}>
+        {displayName || t.unnamedPerson}
+      </InlineTextEdit>
     </section>
     <details class="advanced-settings" open={aiOpen} onToggle={event => setAiOpen(event.currentTarget.open)}>
       <summary>{t.aiSettings}<Icon name="chevron" /></summary>
       <div class="advanced-body">{aiOpen && <LazyAiSettings />}</div>
     </details>
+    <McpSettings runtime={runtime} />
     <details class="advanced-settings" open={advancedOpen}>
       <summary>{t.advancedSettings}<Icon name="chevron" /></summary>
       <div class="advanced-body"><div class="screen-stack">
@@ -84,6 +78,16 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
           <ScopeVaultPanel vault={runtime.scopeVault} locale={vaultLocales[lang]} />
           <p class="scope-label">{t.scopeId} <code>{CATALOG_SCOPE_ID}</code></p>
         </div>
+      </div></div>
+    </details>
+    <details class="advanced-settings developer-settings">
+      <summary>{t.developerOptions}<Icon name="chevron" /></summary>
+      <div class="advanced-body"><div class="panel developer-options">
+        <label class="check-row">
+          <input type="checkbox" role="switch" checked={preferences.showConnectionStatus?.value ?? false}
+            onChange={event => runtime.preferences.setShowConnectionStatus(event.currentTarget.checked)} />{t.showConnectionStatus}
+        </label>
+        <InfoHint>{t.showConnectionStatusHint}</InfoHint>
       </div></div>
     </details>
   </section>

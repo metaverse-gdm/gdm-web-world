@@ -57,12 +57,12 @@ it('builds fields with trimmed titles, summaries and URLs, translations, tags, g
   expect(draftToFields(draft, 'en')).not.toHaveProperty('thumbnailUrl')
 })
 
-it('promotes the first nonempty language and retains incomplete text for validation or preview', () => {
+it('keeps the explicit original and incomplete translations for validation or preview', () => {
   const fields = draftToFields({
     ...emptyDraft(), translations: { ja: { title: ' Japanese ', summary: '', description: '' } },
     media: [{ url: 'http://example.com/invalid.png' }], thumbnailUrl: 'not a URL',
   }, 'en')
-  expect(fields).toMatchObject({ lang: 'ja', title: 'Japanese', summary: '', translations: undefined })
+  expect(fields).toMatchObject({ lang: 'en', title: '', summary: '', translations: { ja: { title: 'Japanese', summary: '', description: '' } } })
   expect(fields).not.toHaveProperty('thumbnailCid')
   expect(fields).not.toHaveProperty('thumbnailUrl')
   expect(fields).not.toHaveProperty('media')

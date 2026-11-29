@@ -7,6 +7,21 @@ import { makeWire } from './wires'
 
 afterEach(() => vi.useRealTimers())
 
+it('syncs recruiting and legacy project records without dropping the optional recruitment field', async () => {
+  const [sender, receiver] = await identities()
+  const legacy = await upsert(sender)
+  const recruiting = await upsert(sender, { rev: 2, updatedAt: 30, recruitment: { roles: ['writer'], description: 'Join us' } })
+  const send = vi.fn()
+  const source = createHistorySync({ identity: sender, snapshot: () => [legacy, recruiting], has: () => false, send, isPeer: () => true, receive: vi.fn() })
+  const receive = vi.fn()
+  const remote = createHistorySync({ identity: receiver, snapshot: () => [], has: () => false, send: vi.fn(), isPeer: () => true, receive })
+  const request = await makeWire(receiver, { type: 'gdmw:sync-want', keys: [legacy.signature, recruiting.signature] })
+  await source.handle('receiver', request)
+  expect(send).toHaveBeenCalledOnce()
+  await remote.handle('sender', send.mock.calls[0][1])
+  expect(receive).toHaveBeenCalledExactlyOnceWith([legacy, recruiting], false)
+})
+
 it('negotiates signed stats through digests and filters expired data in all sync directions', async () => {
   const [sender, receiver] = await identities()
   const today = utcDayStart(Date.now())

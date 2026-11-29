@@ -88,7 +88,8 @@ it('selects the last chip with Backspace and removes it on the next press', () =
   act(() => { (host.querySelector('.tag-input') as HTMLElement).click() })
   expect(document.activeElement).toBe(input)
   expect(key('Backspace').defaultPrevented).toBe(true)
-  expect(host.querySelector('[data-selected="true"]')?.textContent).toBe('Tool×')
+  expect(host.querySelector('[data-selected="true"]')?.textContent).toBe('Tool')
+  expect(host.querySelector('[data-selected="true"] button svg')?.getAttribute('aria-hidden')).toBe('true')
   key('Backspace')
   expect(chips()).toEqual(['Game'])
   const remove = host.querySelector<HTMLButtonElement>('[aria-label="Remove tag “Game”"]')!

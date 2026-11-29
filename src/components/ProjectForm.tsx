@@ -6,12 +6,18 @@ import { emptyDraft } from '../lib/localPreferences'
 import type { Draft } from '../lib/localPreferences'
 import { draftToFields, foldLegacyCover } from '../lib/draftMedia'
 import { isHttpUrl, LIMITS } from '../lib/wires'
-import type { ProjectRecord, ProjectText } from '../lib/wires'
+import { MISTL_RELEASES_URL } from '../lib/mistlSite'
+import type { ProjectFields, ProjectRecord, ProjectText } from '../lib/wires'
 import { useAction } from '../hooks/useAction'
 import { aiConfigured, subscribeAiSettings } from '../lib/ai/settings'
 import { BackLink, CopyDid, ErrorText } from './common'
+import { InfoHint } from './InfoHint'
+import { Icon } from './Icon'
+import { LanguageSwitcher } from './LanguageSwitcher'
+import type { LanguageStatus } from './LanguageSwitcher'
 import { MediaEditor } from './MediaEditor'
 import { ProjectPreviewDialog } from './ProjectPreview'
+import { RecruitmentEditor } from './ProjectRecruitment'
 import { showAdvancedSettings, showAiSettings } from './Settings'
 import { Select } from './Select'
 import { mergeTags, TagInput } from './TagInput'
@@ -51,8 +57,9 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
 }
 
 function fromProject(project: ProjectRecord): Draft {
-  const { title, summary, description, lang, translations, url, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId } = project
-  return foldLegacyCover({ title, summary, description, lang, translations, url: url ?? '', repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId })
+  const { title, summary, description, lang, translations, url, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment } = project
+  return foldLegacyCover({ title, summary, description, lang, translations, url: url ?? '', repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
+    ...(recruitment ? { recruitment: { ...recruitment, enabled: true } } : {}) })
 }
 
 const emptyText: ProjectText = { title: '', summary: '', description: '' }
@@ -61,6 +68,21 @@ const textFor = (draft: Draft, primary: Language, language: Language): ProjectTe
 const hasText = ({ title, summary, description }: ProjectText) => !!(title.trim() || summary.trim() || description.trim())
 const sameText = (a: ProjectText, b: ProjectText) => a.title === b.title && a.summary === b.summary && a.description === b.description
 type TextIssue = { language: Language; field: 'title' | 'summary' }
+const sections = ['basic', 'media', 'links', 'recruitment'] as const
+const sectionIcons = { basic: 'edit', media: 'image', links: 'link', recruitment: 'users' } as const
+type Section = typeof sections[number]
+const linkFields = ['url', 'repoUrl'] as const
+type LinkField = typeof linkFields[number]
+
+function textIssues(fields: ProjectFields, primary: Language): TextIssue[] {
+  const filled = [{ language: fields.lang ?? primary, text: fields },
+    ...languages.flatMap(language => {
+      const text = fields.translations?.[language]
+      return text ? [{ language, text }] : []
+    })]
+  return filled.flatMap(({ language, text }) => (['title', 'summary'] as const)
+    .filter(field => !text[field]).map(field => ({ language, field })))
+}
 
 export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: ProjectRecord }) {
   const t = useMessages()
@@ -74,12 +96,19 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const [defaultLanguage] = useState(uiLanguage)
   const primary = draft.lang ?? [defaultLanguage, ...languages].find(language => !draft.translations?.[language]) ?? defaultLanguage
   const [tab, setTab] = useState(primary)
-  const [issue, setIssue] = useState<TextIssue>()
+  const [section, setSection] = useState<Section>('basic')
+  const [validated, setValidated] = useState(false)
+  const [mediaInvalid, setMediaInvalid] = useState(false)
+  const [mediaPending, setMediaPending] = useState(false)
+  const [focusRequest, setFocusRequest] = useState<{ selector: string }>()
   const [pendingTag, setPendingTag] = useState('')
+  const [pendingRole, setPendingRole] = useState('')
   const form = useAction()
   const [mediaBusy, setMediaBusy] = useState(false)
   const translation = useAction()
   const [needsAiSettings, setNeedsAiSettings] = useState(false)
+  const [translateOpen, setTranslateOpen] = useState(false)
+  const translateButton = useRef<HTMLButtonElement>(null)
   const mounted = useRef(true)
   const [autoPreview, setAutoPreview] = useState<string>()
   const [previewing, setPreviewing] = useState(false)
@@ -88,6 +117,9 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const autoUrl = !draft.media?.length && isHttpUrl(projectUrl) ? projectUrl : undefined
   const tabId = (language: Language) => `${ids}-tab-${language}`
   const panelId = (language: Language) => `${ids}-panel-${language}`
+  const sectionTabId = (value: Section) => `${ids}-section-tab-${value}`
+  const sectionPanelId = (value: Section) => `${ids}-section-panel-${value}`
+  const linkId = (field: LinkField) => `${ids}-${field}`
   const canTranslate = !!draft.title.trim()
   const self = runtime.getSelf().id
   const myGroups = [...runtime.getCatalog().groups.values()].filter(group => group.members.includes(self))
@@ -116,8 +148,8 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
     return () => clearTimeout(timer)
   }, [autoUrl])
   useLayoutEffect(() => {
-    if (issue) document.getElementById(`${ids}-panel-${issue.language}-${issue.field}`)?.focus()
-  }, [ids, issue])
+    if (focusRequest) document.querySelector<HTMLElement>(focusRequest.selector)?.focus()
+  }, [focusRequest])
 
   function editText(field: keyof ProjectText, value: string) {
     const current = load()
@@ -126,7 +158,18 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
       lang: primary,
       translations: { ...current.translations, [tab]: { ...textFor(current, primary, tab), [field]: value } },
     })
-    if (issue?.language === tab && issue.field === field) setIssue(undefined)
+  }
+
+  function setOriginal(language: Language) {
+    if (language === primary || translation.busy || form.busy || mediaBusy) return
+    const current = load()
+    const translations = { ...current.translations }
+    const next = translations[language] ?? emptyText
+    delete translations[language]
+    // Swap only the text fields, retaining all other translations and draft data.
+    translations[primary] = { title: current.title, summary: current.summary, description: current.description }
+    update({ ...next, lang: language, translations })
+    setTranslateOpen(false)
   }
 
   function translateTargets(targets: Language[], bulk: boolean) {
@@ -158,7 +201,6 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
         runtime.preferences.setDraft(slot, {
           ...latest, lang: primary, translations: { ...latest.translations, [target]: translated },
         })
-        setIssue(previous => previous?.language === target && translated[previous.field].trim() ? undefined : previous)
       }
     })
   }
@@ -166,97 +208,179 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const currentText = textFor(draft, primary, tab)
   const textIssueId = ids + '-text-error'
   const automatic = autoUrl && autoPreview === autoUrl ? autoPreview : undefined
+  const issues = validated ? textIssues(draftToFields(draft, primary), primary) : []
+  const issue = issues.find(entry => entry.language === tab)
+  const required = tab === primary || hasText(currentText)
+  function languageStatus(language: Language): LanguageStatus {
+    const text = textFor(draft, primary, language)
+    const state = issues.some(entry => entry.language === language) ? 'error'
+      : !hasText(text) ? 'empty' : text.title.trim() && text.summary.trim() ? 'complete' : 'partial'
+    return { state, original: language === primary, mark: { error: '!', empty: '○', complete: '✓', partial: '…' }[state],
+      label: `${language === primary ? t.projectForm.originalBadge + ' · ' : ''}${t.projectForm[state]}` }
+  }
+  const invalidLinks = linkFields.filter(field => draft[field].trim() && !isHttpUrl(draft[field].trim()))
+  const sectionErrors: Record<Section, boolean> = {
+    basic: issues.length > 0, media: mediaInvalid || validated && mediaPending, links: validated && invalidLinks.length > 0, recruitment: false,
+  }
+
+  function validate() {
+    if (form.busy || mediaBusy || translation.busy) return false
+    setValidated(true)
+    const latest = load()
+    const fields = draftToFields(latest, primary)
+    const incomplete = textIssues(fields, primary)[0]
+    if (incomplete) {
+      setSection('basic')
+      setTab(incomplete.language)
+      setFocusRequest({ selector: '#' + panelId(incomplete.language) + '-' + incomplete.field })
+      return false
+    }
+    if (mediaInvalid || mediaPending) {
+      setSection('media')
+      setFocusRequest({ selector: `#${sectionPanelId('media')} .media-editor-url input:not(:disabled), #${sectionPanelId('media')} .media-editor-discard` })
+      return false
+    }
+    const invalidLink = linkFields.find(field => latest[field].trim() && !isHttpUrl(latest[field].trim()))
+    if (invalidLink) {
+      setSection('links')
+      setFocusRequest({ selector: '#' + linkId(invalidLink) })
+      return false
+    }
+    return true
+  }
 
   return <section class="content-width">
     <BackLink href={project ? `#/p/${project.projectId}` : '#/'} />
-    <ValidatedForm class="panel form-stack" aria-label={project ? t.edit : t.newProject} aria-busy={form.busy || mediaBusy || translation.busy} onSubmit={event => {
+    <ValidatedForm class="panel form-stack project-form" aria-label={project ? t.edit : t.newProject} aria-busy={form.busy || mediaBusy || translation.busy} onValidate={validate} onSubmit={event => {
       event.preventDefault()
       if (form.busy || mediaBusy || translation.busy) return
-      const fields = draftToFields({ ...load(), groupId }, primary, pendingTag)
-      const filled = [{ language: fields.lang ?? primary, text: fields },
-        ...languages.flatMap(language => {
-          const text = fields.translations?.[language]
-          return text ? [{ language, text }] : []
-        })]
-      const incomplete = filled.find(({ text }) => !text.title || !text.summary)
-      if (incomplete) {
-        const language = incomplete.language
-        setTab(language)
-        setIssue({ language, field: incomplete.text.title ? 'summary' : 'title' })
-        return
-      }
-      setIssue(undefined)
+      const fields = draftToFields({ ...load(), groupId }, primary, pendingTag, pendingRole)
       void form.run(async () => {
-        if (fields.url !== undefined && !isHttpUrl(fields.url)) throw new Error(t.invalidUrl)
         const id = await runtime.saveProject(fields, project?.projectId)
         runtime.preferences.setDraft(slot, null)
         location.hash = `#/p/${id}`
       })
     }}>
+      <div class="project-form-tabs" role="tablist" aria-label={t.projectFormTabs.label}>
+        {sections.map((value, index) => <button type="button" role="tab" key={value} id={sectionTabId(value)}
+          aria-controls={sectionPanelId(value)} aria-selected={section === value}
+          tabIndex={section === value ? 0 : -1} data-error={sectionErrors[value]}
+          onClick={() => setSection(value)} onKeyDown={event => {
+            const next = event.key === 'ArrowLeft' ? (index + sections.length - 1) % sections.length
+              : event.key === 'ArrowRight' ? (index + 1) % sections.length
+                : event.key === 'Home' ? 0 : event.key === 'End' ? sections.length - 1 : undefined
+            if (next === undefined) return
+            event.preventDefault()
+            setSection(sections[next])
+            document.getElementById(sectionTabId(sections[next]))?.focus()
+          }}>
+          <Icon name={sectionIcons[value]} /><span>{t.projectFormTabs[value]}</span>
+          {sectionErrors[value] && <><span class="project-tab-error" aria-hidden="true">!</span><span class="sr-only">{t.projectFormTabs.error}</span></>}
+          {value === 'recruitment' && draft.recruitment?.enabled && <><span class="project-tab-active" aria-hidden="true" /><span class="sr-only">{t.recruitment.active}</span></>}
+        </button>)}
+      </div>
       <fieldset disabled={form.busy || mediaBusy} class="form-stack">
-        <div class="post-languages">
-          <div class="row-between">
-            <div class="post-tabs" role="tablist" aria-label={t.postLanguages}>
-              {languages.map((language, index) => <button type="button" role="tab" key={language} id={tabId(language)}
-                lang={documentLanguages[language]} aria-controls={panelId(language)} aria-selected={tab === language}
-                tabIndex={tab === language ? 0 : -1} data-filled={hasText(textFor(draft, primary, language))}
-                onClick={() => setTab(language)} onKeyDown={event => {
-                  const next = event.key === 'ArrowLeft' ? (index + languages.length - 1) % languages.length
-                    : event.key === 'ArrowRight' ? (index + 1) % languages.length
-                      : event.key === 'Home' ? 0 : event.key === 'End' ? languages.length - 1 : undefined
-                  if (next === undefined) return
-                  event.preventDefault()
-                  setTab(languages[next])
-                  document.getElementById(tabId(languages[next]))?.focus()
-                }}>{languageNames[language]}</button>)}
+        <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('basic')}
+          aria-labelledby={sectionTabId('basic')} hidden={section !== 'basic'}>
+          <div class="post-languages">
+            <div class="row-between">
+              <LanguageSwitcher mode="tabs" value={tab} label={t.postLanguages} onChange={language => { setTab(language); setTranslateOpen(false) }}
+                tabId={tabId} panelId={panelId} status={languageStatus} />
+              <span class="muted">{languageStatus(tab).mark} {t.projectForm[languageStatus(tab).state]}</span>
             </div>
-            {canTranslate && <button type="button" disabled={translation.busy || !emptyLanguages.length}
-              onClick={() => translateTargets(emptyLanguages, true)}>{t.aiTranslateEmpty}</button>}
+            <div class="row-between">
+              <strong><span class="language-original-mark" aria-hidden="true">◆</span> {t.projectForm.original(languageNames[primary])}</strong>
+              {tab !== primary && <button type="button" disabled={translation.busy}
+                onClick={() => setOriginal(tab)}><Icon name="check" />{t.projectForm.setOriginal}</button>}
+            </div>
+            <div class="post-translation" onKeyDown={event => {
+              if (event.key === 'Escape' && translateOpen) { event.stopPropagation(); setTranslateOpen(false); translateButton.current?.focus() }
+            }}>
+              <div class="field-label">
+                <button type="button" ref={translateButton} aria-expanded={translateOpen && !translation.busy}
+                  aria-controls={`${ids}-translate-options`} disabled={!canTranslate || translation.busy || (tab === primary && !emptyLanguages.length)}
+                  onClick={() => setTranslateOpen(!translateOpen)}><Icon name="sparkles" />{t.projectForm.translation}<Icon name="chevron" /></button>
+                <InfoHint>{t.aiReview}</InfoHint>
+              </div>
+              <div id={`${ids}-translate-options`} class="translation-options" hidden={!translateOpen || translation.busy}>
+                {tab !== primary && <button type="button" disabled={!canTranslate || translation.busy}
+                  onClick={() => { setTranslateOpen(false); translateTargets([tab], false) }}>{t.aiTranslateFrom(languageNames[primary])}</button>}
+                <button type="button" disabled={!canTranslate || translation.busy || !emptyLanguages.length}
+                  onClick={() => { setTranslateOpen(false); translateTargets(emptyLanguages, true) }}>{t.aiTranslateEmpty}</button>
+              </div>
+            </div>
+            {translation.busy && <p role="status" class="muted">{t.aiTranslating}</p>}
+            {needsAiSettings && <p class="muted" role="status">{t.aiNotConfigured} <a href="#/settings" onClick={showAiSettings}>{t.aiOpenSettings}</a></p>}
+            <ErrorText message={translation.error} />
+            {languages.map(language => <div key={language} role="tabpanel" id={panelId(language)}
+              aria-labelledby={tabId(language)} hidden={language !== tab}>
+              {language === tab && <div class="form-stack post-language-fields">
+                {issue?.language === tab && <p id={textIssueId} class="error" role="alert">{t.missingPostField(languageNames[tab], t[issue.field])}</p>}
+                <div class="field-label muted"><span><span class="required-mark" aria-hidden="true">*</span> {required ? t.projectForm.required : t.projectForm.optionalRequired}</span><InfoHint>{t.projectForm.requiredHint}</InfoHint></div>
+                <label><span class="field-label"><Icon name="text" />{t.title}<span class="required-mark" aria-hidden="true">*</span></span><input id={panelId(tab) + '-title'} lang={documentLanguages[tab]} maxLength={LIMITS.title} required={required}
+                  aria-invalid={issue?.language === tab && issue.field === 'title' || undefined}
+                  aria-describedby={issue?.language === tab && issue.field === 'title' ? textIssueId : undefined}
+                  value={currentText.title} onInput={e => editText('title', e.currentTarget.value)} /></label>
+                <label><span class="field-label"><Icon name="alignLeft" />{t.summary}<span class="required-mark" aria-hidden="true">*</span></span><textarea id={panelId(tab) + '-summary'} lang={documentLanguages[tab]} rows={2} maxLength={LIMITS.summary} required={required}
+                  aria-invalid={issue?.language === tab && issue.field === 'summary' || undefined}
+                  aria-describedby={issue?.language === tab && issue.field === 'summary' ? textIssueId : undefined}
+                  value={currentText.summary} onInput={e => editText('summary', e.currentTarget.value)} /></label>
+                <div class="project-description-field">
+                  <div class="row-between"><div class="field-label"><label for={`${panelId(tab)}-description`}><span class="field-label"><Icon name="alignLeft" />{t.projectForm.description}</span></label><InfoHint>{t.projectForm.markdown}</InfoHint></div>
+                    <span class="muted text-count" id={`${panelId(tab)}-count`}>{currentText.description.length}/{LIMITS.description}</span></div>
+                  <textarea id={`${panelId(tab)}-description`} lang={documentLanguages[tab]} rows={7} maxLength={LIMITS.description}
+                    aria-describedby={`${panelId(tab)}-count`} value={currentText.description} onInput={e => editText('description', e.currentTarget.value)} />
+                </div>
+              </div>}
+            </div>)}
           </div>
-          {canTranslate && <p class="muted">{t.aiReview}</p>}
-          {translation.busy && <p role="status" class="muted">{t.aiTranslating}</p>}
-          {needsAiSettings && <p class="muted" role="status">{t.aiNotConfigured} <a href="#/settings" onClick={showAiSettings}>{t.aiOpenSettings}</a></p>}
-          <ErrorText message={translation.error} />
-          {languages.map(language => <div key={language} role="tabpanel" id={panelId(language)}
-            aria-labelledby={tabId(language)} hidden={language !== tab}>
-            {language === tab && <div class="form-stack post-language-fields">
-              {language !== primary && canTranslate && <div><button type="button" disabled={translation.busy}
-                onClick={() => translateTargets([language], false)}>{t.aiTranslateFrom(languageNames[primary])}</button></div>}
-              {issue?.language === tab && <p id={textIssueId} class="error" role="alert">{t.missingPostField(languageNames[tab], t[issue.field])}</p>}
-              <label>{t.title}<input id={panelId(tab) + '-title'} lang={documentLanguages[tab]} maxLength={LIMITS.title}
-                aria-invalid={issue?.language === tab && issue.field === 'title' || undefined}
-                aria-describedby={issue?.language === tab && issue.field === 'title' ? textIssueId : undefined}
-                value={currentText.title} onInput={e => editText('title', e.currentTarget.value)} /></label>
-              <label>{t.summary}<textarea id={panelId(tab) + '-summary'} lang={documentLanguages[tab]} rows={2} maxLength={LIMITS.summary}
-                aria-invalid={issue?.language === tab && issue.field === 'summary' || undefined}
-                aria-describedby={issue?.language === tab && issue.field === 'summary' ? textIssueId : undefined}
-                value={currentText.summary} onInput={e => editText('summary', e.currentTarget.value)} /></label>
-              <label>{t.description}<textarea lang={documentLanguages[tab]} rows={7} maxLength={LIMITS.description}
-                value={currentText.description} onInput={e => editText('description', e.currentTarget.value)} /></label>
-            </div>}
-          </div>)}
+          <TagInput tags={mergeTags([], draft.tags)} pending={pendingTag} onPendingChange={setPendingTag}
+            placeholder={t.projectForm.addTag} hint={t.projectForm.tagHint} labelIcon="tag"
+            onChange={tags => update({ tags: tags.join(', ') })} />
         </div>
-        <div class="form-columns">
-          <label>{t.projectUrl}<input type="url" maxLength={LIMITS.url} placeholder="https://"
-            value={draft.url} onInput={e => update({ url: e.currentTarget.value })} />
-            <small class="muted field-hint">{t.projectUrlHint}</small></label>
-          <label>{t.repoUrl}<input type="url" maxLength={LIMITS.url} placeholder="https://"
-            value={draft.repoUrl} onInput={e => update({ repoUrl: e.currentTarget.value })} /></label>
+        <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('media')}
+          aria-labelledby={sectionTabId('media')} hidden={section !== 'media'}>
+          <MediaEditor key={slot} items={draft.media ?? []} title={currentText.title || draft.title}
+            autoPreviewUrl={automatic} disabled={form.busy || mediaBusy} onBusyChange={setMediaBusy}
+            onUrlErrorChange={setMediaInvalid}
+            onPendingUrlChange={setMediaPending} showPendingUrlWarning={validated && mediaPending}
+            onChange={media => update({ media: media.length ? media : undefined })} />
         </div>
-        <TagInput tags={mergeTags([], draft.tags)} pending={pendingTag} onPendingChange={setPendingTag}
-          onChange={tags => update({ tags: tags.join(', ') })} />
-        {myGroups.length > 0 && <Select label={t.group} value={groupId ?? ''} onChange={value => update({ groupId: value || undefined })}
-          options={[{ value: '', label: t.noGroup }, ...myGroups.map(group => ({ value: group.record.groupId, label: group.record.name }))]} />}
-        <MediaEditor key={slot} items={draft.media ?? []} title={currentText.title || draft.title}
-          autoPreviewUrl={automatic} disabled={form.busy || mediaBusy} onBusyChange={setMediaBusy}
-          onChange={media => update({ media: media.length ? media : undefined })} />
+        <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('links')}
+          aria-labelledby={sectionTabId('links')} hidden={section !== 'links'}>
+          <div class="form-columns">
+            <div class="project-description-field">
+              <div class="field-label"><label for={linkId('url')}><span class="field-label"><Icon name="link" />{t.projectForm.publicUrl}</span></label>
+                <InfoHint>{t.projectUrlHint}<br />{t.projectUrlMistlHelp}{' '}
+                  <a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.getMistl}</a>
+                </InfoHint></div>
+              <input id={linkId('url')} type="url" maxLength={LIMITS.url} placeholder="https://"
+                aria-invalid={validated && invalidLinks.includes('url') || undefined}
+                aria-describedby={validated && invalidLinks.includes('url') ? linkId('url') + '-error' : undefined}
+                value={draft.url} onInput={e => update({ url: e.currentTarget.value })} />
+              {validated && invalidLinks.includes('url') && <small id={linkId('url') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}
+            </div>
+            <label><span class="field-label"><Icon name="repo" />{t.projectForm.repository}</span><input id={linkId('repoUrl')} type="url" maxLength={LIMITS.url} placeholder="https://"
+              aria-invalid={validated && invalidLinks.includes('repoUrl') || undefined}
+              aria-describedby={validated && invalidLinks.includes('repoUrl') ? linkId('repoUrl') + '-error' : undefined}
+              value={draft.repoUrl} onInput={e => update({ repoUrl: e.currentTarget.value })} />
+              {validated && invalidLinks.includes('repoUrl') && <small id={linkId('repoUrl') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}</label>
+          </div>
+          {myGroups.length > 0 && <Select label={t.group} labelIcon="users" value={groupId ?? ''} onChange={value => update({ groupId: value || undefined })}
+            options={[{ value: '', label: t.noGroup }, ...myGroups.map(group => ({ value: group.record.groupId, label: group.record.name }))]} />}
+        </div>
+        <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('recruitment')}
+          aria-labelledby={sectionTabId('recruitment')} hidden={section !== 'recruitment'}>
+          <RecruitmentEditor recruitment={draft.recruitment} onChange={recruitment => update({ recruitment })}
+            pendingRole={pendingRole} onPendingRoleChange={setPendingRole} />
+        </div>
       </fieldset>
       <ErrorText message={form.error} />
-      <div class="actions">
-        <button type="submit" class="primary" disabled={form.busy || mediaBusy || translation.busy}>{project ? t.saveChanges : t.publish}</button>
-        <button type="button" onClick={() => setPreviewing(true)}>{t.preview}</button>
+      <div class="actions project-form-actions">
+        <button type="button" onClick={() => setPreviewing(true)}><Icon name="eye" />{t.preview}</button>
+        <button type="submit" class="primary" disabled={form.busy || mediaBusy || translation.busy}><Icon name={project ? 'save' : 'send'} />{project ? t.projectForm.save : t.projectForm.publish}</button>
       </div>
-      {previewing && <ProjectPreviewDialog fields={draftToFields({ ...draft, groupId }, primary, pendingTag)}
+      {previewing && <ProjectPreviewDialog fields={draftToFields({ ...draft, groupId }, primary, pendingTag, pendingRole)}
         authorDid={self} authorName={runtime.displayNameFor(self)} authorAvatarCid={runtime.avatarFor(self)}
         group={myGroups.find(group => group.record.groupId === groupId)} onClose={() => setPreviewing(false)} />}
     </ValidatedForm>

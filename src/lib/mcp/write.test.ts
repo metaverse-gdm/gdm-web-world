@@ -1,0 +1,212 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { McpServer } from '@tik-choco/mistlib-mcp/mcp'
+import type { ConfirmRequest, JsonObject } from '@tik-choco/mistlib-mcp'
+import { MCP_VERSION } from '@tik-choco/mistlib-mcp/wire'
+import { createDidIdentity } from '../../crypto/didIdentity'
+import { PROJECT_ID, upsert } from '../../test/fixtures'
+import { deriveCatalog } from '../catalogStore'
+import { LIMITS, makeWire } from '../wires'
+import { MCP_NAMESPACE, registerCatalogTools, registerWriteTools } from './tools'
+import { APPROVAL_TIMEOUT_MS, createProjectWriter } from './write'
+import type { ProjectWriteAccess } from './write'
+
+const fingerprint = 'a'.repeat(64)
+const encode = (value: object) => new TextEncoder().encode(JSON.stringify(value))
+let writer: ReturnType<typeof createProjectWriter>
+let access: ProjectWriteAccess
+let server: McpServer
+let responses: JsonObject[]
+let requestId: number
+let removeWriteTools: () => void
+const fields = { title: 'Game', summary: 'A game' }
+function request(name: string, args: JsonObject): ConfirmRequest {
+  return { name, arguments: args, requestId: ++requestId, signal: new AbortController().signal, definition: { inputSchema: { type: 'object' } } }
+}
+async function rpc(method: string, params: object = {}) {
+  const id = ++requestId
+  await server.receive(encode({ jsonrpc: '2.0', id, method, params }))
+  await vi.waitFor(() => expect(responses.some(response => response.id === id)).toBe(true))
+  return responses.find(response => response.id === id)!
+}
+const call = (name: string, args: object) => rpc('tools/call', { name, arguments: args })
+
+beforeEach(async () => {
+  const self = await createDidIdentity()
+  const catalog = deriveCatalog([await upsert(self, {
+    recruitment: { roles: ['tester'], description: 'Help' },
+    media: [{ cid: 'a'.repeat(32) }], lang: 'ja',
+  })], [self.did], 100)
+  access = {
+    getCatalog: () => catalog, selfId: () => self.did, allowed: () => true, changed: vi.fn(),
+    saveProject: vi.fn(async (value, id, guard) => {
+      guard()
+      const projectId = id ?? crypto.randomUUID()
+      catalog.projects.set(projectId, await makeWire(self, { ...value, type: 'gdmw:project-upsert',
+        projectId, createdAt: 20, updatedAt: 30, rev: 2 }))
+      return projectId
+    }),
+  }
+  writer = createProjectWriter(access)
+  responses = []
+  requestId = 0
+  server = new McpServer({ namespace: MCP_NAMESPACE, confirm: req => writer.confirm(req, fingerprint), transport: {
+    send: bytes => { responses.push(JSON.parse(new TextDecoder().decode(bytes))) }, onMessage: () => () => {},
+  } })
+  registerCatalogTools(server, access.getCatalog)
+  removeWriteTools = registerWriteTools(server, access.getCatalog, writer)
+  await rpc('initialize', { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+  await server.receive(encode({ jsonrpc: '2.0', method: 'notifications/initialized' }))
+})
+afterEach(() => {
+  writer.cancelAll()
+  server.dispose()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+it('rejects invalid create/update JSON Schema arguments before asking for approval', async () => {
+  for (const [name, args] of [
+    ['project.create', { title: 'Missing summary' }],
+    ['project.create', { ...fields, title: 'x'.repeat(LIMITS.title + 1) }],
+    ['project.create', { ...fields, tags: Array(9).fill('tag') }],
+    ['project.create', { ...fields, lang: 'fr' }],
+    ['project.create', { ...fields, translations: { en: { title: 'Only title' } } }],
+    ['project.create', { ...fields, media: [{ cid: 'a'.repeat(32) }] }],
+    ['project.create', { ...fields, recruitment: { roles: [], description: '', extra: true } }],
+    ['project.update', { title: 'Missing UUID' }],
+    ['project.update', { projectId: PROJECT_ID }],
+    ['project.update', { projectId: PROJECT_ID, title: null }],
+    ['project.update', { projectId: PROJECT_ID, thumbnailCid: 'x'.repeat(32) }],
+  ] as const) {
+    expect(await call(name, args)).toHaveProperty('error')
+    expect(writer.getApproval()).toBeUndefined()
+  }
+  expect(access.saveProject).not.toHaveBeenCalled()
+})
+
+it('rejects input that passes schema but fails the wire validator or group/ownership checks', async () => {
+  for (const args of [
+    { ...fields, title: '   ' }, { ...fields, url: 'javascript:alert(1)' },
+    { ...fields, media: [{ url: 'http://example.com/image.png' }] },
+    { ...fields, lang: 'ja', translations: { ja: { ...fields, description: '' } } },
+    { ...fields, recruitment: { roles: ['Tester', 'tester'], description: '' } },
+    { ...fields, groupId: crypto.randomUUID() },
+  ]) {
+    expect(await call('project.create', args)).toHaveProperty('error')
+    expect(writer.getApproval()).toBeUndefined()
+  }
+  const someoneElse = await createDidIdentity()
+  access.getCatalog().roles.set(someoneElse.did, 'admin')
+  access.selfId = () => someoneElse.did
+  expect(await call('project.update', { projectId: PROJECT_ID, title: 'Stolen' })).toHaveProperty('error')
+  expect(access.saveProject).not.toHaveBeenCalled()
+})
+
+it('creates only after approval and returns the published detail', async () => {
+  const result = call('project.create', { ...fields, media: [{ url: 'https://example.com/image.png' }] })
+  await vi.waitFor(() => expect(writer.getApproval()?.fields).toMatchObject({ ...fields, tags: [], description: '' }))
+  expect(access.saveProject).not.toHaveBeenCalled()
+  expect(writer.getApproval()?.fingerprint).toBe(fingerprint)
+  writer.decide(writer.getApproval()!, true)
+  expect(await result).toMatchObject({ result: { structuredContent: {
+    projectId: expect.any(String), id: expect.any(String), ...fields, recruitment: null,
+    media: [{ url: 'https://example.com/image.png' }],
+  } } })
+  expect(writer.getApproval()).toBeUndefined()
+})
+
+it('applies only supplied fields and clears recruitment with null', async () => {
+  const before = access.getCatalog().projects.get(PROJECT_ID)!
+  const result = call('project.update', { projectId: PROJECT_ID, title: 'Edited', recruitment: null })
+  await vi.waitFor(() => expect(writer.getApproval()?.before?.title).toBe(before.title))
+  expect(writer.getApproval()?.fields).toMatchObject({
+    title: 'Edited', summary: before.summary, description: before.description, tags: before.tags, url: before.url,
+    media: before.media, lang: 'ja',
+  })
+  expect(writer.getApproval()?.fields).not.toHaveProperty('recruitment')
+  writer.decide(writer.getApproval()!, true)
+  expect(await result).toMatchObject({ result: { structuredContent: { projectId: PROJECT_ID, title: 'Edited', recruitment: null } } })
+})
+
+it('returns a confirmation denial from the SDK on rejection', async () => {
+  const result = call('project.create', fields)
+  await vi.waitFor(() => expect(writer.getApproval()).toBeDefined())
+  writer.decide(writer.getApproval()!, false)
+  expect(await result).toMatchObject({ error: { message: 'Confirmation denied' } })
+  expect(access.saveProject).not.toHaveBeenCalled()
+})
+
+it('returns the same SDK denial when the approval timeout elapses', async () => {
+  vi.useFakeTimers()
+  const result = call('project.create', fields)
+  expect(writer.getApproval()).toBeDefined()
+  await vi.advanceTimersByTimeAsync(APPROVAL_TIMEOUT_MS)
+  expect(await result).toMatchObject({ error: { message: 'Confirmation denied' } })
+  expect(writer.getApproval()).toBeUndefined()
+  expect(access.saveProject).not.toHaveBeenCalled()
+})
+
+it('times out a request before the SDK timeout and rejects hidden tabs', async () => {
+  vi.useFakeTimers()
+  const pending = writer.confirm(request('project.create', fields), fingerprint)
+  expect(writer.getApproval()).toBeDefined()
+  await vi.advanceTimersByTimeAsync(APPROVAL_TIMEOUT_MS)
+  expect(await pending).toBe(false)
+  expect(writer.getApproval()).toBeUndefined()
+  const second = writer.confirm(request('project.create', fields), fingerprint)
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(await second).toBe(false)
+  expect(await writer.confirm(request('project.create', fields), fingerprint)).toBe(false)
+  expect(access.saveProject).not.toHaveBeenCalled()
+})
+
+it('unregisters write tools from tools/list without affecting read-only registration', async () => {
+  expect(await rpc('tools/list')).toMatchObject({ result: { tools: [
+    { name: 'group.list' }, { name: 'project.create', annotations: { readOnlyHint: false, destructiveHint: false } },
+    { name: 'project.get' }, { name: 'project.list' },
+    { name: 'project.search' }, { name: 'project.update', annotations: { readOnlyHint: false, destructiveHint: true } },
+  ] } })
+  removeWriteTools()
+  expect(await rpc('tools/list')).toMatchObject({ result: { tools: [
+    { name: 'group.list' }, { name: 'project.get' }, { name: 'project.list' }, { name: 'project.search' },
+  ] } })
+  expect(await call('project.create', fields)).toHaveProperty('error')
+})
+
+it('queues requests in order, ignores stale decisions, and waits for publication before reviewing the next', async () => {
+  const first = request('project.create', fields)
+  const second = request('project.create', { ...fields, title: 'Second' })
+  const third = request('project.create', { ...fields, title: 'Third' })
+  const decisions = [first, second, third].map(req => writer.confirm(req, fingerprint))
+  const approval = writer.getApproval()!
+  writer.decide(approval, true)
+  expect(await decisions[0]).toBe(true)
+  expect(writer.getApproval()).toBeUndefined()
+  await writer.publish(first)
+  expect(writer.getApproval()?.fields.title).toBe('Second')
+  writer.decide(approval, true)
+  expect(writer.getApproval()?.fields.title).toBe('Second')
+  writer.decide(writer.getApproval()!, false)
+  expect(await decisions[1]).toBe(false)
+  expect(writer.getApproval()?.fields.title).toBe('Third')
+  writer.cancelAll()
+  expect(await decisions[2]).toBe(false)
+  expect(access.saveProject).toHaveBeenCalledTimes(1)
+})
+
+it('does not publish an update if the reviewed project changed or permission was revoked', async () => {
+  const req = request('project.update', { projectId: PROJECT_ID, title: 'Edited' })
+  const pending = writer.confirm(req, fingerprint)
+  writer.decide(writer.getApproval()!, true)
+  expect(await pending).toBe(true)
+  access.getCatalog().projects.delete(PROJECT_ID)
+  await expect(writer.publish(req)).rejects.toThrow()
+  const next = request('project.create', fields)
+  const nextPending = writer.confirm(next, fingerprint)
+  writer.decide(writer.getApproval()!, true)
+  expect(await nextPending).toBe(true)
+  access.allowed = () => false
+  await expect(writer.publish(next)).rejects.toThrow()
+  expect(access.saveProject).not.toHaveBeenCalled()
+})

@@ -35,3 +35,13 @@ it('unions with edits received between the vault snapshot and apply', async () =
   expect(source.get()).toHaveLength(2)
   expect(source.get()).toContain(newer)
 })
+
+it('restores signed recruiting projects alongside legacy records', async () => {
+  const [author] = await identities()
+  const old = await upsert(author)
+  const recruiting = await upsert(author, { rev: 2, updatedAt: 50, recruitment: { roles: ['graphics'], description: 'Join us' } })
+  const records = parseCatalogSnapshot(JSON.parse(JSON.stringify({ v: 1, records: [old, recruiting] }))).records
+  expect(records).toHaveLength(2)
+  expect(records).toContainEqual(old)
+  expect(records).toContainEqual(recruiting)
+})

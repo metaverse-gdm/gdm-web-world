@@ -22,6 +22,17 @@ const icons = {
   users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M15.5 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></>,
   trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5" />,
+  text: <path d="M4 5h16M12 5v14m-4 0h8" />,
+  alignLeft: <path d="M4 5h16M4 10h10M4 15h16M4 20h10" />,
+  image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.5" /><path d="m3 17 5-5 4 4 4-6 5 6" /></>,
+  link: <path d="m10 13 4-4m-6 6-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2 10a3.5 3.5 0 0 0 5 0l4-4a3.5 3.5 0 0 0-5-5l-1 1" transform="translate(0 1)" />,
+  repo: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M4 16h16M9 7l-2 2 2 2m6-4 2 2-2 2" /></>,
+  tag: <><path d="M3 3h8l10 10-8 8L3 11Z" /><circle cx="8" cy="8" r="1" /></>,
+  eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
+  sparkles: <path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2ZM5 2v5M2.5 4.5h5" />,
+  send: <path d="m3 3 18 9-18 9 4-9-4-9Zm4 9h14" />,
+  save: <><path d="M4 3h13l4 4v14H3V3Z" /><path d="M7 3v7h10V3M7 21v-7h10v7" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
 }
 
 export function Icon({ name }: { name: keyof typeof icons }) {

@@ -1,25 +1,29 @@
 import { compareStrings, stableStringify } from './wireSign'
-import { bounded, hasOnly, isObject, LIMITS, validCid, validDate, validId, validMediaList, validProjectLanguages } from './wires'
-import type { ProjectFields, ProjectText } from './wires'
+import { bounded, hasOnly, isObject, LIMITS, validCid, validDate, validId, validMediaList, validProjectLanguages, validRecruitment } from './wires'
+import type { ProjectFields, ProjectRecruitment, ProjectText } from './wires'
 
 const KEY = 'gdm-world:preferences:v1'
 export type Theme = 'light' | 'dark'
+export type RecruitmentDraft = ProjectRecruitment & { enabled: boolean }
 export type Draft = ProjectText & Pick<ProjectFields, 'lang' | 'translations' | 'thumbnailCid' | 'thumbnailUrl' | 'media' | 'groupId'> & {
   url: string; repoUrl: string; tags: string
+  recruitment?: RecruitmentDraft
 }
 type Entry<T> = { at: number; value: T }
 type Preferences = {
-  v: 1; displayName?: Entry<string>; theme?: Entry<Theme>; drafts: Record<string, Entry<Draft | null>>
+  v: 1; displayName?: Entry<string>; theme?: Entry<Theme>; showConnectionStatus?: Entry<boolean>; mcpEnabled?: Entry<boolean>; mcpWriteEnabled?: Entry<boolean>; drafts: Record<string, Entry<Draft | null>>
 }
 export const emptyDraft = (): Draft => ({ title: '', summary: '', description: '', url: '', repoUrl: '', tags: '' })
 const emptyPreferences = (): Preferences => ({ v: 1, drafts: {} })
 const validTheme = (value: unknown): value is Theme => value === 'light' || value === 'dark'
+const validBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
 const validSlot = (slot: string) => slot === 'new' || validId(slot)
 const validDraft = (value: unknown): value is Draft => isObject(value)
-  && hasOnly(value, ['title', 'summary', 'description', 'lang', 'translations', 'url', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId'])
+  && hasOnly(value, ['title', 'summary', 'description', 'lang', 'translations', 'url', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment'])
   && validProjectLanguages(value, true)
   && (value.media === undefined || validMediaList(value.media, true))
   && (value.groupId === undefined || validId(value.groupId))
+  && (value.recruitment === undefined || validRecruitment(value.recruitment, true))
   && bounded(value.title, LIMITS.title, true) && bounded(value.summary, LIMITS.summary, true)
   && bounded(value.description, LIMITS.description, true) && bounded(value.url, LIMITS.url, true)
   && bounded(value.repoUrl, LIMITS.url, true) && bounded(value.tags, LIMITS.tags * (LIMITS.tag + 2), true)
@@ -33,15 +37,18 @@ const validName = (value: unknown): value is string => bounded(value, LIMITS.dis
 const draftValue = (value: unknown): value is Draft | null => value === null || validDraft(value)
 
 function parsePreferences(value: unknown): Preferences {
-  if (!isObject(value) || !hasOnly(value, ['v', 'displayName', 'theme', 'drafts']) || value.v !== 1 || !isObject(value.drafts)
+  if (!isObject(value) || !hasOnly(value, ['v', 'displayName', 'theme', 'showConnectionStatus', 'mcpEnabled', 'mcpWriteEnabled', 'drafts']) || value.v !== 1 || !isObject(value.drafts)
     || (value.displayName !== undefined && !entry(value.displayName, validName))
-    || (value.theme !== undefined && !entry(value.theme, validTheme))) throw new Error('Invalid local preferences')
+    || (value.theme !== undefined && !entry(value.theme, validTheme))
+    || (value.showConnectionStatus !== undefined && !entry(value.showConnectionStatus, validBoolean))
+    || (value.mcpEnabled !== undefined && !entry(value.mcpEnabled, validBoolean))
+    || (value.mcpWriteEnabled !== undefined && !entry(value.mcpWriteEnabled, validBoolean))) throw new Error('Invalid local preferences')
   const drafts: Preferences['drafts'] = {}
   for (const [slot, draft] of Object.entries(value.drafts)) {
     if (!validSlot(slot) || !entry(draft, draftValue)) throw new Error('Invalid draft')
     drafts[slot] = draft
   }
-  return { v: 1, displayName: value.displayName, theme: value.theme, drafts }
+  return { v: 1, displayName: value.displayName, theme: value.theme, showConnectionStatus: value.showConnectionStatus, mcpEnabled: value.mcpEnabled, mcpWriteEnabled: value.mcpWriteEnabled, drafts }
 }
 
 function newer<T>(a?: Entry<T>, b?: Entry<T>): Entry<T> | undefined {
@@ -54,7 +61,9 @@ function mergePreferences(a: Preferences, b: Preferences): Preferences {
     const next = newer(a.drafts[slot], b.drafts[slot])
     if (next) drafts[slot] = next
   }
-  return { v: 1, displayName: newer(a.displayName, b.displayName), theme: newer(a.theme, b.theme), drafts }
+  return { v: 1, displayName: newer(a.displayName, b.displayName), theme: newer(a.theme, b.theme),
+    showConnectionStatus: newer(a.showConnectionStatus, b.showConnectionStatus), mcpEnabled: newer(a.mcpEnabled, b.mcpEnabled),
+    mcpWriteEnabled: newer(a.mcpWriteEnabled, b.mcpWriteEnabled), drafts }
 }
 
 export function createLocalPreferences() {
@@ -85,6 +94,33 @@ export function createLocalPreferences() {
     },
     setTheme(value: Theme) {
       update(() => ({ ...emptyPreferences(), theme: { at: stamp(state.theme?.at), value } }))
+    },
+    setShowConnectionStatus(value: boolean) {
+      update(() => ({ ...emptyPreferences(), showConnectionStatus: { at: stamp(state.showConnectionStatus?.at), value } }))
+    },
+    setMcpEnabled(value: boolean) {
+      update(() => ({ ...emptyPreferences(), mcpEnabled: { at: stamp(state.mcpEnabled?.at), value } }))
+    },
+    setMcpWriteEnabled(value: boolean) {
+      update(() => ({ ...emptyPreferences(), mcpWriteEnabled: { at: stamp(state.mcpWriteEnabled?.at), value } }))
+    },
+    // Publication is origin-local: disabling it in one tab must also stop any
+    // provider still alive in another tab. Leave other preferences unchanged.
+    watchMcpEnabled() {
+      function storageChanged(event: StorageEvent) {
+        if (event.key !== KEY && event.key !== null) return
+        try {
+          const raw = localStorage.getItem(KEY)
+          const stored = raw === null ? undefined : parsePreferences(JSON.parse(raw))
+          const next = raw === null ? undefined : newer(state.mcpEnabled, stored?.mcpEnabled)
+          const write = raw === null ? undefined : newer(state.mcpWriteEnabled, stored?.mcpWriteEnabled)
+          if (next === state.mcpEnabled && write === state.mcpWriteEnabled) return
+          state = { ...state, mcpEnabled: next, mcpWriteEnabled: write }
+          for (const callback of listeners) callback()
+        } catch { /* Keep the live setting if storage is unreadable. */ }
+      }
+      window.addEventListener('storage', storageChanged)
+      return () => window.removeEventListener('storage', storageChanged)
     },
     setDraft(slot: string, value: Draft | null) {
       if (validSlot(slot) && draftValue(value)) {

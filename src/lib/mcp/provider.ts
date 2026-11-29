@@ -1,0 +1,127 @@
+import type { Provider, ProviderStatus } from '@tik-choco/mistlib-mcp'
+import type { Catalog } from '../catalogStore'
+import type { createLocalPreferences } from '../localPreferences'
+import { createMistNode, localNodeId } from '../mistClient'
+import { createProjectWriter } from './write'
+import type { ProjectApproval, ProjectWriteAccess } from './write'
+
+export type McpView = {
+  state: ProviderStatus['state'] | 'disabled' | 'starting'
+  fingerprint?: string
+  ready: boolean
+  busy: boolean
+  operationError: boolean
+}
+
+/** Owns an optional Provider for the runtime, without loading the SDK while disabled. */
+export function createMcpController(preferences: ReturnType<typeof createLocalPreferences>, getCatalog: () => Catalog, changed: () => void,
+  writeAccess?: Pick<ProjectWriteAccess, 'selfId' | 'saveProject'>) {
+  let view: McpView = { state: 'disabled', ready: false, busy: false, operationError: false }
+  let provider: Provider | undefined
+  let offStatus: (() => void) | undefined
+  let teardown = Promise.resolve()
+  let enabled = false
+  let disposed = false
+  let generation = 0
+  let registerWrites: (() => () => void) | undefined
+  let removeWrites: (() => void) | undefined
+  const writeAllowed = () => !disposed && enabled && (preferences.get().mcpWriteEnabled?.value ?? false)
+  const writer = writeAccess && createProjectWriter({ ...writeAccess, getCatalog, changed, allowed: writeAllowed })
+
+  function syncWrites() {
+    if (writeAllowed()) {
+      if (!removeWrites && registerWrites) removeWrites = registerWrites()
+    } else {
+      writer?.cancelAll()
+      removeWrites?.()
+      removeWrites = undefined
+    }
+  }
+
+  function update(patch: Partial<McpView>) {
+    view = { ...view, ...patch }
+    changed()
+  }
+  function stop() {
+    writer?.cancelAll()
+    removeWrites?.()
+    removeWrites = undefined
+    registerWrites = undefined
+    offStatus?.()
+    offStatus = undefined
+    const previous = provider
+    provider = undefined
+    if (previous) {
+      // dispose() immediately aborts in-flight pairing and publication. Wait for
+      // room/lock release before creating another provider on a rapid toggle.
+      teardown = Promise.allSettled([teardown, previous.dispose()]).then(() => {})
+    }
+  }
+  async function start(token: number) {
+    try {
+      await teardown
+      const [sdk, tools] = await Promise.all([import('@tik-choco/mistlib-mcp'), import('./tools')])
+      if (disposed || !enabled || generation !== token) return
+      const transport = sdk.fromSharedNodeScope(() => {
+        const handle = createMistNode()
+        return { ...handle, joinRoom: handle.joinRoomAsync }
+      }, localNodeId())
+      const next = sdk.createProvider({ namespace: tools.MCP_NAMESPACE, title: 'GDM World', transport,
+        confirm: request => provider === next && next.status.state === 'connected'
+          ? writer?.confirm(request, next.status.fingerprint ?? '') ?? false : false })
+      provider = next
+      tools.registerCatalogTools(next, getCatalog)
+      if (writer) registerWrites = () => tools.registerWriteTools(next, getCatalog, writer)
+      syncWrites()
+      offStatus = next.onStatus(status => {
+        if (provider === next) {
+          if (status.state !== 'connected' || (view.fingerprint && status.fingerprint !== view.fingerprint)) writer?.cancelAll()
+          update({ state: status.state, fingerprint: status.fingerprint })
+        }
+      })
+      update({ state: next.status.state, fingerprint: next.status.fingerprint, ready: true })
+    } catch {
+      if (disposed || !enabled || generation !== token) return
+      stop()
+      update({ state: 'error', fingerprint: undefined, ready: false })
+    }
+  }
+  function sync() {
+    const next = !disposed && (preferences.get().mcpEnabled?.value ?? false)
+    if (enabled === next) {
+      try { syncWrites() }
+      catch { stop(); update({ state: 'error', fingerprint: undefined, ready: false }) }
+      return
+    }
+    enabled = next
+    const token = ++generation
+    if (!enabled) stop()
+    update({ state: enabled ? 'starting' : 'disabled', fingerprint: undefined, ready: false, busy: false, operationError: false })
+    if (enabled) void start(token)
+  }
+  async function perform(operation: (active: Provider) => Promise<void>) {
+    const active = provider
+    if (!active || !view.ready || view.busy) return
+    update({ busy: true, operationError: false })
+    try { await operation(active) }
+    catch { if (provider === active) update({ operationError: true }) }
+    finally { if (provider === active) update({ busy: false }) }
+  }
+  const unsubscribe = preferences.subscribe(sync)
+  const stopWatching = preferences.watchMcpEnabled()
+  sync()
+  return {
+    get: () => view,
+    getApproval: () => writer?.getApproval(),
+    decide: (approval: ProjectApproval, accepted: boolean) => writer?.decide(approval, accepted),
+    pair: (code: string) => perform(active => active.pair(code)),
+    unpair: () => perform(active => { writer?.cancelAll(); return active.unpair() }),
+    dispose() {
+      disposed = true
+      unsubscribe()
+      stopWatching()
+      sync()
+      return teardown
+    },
+  }
+}

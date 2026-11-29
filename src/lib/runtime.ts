@@ -9,6 +9,7 @@ import { attachMirror, attachReplicaMirror } from './mirror'
 import { createNetwork } from './network'
 import type { NetworkView } from './network'
 import { createLocalPreferences } from './localPreferences'
+import { createMcpController } from './mcp/provider'
 import { createRequestStore, pendingRequests } from './requests'
 import { utcDay, utcDayStart } from './statsDays'
 import { createStatsPublisher } from './statsPublisher'
@@ -186,6 +187,7 @@ export async function createRuntime() {
     await writeProfile(did, name, false, bio, value.avatarCid)
   }
   bootstrapProfile()
+  const mcp = createMcpController(preferences, current, emit, { selfId: () => localPerson.get().id, saveProject })
   const requireAdmin = () => {
     const id = localPerson.get().id
     if (!isAdmin(id)) throw new Error('管理者権限が必要です。')
@@ -201,8 +203,33 @@ export async function createRuntime() {
       throw new Error('mistl の連携状態が変わりました。確認してからもう一度お試しください。')
     }
   }
+  async function saveProject(fields: ProjectFields, id?: string, beforePublish?: () => void) {
+    const check = () => {
+      const author = requireMember()
+      const previous = id ? current().projects.get(id) : undefined
+      if (id && (!previous || personId(previous) !== author)) throw new Error('このプロジェクトを編集できません。')
+      return previous
+    }
+    const author = localPerson.get().id
+    const previous = check()
+    if (!validProjectFields(fields)) throw new Error('入力内容を確認してください。URL は http:// または https:// で入力してください。')
+    if (fields.groupId !== undefined && !current().groups.get(fields.groupId)?.members.includes(author)) {
+      throw new Error('参加しているグループを選んでください。')
+    }
+    const projectId = id ?? crypto.randomUUID()
+    const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
+    const wire = await makeWire(identity, {
+      ...fields, type: 'gdmw:project-upsert', projectId,
+      updatedAt, createdAt: previous?.createdAt ?? updatedAt, rev: (previous?.rev ?? 0) + 1,
+    })
+    requireSamePerson(wire, author)
+    check()
+    beforePublish?.()
+    publish(wire)
+    return projectId
+  }
   return {
-    identity, preferences, scopeVault: sharedVault.panel,
+    identity, preferences, mcp, scopeVault: sharedVault.panel,
     getSelf: localPerson.get,
     refreshDelegation: localPerson.refresh,
     getCatalog: current,
@@ -250,30 +277,7 @@ export async function createRuntime() {
     },
     subscribe(cb: () => void) { listeners.add(cb); return () => { listeners.delete(cb) } },
 
-    async saveProject(fields: ProjectFields, id?: string) {
-      const check = () => {
-        const author = requireMember()
-        const previous = id ? current().projects.get(id) : undefined
-        if (id && (!previous || personId(previous) !== author)) throw new Error('このプロジェクトを編集できません。')
-        return previous
-      }
-      const author = localPerson.get().id
-      const previous = check()
-      if (!validProjectFields(fields)) throw new Error('入力内容を確認してください。URL は http:// または https:// で入力してください。')
-      if (fields.groupId !== undefined && !current().groups.get(fields.groupId)?.members.includes(author)) {
-        throw new Error('参加しているグループを選んでください。')
-      }
-      const projectId = id ?? crypto.randomUUID()
-      const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
-      const wire = await makeWire(identity, {
-        ...fields, type: 'gdmw:project-upsert', projectId,
-        updatedAt, createdAt: previous?.createdAt ?? updatedAt, rev: (previous?.rev ?? 0) + 1,
-      })
-      requireSamePerson(wire, author)
-      check()
-      publish(wire)
-      return projectId
-    },
+    saveProject,
     async deleteProject(projectId: string) {
       const check = () => {
         const author = requireMember()
@@ -406,6 +410,7 @@ export async function createRuntime() {
     },
     dispose() {
       disposed = true
+      void mcp.dispose()
       sharedVault.dispose()
       network.dispose()
       mirror.dispose()

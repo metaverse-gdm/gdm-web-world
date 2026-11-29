@@ -13,6 +13,8 @@ import { AvatarEditor } from './AvatarEditor'
 import { AuthorLink, BackLink, ConfirmDialog, EmptyState, ErrorText } from './common'
 import { Icon } from './Icon'
 import { MarkdownView } from './MarkdownView'
+import { useProfileWrites } from './InlineProfileEdit'
+import { ProfileFields } from './ProfileFields'
 
 export function GroupLink({ group, link = true }: { group: GroupView; link?: boolean }) {
   const t = useMessages()
@@ -126,6 +128,7 @@ export function GroupPage({ groupId, runtime, impressionsActive }: { groupId: st
   const t = useMessages()
   const headingId = useId()
   const action = useAction()
+  const write = useProfileWrites()
   const [opener, setOpener] = useState<HTMLButtonElement>()
   const catalog = runtime.getCatalog()
   const group = catalog.groups.get(groupId)
@@ -138,16 +141,20 @@ export function GroupPage({ groupId, runtime, impressionsActive }: { groupId: st
     <section class="person-profile" aria-labelledby={headingId}>
       <BackLink href="#/groups" label={t.groups.all} />
       <div class="panel profile-panel">
-        <div class="row-between detail-heading">
-          <h1 id={headingId}><Avatar cid={group.record.avatarCid} group large /><bdi>{group.record.name}</bdi></h1>
-          {(owner || remove) && <div class="actions">
-            {owner && <a class="icon-button" href={`${groupHref(groupId)}/edit`} aria-label={t.groups.edit} data-tooltip={t.groups.edit}><Icon name="edit" /></a>}
-            {remove && <button type="button" class="icon-button danger" aria-label={t.groups.remove} data-tooltip={t.groups.remove}
-              disabled={action.busy} onClick={event => setOpener(event.currentTarget)}><Icon name="trash" /></button>}
-          </div>}
+        <ProfileFields key={groupId} headingId={headingId} name={group.record.name} bio={group.record.bio}
+          avatarCid={group.record.avatarCid} editable={owner} group
+          actions={remove && <button type="button" class="icon-button danger" aria-label={t.groups.remove} data-tooltip={t.groups.remove}
+            disabled={action.busy} onClick={event => setOpener(event.currentTarget)}><Icon name="trash" /></button>}
+          onSave={patch => write(async () => {
+            const latest = runtime.getCatalog().groups.get(groupId)?.record
+            if (!latest) throw new Error(t.missingGroup)
+            const avatarCid = patch.avatarCid === undefined ? latest.avatarCid : patch.avatarCid
+            await runtime.saveGroup({ name: patch.name ?? latest.name, bio: patch.bio ?? latest.bio ?? '',
+              members: latest.members, ...(avatarCid ? { avatarCid } : {}) }, groupId)
+          })} />
+        <div class="row-between"><h2 class="profile-subheading">{t.groups.members}<span class="muted">{group.members.length}</span></h2>
+          {owner && <a class="button" href={`${groupHref(groupId)}/edit`}><Icon name="users" />{t.manageMembers}</a>}
         </div>
-        {group.record.bio && <div class="description profile-bio"><MarkdownView text={group.record.bio} /></div>}
-        <h2 class="profile-subheading">{t.groups.members}<span class="muted">{group.members.length}</span></h2>
         <MemberList runtime={runtime} group={group} />
         <MembershipActions runtime={runtime} group={group} />
         <ErrorText message={action.error} />
@@ -197,23 +204,27 @@ export function GroupForm({ runtime, group }: { runtime: Runtime; group?: GroupV
       if (uploading || action.busy) return
       const data = new FormData(event.currentTarget)
       void action.run(async () => {
+        const latest = group && runtime.getCatalog().groups.get(group.record.groupId)?.record
+        if (group && !latest) throw new Error(t.missingGroup)
         const id = await runtime.saveGroup({
-          name: String(data.get('name') ?? ''), bio: String(data.get('bio') ?? ''), members,
-          ...(avatarCid ? { avatarCid } : {}),
+          name: latest?.name ?? String(data.get('name') ?? ''), bio: latest ? latest.bio ?? '' : String(data.get('bio') ?? ''), members,
+          ...((latest ? latest.avatarCid : avatarCid) ? { avatarCid: latest ? latest.avatarCid : avatarCid } : {}),
         }, group?.record.groupId)
         location.hash = groupHref(id)
       })
     }}>
-      <h1 id={`${ids}-title`}>{group ? t.groups.edit : t.groups.create}</h1>
+      <h1 id={`${ids}-title`}>{group ? t.manageMembers : t.groups.create}</h1>
       <fieldset class="form-stack" disabled={action.busy}>
-        <AvatarEditor cid={avatarCid} group disabled={action.busy} onChange={setAvatarCid} onBusyChange={setUploading} />
-        <label>{t.groups.name}
-          <input name="name" required maxLength={LIMITS.groupName} defaultValue={group?.record.name ?? ''} autoFocus />
-        </label>
-        <label>{t.groups.bio}
-          <textarea name="bio" rows={6} maxLength={LIMITS.bio} defaultValue={group?.record.bio ?? ''} aria-describedby={`${ids}-bio`} />
-          <span id={`${ids}-bio`} class="muted">{t.groups.bioHint}</span>
-        </label>
+        {!group && <>
+          <AvatarEditor cid={avatarCid} group disabled={action.busy} onChange={setAvatarCid} onBusyChange={setUploading} />
+          <label>{t.groups.name}
+            <input name="name" required maxLength={LIMITS.groupName} autoFocus />
+          </label>
+          <label>{t.groups.bio}
+            <textarea name="bio" rows={6} maxLength={LIMITS.bio} aria-describedby={`${ids}-bio`} />
+            <span id={`${ids}-bio`} class="muted">{t.groups.bioHint}</span>
+          </label>
+        </>}
         <fieldset class="member-picker" aria-describedby={`${ids}-invite`}>
           <legend>{t.groups.invite}<span class="muted">{members.length} / {LIMITS.groupMembers}</span></legend>
           <span id={`${ids}-invite`} class="muted">{t.groups.inviteHint(LIMITS.groupMembers)}</span>

@@ -5,6 +5,7 @@ import { useMessages } from '../i18n'
 import { isMistlSite, MISTL_RELEASES_URL } from '../lib/mistlSite'
 import { Icon } from './Icon'
 import { Avatar } from './Avatar'
+import { InfoHint } from './InfoHint'
 import { ToastContext } from './Toast'
 
 export function DateText({ at, dateOnly = false }: { at: number; dateOnly?: boolean }) {
@@ -142,7 +143,8 @@ export function MistlNote({ url }: { url?: string }) {
   const t = useMessages()
   if (!isMistlSite(url)) return null
   return <p class="muted mistl-note">{t.mistlRequired}{' '}
-    <a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.getMistl}</a></p>
+    <a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>{t.getMistl}</a>{' '}
+    <InfoHint>{t.mistlRequiredHelp}</InfoHint></p>
 }
 
 export function BackLink({ href = '#/', label }: { href?: string; label?: string }) {
@@ -158,27 +160,52 @@ export function ErrorText({ message }: { message: string }) {
   return message ? <p class="error" role="alert">{message}</p> : null
 }
 
-export function ConfirmDialog({ message, confirm, opener, onClose }: {
-  message: string; confirm: string; opener: HTMLButtonElement; onClose(accepted: boolean): void
+export function ConfirmDialog({ message, confirm, opener, onClose, children, confirmClass = 'danger', cancelLabel, className = '' }: {
+  message: string; confirm: string; opener?: HTMLElement; onClose(accepted: boolean): void
+  children?: ComponentChildren; confirmClass?: string; cancelLabel?: string; className?: string
 }) {
   const t = useMessages()
   const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const returnFocus = useRef<HTMLElement>()
+  const settled = useRef(false)
   useLayoutEffect(() => {
     const element = dialog.current
+    settled.current = false
+    returnFocus.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined)
     element?.showModal()
-    return () => { element?.close() }
-  }, [])
+    return () => {
+      settled.current = true
+      element?.close()
+      if (!opener && returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true })
+    }
+  }, [opener])
 
-  return <dialog ref={dialog} class="confirm-dialog" aria-labelledby="confirm-message"
-    onClose={event => {
-      opener.focus({ preventScroll: true })
-      onClose(event.currentTarget.returnValue === 'confirm')
+  function complete(accepted: boolean) {
+    if (settled.current) return
+    settled.current = true
+    if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true })
+    onClose(accepted)
+  }
+  return <dialog ref={dialog} class={`confirm-dialog ${className}`} aria-labelledby={titleId}
+    onClose={event => { complete(event.currentTarget.returnValue === 'confirm') }}
+    onCancel={event => {
+      event.preventDefault()
+      event.currentTarget.close('cancel')
+      complete(false)
     }}>
-    <form method="dialog" class="form-stack">
-      <p id="confirm-message">{message}</p>
+    <form method="dialog" class="form-stack" onSubmit={event => {
+      event.preventDefault()
+      const accepted = event.submitter instanceof HTMLButtonElement && event.submitter.value === 'confirm'
+      dialog.current?.close(accepted ? 'confirm' : 'cancel')
+      // Native close events may be delivered on a later animation frame.
+      complete(accepted)
+    }}>
+      <p id={titleId}>{message}</p>
+      {children}
       <div class="actions">
-        <button value="cancel" autoFocus>{t.cancel}</button>
-        <button class="danger" value="confirm">{confirm}</button>
+        <button value="cancel" autoFocus>{cancelLabel ?? t.cancel}</button>
+        <button class={confirmClass} value="confirm">{confirm}</button>
       </div>
     </form>
   </dialog>

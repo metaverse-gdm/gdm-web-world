@@ -15,6 +15,7 @@ import { Icon } from './Icon'
 import { MarkdownView } from './MarkdownView'
 import { MediaGallery } from './MediaGallery'
 import { ProjectStats } from './ProjectStats'
+import { RecruitmentDetails } from './ProjectRecruitment'
 import { Thumbnail } from './Thumbnail'
 
 type Props = { project: ProjectRecord; runtime: Runtime } & (
@@ -55,6 +56,7 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
     </div>}
     <MistlNote url={url} />
     {afterActions}
+    {fields.recruitment && <RecruitmentDetails recruitment={fields.recruitment} />}
     {description && <div class="description" lang={locale}><MarkdownView text={description} tables /></div>}
   </div>
 }

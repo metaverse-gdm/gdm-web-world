@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact'
 import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
 import type { NetworkView } from './lib/network'
+import { createLocalPreferences } from './lib/localPreferences'
 import type { ProjectRecord } from './lib/wires'
 import { personId } from './lib/wires'
 import { isCatalogRoute, useHashRoute } from './hooks/useHashRoute'
@@ -15,9 +16,11 @@ import { ProjectDialog } from './components/ProjectDialog'
 import { ApprovalPrompt, ProjectForm } from './components/ProjectForm'
 import { AdminPage } from './components/Admin'
 import { SettingsPage } from './components/Settings'
+import { McpWriteDialog } from './components/McpWriteDialog'
 import { Icon } from './components/Icon'
+import { LanguageSwitcher } from './components/LanguageSwitcher'
 import { ToastProvider } from './components/Toast'
-import { documentLanguages, getInitialLanguage, LanguageContext, languageNames, languages, languageShortNames, persistLanguage, useMessages } from './i18n'
+import { getInitialLanguage, LanguageContext, persistLanguage, useMessages } from './i18n'
 import type { Language } from './i18n'
 import { getTheme, setTheme, subscribeTheme } from './theme'
 
@@ -26,6 +29,8 @@ function Header({ runtime, page, lang, setLang }: {
 }) {
   const t = useMessages()
   const [theme, updateTheme] = useState(getTheme)
+  const [initialShowConnectionStatus] = useState(() => createLocalPreferences().get().showConnectionStatus?.value ?? false)
+  const showConnectionStatus = runtime ? runtime.preferences.get().showConnectionStatus?.value ?? false : initialShowConnectionStatus
   useLayoutEffect(() => subscribeTheme(updateTheme), [])
   const themeLabel = theme === 'dark' ? t.light : t.dark
   const network: NetworkView = runtime?.getNetwork() ?? { status: 'joining', peers: 0 }
@@ -43,18 +48,14 @@ function Header({ runtime, page, lang, setLang }: {
         <img src={`${import.meta.env.BASE_URL}brand-icon-32.png`} width="32" height="32" alt="" />GDM World
       </a>
       <div class="header-controls">
-        <div class="language-switcher" role="group" aria-label={t.language}>
-          {languages.map(language => <button type="button" key={language} lang={documentLanguages[language]}
-            aria-pressed={lang === language} data-tooltip={languageNames[language]}
-            onClick={() => setLang(language)}>{languageShortNames[language]}</button>)}
-        </div>
+        <LanguageSwitcher value={lang} label={t.language} onChange={setLang} />
         <button class="icon-button theme-toggle" type="button" aria-label={themeLabel} data-tooltip={themeLabel}
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
       </div>
       <div class="app-controls">
-        <span class="network" role="status" data-status={network.status} data-tooltip={statusLabel}>
+        {showConnectionStatus && <span class="network" role="status" data-status={network.status} data-tooltip={statusLabel}>
           <span class="status-dot" aria-hidden="true" /><span aria-hidden="true">{network.peers}</span><span class="sr-only">{statusLabel}</span>
-        </span>
+        </span>}
         {self && (name || role
           ? <PersonName did={self.id} name={name} avatarCid={runtime?.avatarFor(self.id)} delegated={!!self.delegation} />
           : <CopyDid did={self.id} delegated={!!self.delegation} compact />)}
@@ -104,6 +105,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
   let content: ComponentChildren
   let canRequest = false
   let project: ProjectRecord | undefined
+  const mcpApproval = runtime?.mcp.getApproval()
   if (failed) content = <ErrorText message={t.startupError} />
   else if (!runtime) content = <p class="loading" role="status">{t.loading}</p>
   else {
@@ -155,6 +157,8 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
       project={project} runtime={runtime} failed={failed} onExit={removeModal} />}
+    {mcpApproval && <McpWriteDialog key={mcpApproval.approvalId} approval={mcpApproval}
+      onClose={accepted => runtime?.mcp.decide(mcpApproval, accepted)} />}
     <footer class="site-shell site-footer">
       <span>© GDM World</span>
       <ul class="footer-links">

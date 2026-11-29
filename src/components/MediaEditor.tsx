@@ -8,6 +8,7 @@ import type { MediaItem } from '../lib/wires'
 import { ErrorText } from './common'
 import { FilePicker } from './FilePicker'
 import { Icon } from './Icon'
+import { InfoHint } from './InfoHint'
 import { Thumbnail } from './Thumbnail'
 import '../styles/media-editor.css'
 
@@ -15,6 +16,9 @@ type Props = {
   items: MediaItem[]; title: string; disabled?: boolean; autoPreviewUrl?: string
   onChange(items: MediaItem[]): void
   onBusyChange?(busy: boolean): void
+  onUrlErrorChange?(invalid: boolean): void
+  onPendingUrlChange?(pending: boolean): void
+  showPendingUrlWarning?: boolean
 }
 
 const imageTypes = 'image/jpeg,image/png,image/webp'
@@ -66,7 +70,7 @@ function MediaPreview({ item, title, index }: { item: MediaItem; title: string; 
   </div>
 }
 
-export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, onBusyChange }: Props) {
+export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, onBusyChange, onUrlErrorChange, onPendingUrlChange, showPendingUrlWarning }: Props) {
   const t = useMessages()
   const id = useId()
   const [url, setUrl] = useState('')
@@ -83,6 +87,8 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
   const nextFocus = useRef<{ index: number; action: TileAction }>()
   const full = items.length >= LIMITS.media
   const locked = disabled || upload.busy
+  const pending = !!url.trim()
+  const pendingWarning = pending && showPendingUrlWarning
 
   useLayoutEffect(() => {
     mounted.current = true
@@ -102,22 +108,33 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
 
   function change(next: MediaItem[]) {
     latestItems.current = next
+    if (next.length >= LIMITS.media) changeUrlError()
     onChange(next)
+  }
+
+  function changeUrlError(error?: UrlError) {
+    setUrlError(error)
+    onUrlErrorChange?.(!!error)
+  }
+
+  function editUrl(value: string) {
+    setUrl(value)
+    changeUrlError()
+    onPendingUrlChange?.(!!value.trim())
   }
 
   function addUrl() {
     if (locked || uploading.current || latestItems.current.length >= LIMITS.media) return
     const value = url.trim()
-    if (!isHttpsUrl(value)) { setUrlError('invalidMediaUrl'); input.current?.focus(); return }
+    if (!isHttpsUrl(value)) { changeUrlError('invalidMediaUrl'); input.current?.focus(); return }
     const item = { url: value }
     if (latestItems.current.some(existing => mediaKey(existing) === mediaKey(item))) {
-      setUrlError('duplicateMedia')
+      changeUrlError('duplicateMedia')
       input.current?.focus()
       return
     }
     change([...latestItems.current, item])
-    setUrl('')
-    setUrlError(undefined)
+    editUrl('')
     input.current?.focus()
   }
 
@@ -188,16 +205,15 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
   }}>
     <div class="media-editor-heading">
       <div class="row-between">
-        <h2 id={`${id}-heading`}>{t.media}</h2>
+        <div class="field-label"><h2 id={`${id}-heading`} class="field-label"><Icon name="image" />{t.media}</h2><InfoHint>{t.mediaHint}{' '}{t.autoCover}</InfoHint></div>
         <span class="muted media-editor-count">{items.length}/{LIMITS.media}</span>
       </div>
-      <p class="muted">{t.mediaHint}</p>
     </div>
     <div class="media-editor-url">
-      <label>{t.mediaUrl}<input ref={input} type="text" inputMode="url" placeholder="https://" maxLength={LIMITS.url}
-        value={url} disabled={locked || full} aria-invalid={urlError ? true : undefined}
-        aria-describedby={urlError ? `${id}-url-error` : undefined}
-        onInput={event => { setUrl(event.currentTarget.value); setUrlError(undefined) }}
+      <label><span class="field-label"><Icon name="link" />{t.mediaUrl}</span><input ref={input} type="text" inputMode="url" placeholder="https://" maxLength={LIMITS.url}
+        value={url} disabled={locked || full} aria-invalid={urlError || pendingWarning ? true : undefined}
+        aria-describedby={[urlError ? `${id}-url-error` : '', pendingWarning ? `${id}-url-pending` : ''].filter(Boolean).join(' ') || undefined}
+        onInput={event => editUrl(event.currentTarget.value)}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.isComposing) return
           event.preventDefault()
@@ -205,18 +221,21 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
         }} /></label>
       <button type="button" disabled={locked || full} onClick={addUrl}><Icon name="plus" />{t.addMedia}</button>
       {urlError && <p id={`${id}-url-error`} class="error" role="alert">{t[urlError]}</p>}
+      {pending && <div class="media-url-pending row-between">
+        {pendingWarning && <p id={`${id}-url-pending`} class="error" role="alert">{t.projectForm.mediaPending}</p>}
+        <button type="button" class="media-editor-discard" disabled={locked} onClick={() => { editUrl(''); input.current?.focus() }}><Icon name="close" />{t.projectForm.discard}</button>
+      </div>}
     </div>
     <FilePicker choose={t.chooseImages} hint={t.dropImages} accept={imageTypes} multiple disabled={locked || full} onPickMany={saveImages} />
     {upload.busy && <p class="muted" role="status">{t.savingImages(progress.done, progress.total)}</p>}
     <ErrorText message={upload.error} />
     <ErrorText message={duplicateImage ? t.duplicateMedia : ''} />
     {full && <p class="muted" role="status">{t.mediaFull(LIMITS.media)}</p>}
-    {items.length === 0 && <div class="media-editor-empty">
-      <p class="muted">{t.autoCover}</p>
-      {isHttpUrl(autoPreviewUrl) && <div class="media-editor-auto-cover">
+    {items.length === 0 && isHttpUrl(autoPreviewUrl) && <div class="media-editor-empty">
+      <div class="media-editor-auto-cover">
         <span class="media-editor-cover-badge">{t.cover}</span>
         <Thumbnail projectUrl={autoPreviewUrl} title={title} />
-      </div>}
+      </div>
     </div>}
     {items.length > 0 && <ol ref={list} class="media-editor-grid">
       {items.map((item, index) => <li key={mediaKey(item)} class="media-editor-tile" data-cover={index === 0}>

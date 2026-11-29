@@ -1,6 +1,6 @@
 import { createPortal } from 'preact/compat'
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import type { TargetedKeyboardEvent } from 'preact'
+import type { ComponentProps, TargetedKeyboardEvent } from 'preact'
 import { Icon } from './Icon'
 
 type Option<Value extends string> = { value: Value; label: string }
@@ -9,6 +9,7 @@ type SelectProps<Value extends string> = {
   options: readonly Option<Value>[]
   onChange(value: Value): void
   disabled?: boolean
+  labelIcon?: ComponentProps<typeof Icon>['name']
 } & ({ label: string; ariaLabel?: never } | { label?: never; ariaLabel: string })
 
 const VIEWPORT_MARGIN = 8
@@ -38,7 +39,7 @@ function positionPopup(trigger: HTMLElement, popup: HTMLElement) {
   return rect.bottom > top && rect.top < top + height
 }
 
-export function Select<Value extends string>({ value, options, onChange, label, ariaLabel, disabled }: SelectProps<Value>) {
+export function Select<Value extends string>({ value, options, onChange, label, ariaLabel, disabled, labelIcon }: SelectProps<Value>) {
   const id = useId()
   const labelId = `${id}-label`
   const listId = `${id}-list`
@@ -170,7 +171,7 @@ export function Select<Value extends string>({ value, options, onChange, label, 
   }
 
   return <div class="select-field">
-    {label && <label id={labelId} for={id}>{label}</label>}
+    {label && <label id={labelId} for={id}>{labelIcon ? <span class="field-label"><Icon name={labelIcon} />{label}</span> : label}</label>}
     <button id={id} ref={trigger} class="select-trigger" type="button" role="combobox" aria-haspopup="listbox"
       aria-labelledby={label ? labelId : undefined} aria-label={ariaLabel} aria-expanded={open}
       aria-controls={listId} aria-activedescendant={activeId} disabled={unavailable}
