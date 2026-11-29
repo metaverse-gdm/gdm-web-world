@@ -6,6 +6,7 @@ import { createDidIdentity } from './crypto/didIdentity'
 import { createLocalPreferences } from './lib/localPreferences'
 import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
+import type { NetworkView } from './lib/network'
 import { createStatsStore } from './lib/statsStore'
 import * as thumbnails from './lib/thumbnails'
 import { tagHref } from './hooks/useHashRoute'
@@ -15,6 +16,7 @@ import { LIMITS } from './lib/wires'
 import type { GroupRecord, ProjectRecord, Role } from './lib/wires'
 import { reducedMotionQuery } from './styles/motion'
 import { PROJECT_ID, upsert } from './test/fixtures'
+import { CONNECTION_GRACE_MS } from './components/ConnectionNotice'
 
 vi.mock('./lib/runtime', () => ({ createRuntime: vi.fn() }))
 vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null }))
@@ -78,13 +80,14 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   const setGroupMembership = vi.fn(async () => {})
   const groups = groupsFor(id)
   const preferences = createLocalPreferences()
+  let network: NetworkView = { status: 'joined', peers: 0 }
   vi.mocked(createRuntime).mockResolvedValue({
     identity: { did: id },
     getSelf: () => ({ id }),
     getCatalog: () => ({ projects, roles, groups }),
     groupFor: (record: ProjectRecord) => projectGroup({ groups }, record),
     setGroupMembership,
-    getNetwork: () => ({ status: 'joined', peers: 0 }),
+    getNetwork: () => network,
     displayNameFor: (did: string) => did === project.fromId ? profileName : undefined,
     bioFor: (did: string) => did === project.fromId ? profileBio : undefined,
     avatarFor: (did: string) => did === project.fromId ? avatarCid : undefined,
@@ -104,11 +107,16 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   await act(async () => render(<App />, host))
   return {
     deleteProject,
+    preferences,
     saveProfile,
     saveGroup,
     setGroupMembership,
     trackProject,
     getProjectStats,
+    setNetwork(next: NetworkView) {
+      network = next
+      act(() => refresh())
+    },
     setProjects(next: ReadonlyMap<string, ProjectRecord>) {
       projects = next
       act(() => refresh())
@@ -148,6 +156,25 @@ it('hides connection status by default and toggles it immediately from developer
   await setup()
   expect(toggle().checked).toBe(false)
   expect(status()).toBeNull()
+})
+
+it('announces sustained connection loss independently of the developer status display', async () => {
+  const { setNetwork, preferences } = await setup()
+  vi.useFakeTimers()
+  try {
+    expect(host.querySelector('.site-header .network')).toBeNull()
+    setNetwork({ status: 'offline', peers: 0 })
+    act(() => { vi.advanceTimersByTime(CONNECTION_GRACE_MS) })
+    const ongoing = host.querySelector('.connection-toast')
+    expect(ongoing?.textContent).toBe('Disconnected · Reconnecting…')
+    act(() => preferences.setShowConnectionStatus(true))
+    expect(host.querySelector('.site-header .network')?.getAttribute('data-status')).toBe('offline')
+    expect(host.querySelector('.connection-toast')).toBe(ongoing)
+    setNetwork({ status: 'joined', peers: 0 })
+    expect(host.querySelector('.connection-toast')?.textContent).toBe('Reconnected')
+    act(() => { vi.advanceTimersByTime(3000) })
+    expect(host.querySelector('.connection-toast')).toBeNull()
+  } finally { vi.useRealTimers() }
 })
 
 it('shares the segmented language control between header and form with independent selections', async () => {

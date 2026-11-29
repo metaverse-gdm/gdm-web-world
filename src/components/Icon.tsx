@@ -15,6 +15,7 @@ const icons = {
   arrowLeft: <path d="m15 5-7 7 7 7" />,
   arrowRight: <path d="m9 5 7 7-7 7" />,
   check: <path d="m5 12 4 4L19 6" />,
+  connectionLost: <><path d="M3 8a15 15 0 0 1 18 0M6 12a10 10 0 0 1 12 0M9 16a5 5 0 0 1 6 0M12 20h.01M3 3l18 18" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   upload: <><path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></>,
   external: <path d="M13 5h6v6m0-6-8 8m6 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5" />,

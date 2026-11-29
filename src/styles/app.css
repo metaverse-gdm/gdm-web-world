@@ -712,12 +712,17 @@ time { font-variant-numeric: tabular-nums; }
 }
 
 .toast-region { position: fixed; inset: auto 16px max(16px, env(safe-area-inset-bottom)) auto; z-index: 8; max-width: min(100% - 32px, 350px); pointer-events: none; }
+.toast-region > :not(:empty) ~ :not(:empty) { margin-top: 8px; }
 .toast {
   display: block; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-m);
   color: var(--text); background-color: var(--surface); box-shadow: var(--lift-shadow); font-size: 13px;
   animation: toast-in var(--duration-small) var(--ease-out) both;
 }
 [role="alert"] > .toast { color: var(--danger); border-color: var(--danger); }
+.connection-toast { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.connection-toast > svg { width: 18px; height: 18px; flex: 0 0 18px; }
+.connection-toast > span { min-width: 0; flex: 1 1 0; overflow-wrap: anywhere; }
+.connection-toast > button { flex-shrink: 0; pointer-events: auto; }
 .toast[data-leaving="true"] { animation: toast-out var(--duration-small) var(--ease-in-out) both; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px); } }

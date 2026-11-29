@@ -20,6 +20,7 @@ import { McpWriteDialog } from './components/McpWriteDialog'
 import { Icon } from './components/Icon'
 import { LanguageSwitcher } from './components/LanguageSwitcher'
 import { ToastProvider } from './components/Toast'
+import { ConnectionNotice } from './components/ConnectionNotice'
 import { getInitialLanguage, LanguageContext, persistLanguage, useMessages } from './i18n'
 import type { Language } from './i18n'
 import { getTheme, setTheme, subscribeTheme } from './theme'
@@ -145,7 +146,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
       default: content = denied
     }
   }
-  return <ToastProvider>
+  return <ToastProvider connectionNotice={<ConnectionNotice status={runtime?.getNetwork().status} failed={failed} />}>
     <a class="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()
       main.current?.focus({ preventScroll: true })
