@@ -243,12 +243,25 @@ describe('wire validation and signatures', () => {
     expect(readRecord({ ...profile, bio: 'Changed' })).toBeUndefined()
     expect(readRecord({ ...profile, avatarCid: 'B'.repeat(32) })).toBeUndefined()
   })
+  it('verifies ordered profile links and preserves legacy serialization when omitted', async () => {
+    const payload = { type: 'gdmw:profile' as const, displayName: 'Circle', updatedAt: 25 }
+    const links = [{ url: 'https://github.com/circle', label: 'Code' }, { url: 'http://example.com' }]
+    const profile = await makeWire(alice, { ...payload, links })
+    expect(readRecord(JSON.parse(JSON.stringify(profile)))).toEqual(profile)
+    expect(readRecord({ ...profile, links: [...links].reverse() })).toBeUndefined()
+    expect(JSON.stringify(await makeWire(alice, { ...payload, links: undefined }))).toEqual(JSON.stringify(await makeWire(alice, payload)))
+  })
   it.each([
     { displayName: '' }, { displayName: ' ' }, { displayName: ' Name' }, { displayName: 'Name ' },
     { displayName: 'a'.repeat(LIMITS.displayName + 1) }, { updatedAt: 0 }, { updatedAt: 1.5 },
     { updatedAt: 25 + CLOCK_SKEW_MS + 1 }, { subject: 'elsewhere' },
     { bio: '' }, { bio: ' About' }, { bio: 'a'.repeat(LIMITS.bio + 1) }, { bio: 1 },
     { avatarCid: '' }, { avatarCid: 'https://example.com/image.png' }, { avatarCid: 1 },
+    { links: [] }, { links: null }, { links: 'https://example.com' },
+    { links: Array.from({ length: 9 }, () => ({ url: 'https://example.com' })) },
+    { links: [{ url: 'javascript:alert(1)' }] }, { links: [{ url: 'ftp://example.com' }] },
+    { links: [{ url: 'https://example.com', label: 'x'.repeat(33) }] },
+    { links: [{ url: 'https://example.com', label: 1 }] }, { links: [{ url: 'https://example.com', extra: true }] },
   ])('rejects an invalid profile even when correctly signed (%o)', async update => {
     const fields = {
       v: 1, roomId: GLOBAL_ROOM_ID, fromId: alice.did,
@@ -292,6 +305,13 @@ describe('wire validation and signatures', () => {
   it.each([
     { title: '' }, { summary: 'a'.repeat(LIMITS.summary + 1) }, { description: [] },
     { projectId: 'abc' }, { repoUrl: 'data:text/html,x' }, { url: 'javascript:alert(1)' },
+    { gameUrl: 'javascript:alert(1)' }, { gameUrl: '' }, { gameUrl: null }, { gameUrl: 7 },
+    { gameUrl: 'https://user@example.com' }, { gameUrl: 'https://example.com/' + 'a'.repeat(LIMITS.url) },
+    { bgmUrl: 'data:audio/mpeg;base64,a' }, { bgmUrl: '' }, { bgmUrl: null }, { bgmUrl: 'https://user@example.com/song.mp3' },
+    { bgmUrl: 'https://example.com/' + 'a'.repeat(LIMITS.url) },
+    { highlights: [] }, { highlights: null }, { highlights: 'text' }, { highlights: [7] },
+    { highlights: [''] }, { highlights: [' leading'] }, { highlights: ['two\nlines'] },
+    { highlights: ['👩🏽‍🚀'.repeat(41)] }, { highlights: Array(9).fill('hello') },
     { tags: ['a', 'a'] }, { tags: [7] }, { updatedAt: 19 }, { rev: 2.5 },
     { thumb: 'unknown-key' }, { thumbnailCid: 'https://evil.invalid/' }, { v: 2 },
     { lang: 'fr' }, { translations: [] }, { translations: { fr: english } },
@@ -311,6 +331,25 @@ describe('wire validation and signatures', () => {
   ])('rejects invalid fields even when correctly signed (%o)', async update => {
     const fields = { ...signed, ...update }
     expect(readWire(await signWireWithDelegation(fields, alice))).toBeUndefined()
+  })
+  it('accepts signed project records with either URL independently or both', async () => {
+    for (const urls of [
+      { url: undefined, gameUrl: 'http://localhost:1234' },
+      { url: signed.url, gameUrl: 'https://example.com/game' },
+      { url: signed.url },
+    ]) {
+      const wire = await signWireWithDelegation({ ...signed, ...urls }, alice)
+      expect(readRecord(wire)).toEqual(wire)
+    }
+    const withoutGame = await signWireWithDelegation({ ...signed, gameUrl: undefined }, alice)
+    expect(JSON.stringify(withoutGame)).toBe(JSON.stringify(signed))
+    expect(JSON.parse(JSON.stringify(withoutGame))).not.toHaveProperty('gameUrl')
+  })
+  it('accepts optional BGM and grapheme-bounded highlights and preserves the legacy wire when omitted', async () => {
+    const extra = { highlights: ['魔法を作る', '👩🏽‍🚀'.repeat(40)], bgmUrl: 'http://example.com/audio.ogg' }
+    expect(readRecord(await signWireWithDelegation({ ...signed, ...extra }, alice))).toMatchObject(extra)
+    const omitted = await signWireWithDelegation({ ...signed, highlights: undefined, bgmUrl: undefined }, alice)
+    expect(JSON.stringify(omitted)).toBe(JSON.stringify(signed))
   })
   it('rejects a signature made for another room', async () => {
     const fields = { ...signed, roomId: 'elsewhere' }

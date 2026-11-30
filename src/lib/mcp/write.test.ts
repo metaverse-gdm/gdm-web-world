@@ -37,7 +37,8 @@ const call = (name: string, args: object) => {
 beforeEach(async () => {
   const self = await createDidIdentity()
   const catalog = deriveCatalog([await upsert(self, {
-    recruitment: { roles: ['tester'], description: 'Help' },
+    recruitment: { roles: ['tester'], description: 'Help' }, gameUrl: 'https://example.com/game',
+    highlights: ['魔法を作る'], bgmUrl: 'https://example.com/song.ogg',
     media: [{ cid: 'a'.repeat(32) }], lang: 'ja',
   })], [self.did], 100)
   access = {
@@ -73,6 +74,8 @@ it('rejects invalid create/update JSON Schema arguments before asking for approv
     ['project.create', { title: 'Missing summary' }],
     ['project.create', { ...fields, title: 'x'.repeat(LIMITS.title + 1) }],
     ['project.create', { ...fields, tags: Array(9).fill('tag') }],
+    ['project.create', { ...fields, highlights: Array(9).fill('caption') }],
+    ['project.create', { ...fields, highlights: [7] }],
     ['project.create', { ...fields, lang: 'fr' }],
     ['project.create', { ...fields, translations: { en: { title: 'Only title' } } }],
     ['project.create', { ...fields, media: [{ cid: 'a'.repeat(32) }] }],
@@ -90,7 +93,9 @@ it('rejects invalid create/update JSON Schema arguments before asking for approv
 
 it('rejects input that passes schema but fails the wire validator or group/ownership checks', async () => {
   for (const args of [
-    { ...fields, title: '   ' }, { ...fields, url: 'javascript:alert(1)' },
+    { ...fields, title: '   ' }, { ...fields, url: 'javascript:alert(1)' }, { ...fields, gameUrl: 'ftp://example.com/game' },
+    { ...fields, bgmUrl: 'data:audio/mpeg;base64,a' }, { ...fields, highlights: ['a'.repeat(41)] },
+    { ...fields, highlights: [' untrimmed'] },
     { ...fields, media: [{ url: 'http://example.com/image.png' }] },
     { ...fields, lang: 'ja', translations: { ja: { ...fields, description: '' } } },
     { ...fields, recruitment: { roles: ['Tester', 'tester'], description: '' } },
@@ -107,13 +112,14 @@ it('rejects input that passes schema but fails the wire validator or group/owner
 })
 
 it('creates only after approval and returns the published detail', async () => {
-  const result = call('project.create', { ...fields, media: [{ url: 'https://example.com/image.png' }] })
+  const urls = { url: 'https://example.com/about', gameUrl: 'https://example.com/game', bgmUrl: 'https://example.com/music.mp3', highlights: ['👩🏽‍🚀'.repeat(40)] }
+  const result = call('project.create', { ...fields, ...urls, media: [{ url: 'https://example.com/image.png' }] })
   await vi.waitFor(() => expect(writer.getApproval()?.fields).toMatchObject({ ...fields, tags: [], description: '' }))
   expect(access.saveProject).not.toHaveBeenCalled()
   expect(writer.getApproval()?.fingerprint).toBe(fingerprint)
   writer.decide(writer.getApproval()!, true)
   expect(await result).toMatchObject({ result: { structuredContent: {
-    projectId: expect.any(String), id: expect.any(String), ...fields, recruitment: null,
+    projectId: expect.any(String), id: expect.any(String), ...fields, ...urls, recruitment: null,
     media: [{ url: 'https://example.com/image.png' }],
   } } })
   expect(writer.getApproval()).toBeUndefined()
@@ -121,13 +127,16 @@ it('creates only after approval and returns the published detail', async () => {
 
 it('applies only supplied fields and clears recruitment with null', async () => {
   const before = access.getCatalog().projects.get(PROJECT_ID)!
-  const result = call('project.update', { projectId: PROJECT_ID, title: 'Edited', recruitment: null })
+  const result = call('project.update', { projectId: PROJECT_ID, title: 'Edited', recruitment: null, gameUrl: null, bgmUrl: null, highlights: null })
   await vi.waitFor(() => expect(writer.getApproval()?.before?.title).toBe(before.title))
   expect(writer.getApproval()?.fields).toMatchObject({
     title: 'Edited', summary: before.summary, description: before.description, tags: before.tags, url: before.url,
     media: before.media, lang: 'ja',
   })
   expect(writer.getApproval()?.fields).not.toHaveProperty('recruitment')
+  expect(writer.getApproval()?.fields).not.toHaveProperty('gameUrl')
+  expect(writer.getApproval()?.fields).not.toHaveProperty('bgmUrl')
+  expect(writer.getApproval()?.fields).not.toHaveProperty('highlights')
   writer.decide(writer.getApproval()!, true)
   expect(await result).toMatchObject({ result: { structuredContent: { projectId: PROJECT_ID, title: 'Edited', recruitment: null } } })
 })

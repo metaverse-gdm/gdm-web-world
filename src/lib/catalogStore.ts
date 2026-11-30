@@ -1,8 +1,10 @@
 import { computeAuthorizations } from './authz'
+import { MAX_PROJECT_REACTIONS } from './emoji'
 import { compareStrings } from './wireSign'
 import { personId } from './wires'
 import type {
   CatalogRecord, DeleteRecord, GroupDeleteRecord, GroupRecord, MembershipRecord, PolicyRecord, ProfileRecord, ProjectRecord, Role,
+  ReactionRecord, ReviewRecord, ReviewDeleteRecord,
 } from './wires'
 
 export function mergeRecords<T extends { signature: string }>(left: readonly T[], right: readonly T[]): T[] {
@@ -36,7 +38,38 @@ export type Catalog = {
   tombstones: Map<string, DeleteRecord>
   profiles: Map<string, ProfileRecord>
   groups: Map<string, GroupView>
+  reactions: Map<string, ProjectReactionHistory>
+  reviews: Map<string, ReviewRecord[]>
 }
+
+type ProjectReactionHistory = {
+  byAuthor: Map<string, Map<string, ReactionRecord>>
+  firstReacted: Map<string, number>
+}
+
+export type ProjectReaction = { emoji: string; count: number; mine: boolean }
+
+export function projectReactions(catalog: Catalog, projectId: string, self: string): ProjectReaction[] {
+  const history = catalog.reactions.get(projectId)
+  if (!history) return []
+  const totals = new Map<string, ProjectReaction>()
+  for (const [author, records] of history.byAuthor) {
+    for (const record of records.values()) {
+      if (!record.active) continue
+      const total = totals.get(record.emoji) ?? { emoji: record.emoji, count: 0, mine: false }
+      total.count++
+      total.mine ||= author === self
+      totals.set(record.emoji, total)
+    }
+  }
+  return [...totals.values()].sort((a, b) => b.count - a.count
+    || history.firstReacted.get(a.emoji)! - history.firstReacted.get(b.emoji)!
+    || compareStrings(a.emoji, b.emoji))
+}
+
+export const reactionOrder = (a: ReactionRecord | ReviewRecord, b: ReactionRecord | ReviewRecord) =>
+  a.updatedAt - b.updatedAt || compareStrings(a.signature, b.signature)
+const reviewKey = (projectId: string, author: string, reviewId: string) => `${projectId} ${author} ${reviewId}`
 
 type RoleAt = (did: string, at: number) => Role | null | undefined
 
@@ -96,6 +129,9 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
   const groupDeletes: GroupDeleteRecord[] = []
   const memberships = new Map<string, MembershipRecord>()
   const profiles = new Map<string, ProfileRecord>()
+  const reactionRecords: ReactionRecord[] = []
+  const reviewRecords: ReviewRecord[] = []
+  const reviewDeletes: ReviewDeleteRecord[] = []
   for (const record of records) {
     switch (record.type) {
       case 'gdmw:approval':
@@ -104,6 +140,9 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
       case 'gdmw:project-upsert': push(upserts, record.projectId, record); break
       case 'gdmw:group-upsert': push(groupUpserts, record.groupId, record); break
       case 'gdmw:group-delete': groupDeletes.push(record); break
+      case 'gdmw:reaction': reactionRecords.push(record); break
+      case 'gdmw:review': reviewRecords.push(record); break
+      case 'gdmw:review-delete': reviewDeletes.push(record); break
       case 'gdmw:group-membership': {
         const key = `${record.groupId} ${personId(record)}`
         const previous = memberships.get(key)
@@ -149,7 +188,49 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
     }
     groups.set(id, { record, owner, members, invited, declined })
   }
-  return { roles, projects, owners, tombstones, profiles, groups }
+  const reactions: Catalog['reactions'] = new Map()
+  // Replay in signed timestamp/signature order so every peer enforces the same
+  // cap, even when messages arrive out of order. Dropped activations do not
+  // suddenly become active when another emoji is removed.
+  const activeCounts = new Map<Map<string, ReactionRecord>, number>()
+  for (const record of reactionRecords.sort(reactionOrder)) {
+    const author = personId(record)
+    if (!roles.get(author) || !projects.has(record.projectId)) continue
+    const history = reactions.get(record.projectId) ?? { byAuthor: new Map(), firstReacted: new Map() }
+    const records = history.byAuthor.get(author) ?? new Map<string, ReactionRecord>()
+    const previous = records.get(record.emoji)?.active ?? false
+    const count = activeCounts.get(records) ?? 0
+    if (record.active && !previous && count >= MAX_PROJECT_REACTIONS) continue
+    records.set(record.emoji, record)
+    activeCounts.set(records, count + Number(record.active) - Number(previous))
+    if (record.active && !history.firstReacted.has(record.emoji)) history.firstReacted.set(record.emoji, record.updatedAt)
+    history.byAuthor.set(author, records)
+    reactions.set(record.projectId, history)
+  }
+  // Deletions are permanent for this author-scoped review ID, even if
+  // delivered before the review or followed by another edit.
+  const deleted = new Set<string>()
+  for (const record of reviewDeletes) {
+    const actor = personId(record)
+    const role = roles.get(actor)
+    const historical = roleAt(actor, record.deletedAt)
+    if (role === 'admin' || historical === 'admin' || actor === record.author && (role || historical)) {
+      deleted.add(reviewKey(record.projectId, record.author, record.reviewId))
+    }
+  }
+  const latestReviews = new Map<string, ReviewRecord>()
+  for (const record of reviewRecords) {
+    const author = personId(record)
+    const key = reviewKey(record.projectId, author, record.reviewId)
+    if (!roles.get(author) || !projects.has(record.projectId) || deleted.has(key)) continue
+    const previous = latestReviews.get(key)
+    if (!previous || reactionOrder(record, previous) > 0) latestReviews.set(key, record)
+  }
+  const reviews: Catalog['reviews'] = new Map()
+  for (const record of [...latestReviews.values()].sort((a, b) => b.createdAt - a.createdAt || compareStrings(a.signature, b.signature))) {
+    push(reviews, record.projectId, record)
+  }
+  return { roles, projects, owners, tombstones, profiles, groups, reactions, reviews }
 }
 
 /** The group a project is shown under, while its author is a current member. */

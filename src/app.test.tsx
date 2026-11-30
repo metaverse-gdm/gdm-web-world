@@ -8,12 +8,17 @@ import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
 import type { NetworkView } from './lib/network'
 import { createStatsStore } from './lib/statsStore'
+import { ambientPointerQuery } from './components/CardAmbient'
+import { MESSAGE_HOVER_MS } from './components/ProjectGrid'
+import { MESSAGE_FADE_MS } from './components/FlowingReviews'
+import { CENTER_IDLE_MS } from './lib/centeredCards'
 import * as thumbnails from './lib/thumbnails'
+import * as highlights from './lib/highlights'
 import { tagHref } from './hooks/useHashRoute'
 import { projectGroup } from './lib/catalogStore'
-import type { GroupView } from './lib/catalogStore'
-import { LIMITS } from './lib/wires'
-import type { GroupRecord, ProjectRecord, Role } from './lib/wires'
+import type { GroupView, ProjectReaction } from './lib/catalogStore'
+import { LIMITS, makeWire } from './lib/wires'
+import type { GroupRecord, ProjectRecord, ReviewRecord, Role } from './lib/wires'
 import { reducedMotionQuery } from './styles/motion'
 import { PROJECT_ID, upsert } from './test/fixtures'
 import { CONNECTION_GRACE_MS } from './components/ConnectionNotice'
@@ -25,15 +30,18 @@ const detailHash = `#/p/${PROJECT_ID}`
 let host: HTMLDivElement
 let project: ProjectRecord
 let projects: ReadonlyMap<string, ProjectRecord>
+let finePointer: boolean
 const dialog = () => host.querySelector<HTMLDialogElement>('.project-dialog')!
 const card = () => host.querySelector<HTMLAnchorElement>('.card-title')!
 const filters = () => host.querySelector<HTMLElement>('.filters')!
 
 beforeEach(async () => {
+  finePointer = true
   const matchMedia = window.matchMedia.bind(window)
   vi.spyOn(window, 'matchMedia').mockImplementation(query => {
     const media = matchMedia(query)
     if (query === reducedMotionQuery) vi.spyOn(media, 'matches', 'get').mockReturnValue(true)
+    if (query === ambientPointerQuery) vi.spyOn(media, 'matches', 'get').mockImplementation(() => finePointer)
     return media
   })
   localStorage.setItem('gdm-world:language', 'en')
@@ -48,25 +56,30 @@ afterEach(() => {
   host.remove()
   localStorage.clear()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public',
-  groupsFor: (self: string) => Map<string, GroupView> = () => new Map(), avatarCid?: string) {
+  groupsFor: (self: string) => Map<string, GroupView> = () => new Map(), avatarCid?: string,
+  initialLinks?: Parameters<Runtime['saveProfile']>[0]['links']) {
   let refresh: () => void
   const deleteProject = vi.fn(async () => {
     projects = new Map()
     refresh()
   })
-  const id = viewer === 'author' ? project.fromId : (await createDidIdentity()).did
+  const viewerIdentity = await createDidIdentity()
+  const id = viewer === 'author' ? project.fromId : viewerIdentity.did
   const roles = new Map<string, Role>(viewer === 'public' ? [] : [[id, viewer === 'admin' ? 'admin' : 'member']])
   const trackProject = vi.fn()
   const getProjectStats = vi.fn(() => createStatsStore().summary(PROJECT_ID, project.fromId))
   let profileName = 'Team Sakura'
   let profileBio = 'We make **games**.'
+  let profileLinks = initialLinks
   const saveProfile = vi.fn(async (fields: Parameters<Runtime['saveProfile']>[0]) => {
     profileName = fields.displayName
     profileBio = fields.bio
     if (fields.avatarCid !== undefined) avatarCid = fields.avatarCid ?? undefined
+    if (fields.links !== undefined) profileLinks = fields.links
     refresh()
   })
   const saveGroup = vi.fn(async (fields: Parameters<Runtime['saveGroup']>[0], groupId?: string) => {
@@ -80,17 +93,43 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   const setGroupMembership = vi.fn(async () => {})
   const groups = groupsFor(id)
   const preferences = createLocalPreferences()
+  const reactions = new Map<string, ProjectReaction[]>()
+  const reviews = new Map<string, ReviewRecord[]>()
+  const setReaction = vi.fn(async (projectId: string, emoji: string, active: boolean) => {
+    const current = reactions.get(projectId) ?? []
+    const previous = current.find(reaction => reaction.emoji === emoji)
+    const next = { emoji, count: (previous?.count ?? 0) + Number(active) - Number(previous?.mine ?? false), mine: active }
+    reactions.set(projectId, [...current.filter(reaction => reaction.emoji !== emoji), next].filter(reaction => reaction.count > 0).sort((a, b) => b.count - a.count))
+    refresh()
+  })
+  const saveReview = vi.fn(async (projectId: string, text: string, reviewId?: string) => {
+    const current = reviews.get(projectId) ?? []
+    const previous = current.find(record => record.reviewId === reviewId)
+    const next = await makeWire(viewerIdentity, { type: 'gdmw:review', projectId, reviewId: reviewId ?? crypto.randomUUID(), text,
+      createdAt: previous?.createdAt ?? 20, updatedAt: (previous?.updatedAt ?? 19) + 1 })
+    reviews.set(projectId, [next, ...current.filter(record => record.reviewId !== reviewId)])
+    refresh()
+  })
+  const deleteReview = vi.fn(async (projectId: string, reviewId: string) => {
+    reviews.set(projectId, (reviews.get(projectId) ?? []).filter(record => record.reviewId !== reviewId))
+    refresh()
+  })
   let network: NetworkView = { status: 'joined', peers: 0 }
   vi.mocked(createRuntime).mockResolvedValue({
     identity: { did: id },
     getSelf: () => ({ id }),
-    getCatalog: () => ({ projects, roles, groups }),
+    getCatalog: () => ({ projects, roles, groups, reviews }),
+    getProjectReactions: (projectId: string) => reactions.get(projectId) ?? [],
+    setReaction,
+    saveReview,
+    deleteReview,
     groupFor: (record: ProjectRecord) => projectGroup({ groups }, record),
     setGroupMembership,
     getNetwork: () => network,
     displayNameFor: (did: string) => did === project.fromId ? profileName : undefined,
     bioFor: (did: string) => did === project.fromId ? profileBio : undefined,
     avatarFor: (did: string) => did === project.fromId ? avatarCid : undefined,
+    linksFor: (did: string) => did === project.fromId ? profileLinks : undefined,
     saveProfile,
     saveGroup,
     subscribe(listener: () => void) {
@@ -113,6 +152,17 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     setGroupMembership,
     trackProject,
     getProjectStats,
+    setReaction,
+    setReactions(next: ProjectReaction[]) {
+      reactions.set(PROJECT_ID, next)
+      act(() => refresh())
+    },
+    saveReview,
+    deleteReview,
+    setReviews(next: ReviewRecord[], id = PROJECT_ID) {
+      reviews.set(id, next)
+      act(() => refresh())
+    },
     setNetwork(next: NetworkView) {
       network = next
       act(() => refresh())
@@ -127,6 +177,452 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
 function press(target: HTMLElement) {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
 }
+
+// Reduced motion (forced in this file) shows one caption at a time, each for at
+// least 4.2 s, and the shuffled bag visits every item within two captions.
+function captionsSeen(item: HTMLElement) {
+  const seen = new Set<string>()
+  for (let i = 0; i < 64; i++) {
+    act(() => { vi.advanceTimersByTime(250) })
+    const caption = item.querySelector('.review-caption')
+    if (caption) seen.add(`${caption.getAttribute('data-kind')}:${caption.textContent}`)
+  }
+  return seen
+}
+
+it('reveals filters with the button or slash, focuses search, and shows active filters when collapsed', async () => {
+  await setup()
+  const toggle = host.querySelector<HTMLButtonElement>('.filter-toggle')!
+  const reveal = host.querySelector<HTMLElement>('.filter-reveal')!
+  const input = filters().querySelector<HTMLInputElement>('input[type="search"]')!
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(reveal.hasAttribute('inert')).toBe(true)
+  act(() => toggle.click())
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(document.activeElement).toBe(input)
+  act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(toggle)
+  act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })) })
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(document.activeElement).toBe(input)
+  act(() => { input.value = 'Train'; input.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  act(() => toggle.click())
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(toggle.querySelector('.nav-dot')).not.toBeNull()
+  expect(host.querySelector('.catalog-toolbar .muted')?.textContent).toBeTruthy()
+  expect(card()).not.toBeNull()
+})
+
+it('shares local favorites across cards, the favorites route and detail, and shows read-only public reactions', async () => {
+  const { setReactions } = await setup()
+  setReactions([{ emoji: '👍', count: 3, mine: false }])
+  const chip = host.querySelector<HTMLButtonElement>('.reaction-chip')!
+  expect(chip.disabled).toBe(true)
+  expect(chip.textContent).toBe('👍3')
+  expect(host.querySelector('.reaction-add')).toBeNull()
+  const add = host.querySelector<HTMLButtonElement>('button[aria-label="Add to favorites (this device only)"]')!
+  act(() => add.click())
+  expect(add.getAttribute('aria-pressed')).toBe('true')
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/favorites"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.work-grid')?.getAttribute('aria-label')).toBe('Favorites'))
+  expect(location.hash).toBe('#/favorites')
+  act(() => card().click())
+  expect(dialog().querySelector('button[aria-label="Remove from favorites"]')).not.toBeNull()
+  expect(dialog().querySelector('.review-composer')).toBeNull()
+  act(() => dialog().querySelector<HTMLButtonElement>('button[aria-label="Remove from favorites"]')!.click())
+  expect(host.querySelector('.empty-state')?.textContent).toContain('No favorites yet.')
+})
+
+it('adds a member reaction using the picker, persists recents and toggles it in detail', async () => {
+  const { setReaction } = await setup('member')
+  const add = host.querySelector<HTMLButtonElement>('.reaction-add')!
+  act(() => add.click())
+  const picker = () => document.querySelector<HTMLElement>('.emoji-picker')!
+  expect(picker().querySelectorAll('.emoji-option')).toHaveLength(40)
+  await act(async () => picker().querySelector<HTMLButtonElement>('button[aria-label="👍"]')!.click())
+  expect(setReaction).toHaveBeenLastCalledWith(PROJECT_ID, '👍', true)
+  const chip = host.querySelector<HTMLButtonElement>('.reaction-chip')!
+  expect(chip.getAttribute('aria-pressed')).toBe('true')
+  expect(chip.textContent).toBe('👍')
+  expect(chip.getAttribute('aria-label')).toContain('👍 1 ·')
+  expect(document.activeElement).toBe(add)
+  expect(createLocalPreferences().getRecentEmojis()).toEqual(['👍'])
+  act(() => card().click())
+  const detailChip = dialog().querySelector<HTMLButtonElement>('.reaction-chip')!
+  expect(detailChip.textContent).toBe('👍')
+  expect(detailChip.getAttribute('aria-label')).toContain('👍 1 ·')
+  await act(async () => detailChip.click())
+  expect(setReaction).toHaveBeenLastCalledWith(PROJECT_ID, '👍', false)
+  expect(host.querySelector('.reaction-chip')).toBeNull()
+  const detailAdd = dialog().querySelector<HTMLButtonElement>('.reaction-add')!
+  act(() => detailAdd.click())
+  expect(dialog().contains(picker())).toBe(true)
+  expect(picker().querySelector('.emoji-picker-grid')?.textContent).toBe('👍')
+  act(() => { picker().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  expect(picker()).toBeNull()
+  expect(document.activeElement).toBe(detailAdd)
+  expect(dialog().open).toBe(true)
+  act(() => detailAdd.click())
+  const custom = picker().querySelector<HTMLInputElement>('input')!
+  const submit = picker().querySelector<HTMLButtonElement>('button[type="submit"]')!
+  act(() => { custom.value = '👍👍'; custom.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  expect(submit.disabled).toBe(true)
+  act(() => { custom.value = '🇯🇵'; custom.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  expect(submit.disabled).toBe(false)
+  await act(async () => submit.click())
+  expect(setReaction).toHaveBeenLastCalledWith(PROJECT_ID, '🇯🇵', true)
+  expect(createLocalPreferences().getRecentEmojis()).toEqual(['🇯🇵', '👍'])
+})
+
+it('shows only the top three reactions on cards, hides zero counts and labels single reactions in detail', async () => {
+  const { setReactions } = await setup('member')
+  setReactions(['👍', '❤️', '😂', '🔥', '😎'].map((emoji, index) => ({ emoji, count: 4 - index, mine: false })))
+  expect([...host.querySelectorAll('.reaction-chip')].map(chip => chip.textContent)).toEqual(['👍4', '❤️3', '😂2'])
+  act(() => card().click())
+  const chips = [...dialog().querySelectorAll('.reaction-chip')]
+  expect(chips.map(chip => chip.textContent)).toEqual(['👍4', '❤️3', '😂2', '🔥'])
+  expect(chips[3].getAttribute('aria-label')).toContain('🔥 1 ·')
+})
+
+it('optimistically updates reaction chips and rolls back on failure', async () => {
+  const { setReaction, setReactions } = await setup('member')
+  setReactions([{ emoji: '🔥', count: 2, mine: false }])
+  let fail!: (reason: Error) => void
+  setReaction.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+  const chip = host.querySelector<HTMLButtonElement>('.reaction-chip')!
+  act(() => chip.click())
+  expect(chip.textContent).toBe('🔥3')
+  expect(chip.getAttribute('aria-pressed')).toBe('true')
+  await act(async () => fail(new Error('Failed')))
+  expect(chip.textContent).toBe('🔥2')
+  expect(chip.getAttribute('aria-pressed')).toBe('false')
+})
+
+it('composes, edits and deletes a member message as plain text in the detail dialog', async () => {
+  const { saveReview, deleteReview } = await setup('member')
+  act(() => card().click())
+  const section = dialog().querySelector('.project-reviews')!
+  const input = () => section.querySelector<HTMLTextAreaElement>('.review-composer textarea')!
+  const enter = (field: HTMLTextAreaElement, value: string) => {
+    act(() => { field.value = value; field.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  }
+  const send = () => section.querySelector<HTMLButtonElement>('.review-composer button[type="submit"]')!
+  const key = (options: KeyboardEventInit = {}, field = input()) => {
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options })
+    field.dispatchEvent(event)
+    return event
+  }
+  expect(section.querySelector('h2.sr-only')?.textContent).toBe('Messages')
+  expect(section.querySelector('h2:not(.sr-only), .review-list, .review-length, .muted')).toBeNull()
+  expect(section.textContent).not.toContain('No reviews yet')
+  expect(input().getAttribute('rows')).toBe('1')
+  expect(input().placeholder).toBe('Leave a message')
+  expect(send().getAttribute('aria-label')).toBe('Send')
+  expect(send().getAttribute('data-tooltip')).toBe('Send')
+  expect(send().textContent).toBe('')
+  expect(send().disabled).toBe(true)
+  enter(input(), '   ')
+  expect(send().disabled).toBe(true)
+  enter(input(), 'a'.repeat(239))
+  expect(section.querySelector('.review-length')).toBeNull()
+  enter(input(), 'a'.repeat(240))
+  expect(section.querySelector('.review-length [aria-hidden="true"]')?.textContent).toBe('40')
+  expect(section.querySelector('.review-length')?.getAttribute('data-warning')).toBe('false')
+  enter(input(), 'a'.repeat(268))
+  expect(section.querySelector('.review-length [aria-hidden="true"]')?.textContent).toBe('12')
+  expect(section.querySelector('.review-length')?.getAttribute('data-warning')).toBe('true')
+  enter(input(), 'a'.repeat(280))
+  expect(section.querySelector('.review-length [aria-hidden="true"]')?.textContent).toBe('0')
+  enter(input(), '<b>Great art!</b>')
+  expect(section.querySelector('.review-length')).toBeNull()
+  act(() => { expect(key({ shiftKey: true }).defaultPrevented).toBe(false) })
+  enter(input(), '<b>Great art!</b>\nThanks!')
+  act(() => { expect(key({ isComposing: true }).defaultPrevented).toBe(false) })
+  act(() => { input().dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); expect(key().defaultPrevented).toBe(false) })
+  expect(saveReview).not.toHaveBeenCalled()
+  act(() => { input().dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })) })
+  await act(async () => { expect(key().defaultPrevented).toBe(true) })
+  await vi.waitFor(() => expect(section.querySelector('.review-text')?.textContent).toBe('<b>Great art!</b>\nThanks!'))
+  expect(section.querySelector('.review-text b')).toBeNull()
+  expect(section.querySelector('.review-meta a')?.getAttribute('href')).toMatch(/^#\/u\//)
+  expect(section.querySelector('.review-meta time')?.getAttribute('datetime')).toBe('1970-01-01')
+  expect(saveReview).toHaveBeenCalledWith(PROJECT_ID, '<b>Great art!</b>\nThanks!', undefined)
+  act(() => section.querySelector<HTMLButtonElement>('button[aria-label="Edit message"]')!.click())
+  expect(document.activeElement).toBe(section.querySelector('.review-item textarea'))
+  enter(section.querySelector<HTMLTextAreaElement>('.review-item textarea')!, 'Even better')
+  await act(async () => { expect(key({}, section.querySelector<HTMLTextAreaElement>('.review-item textarea')!).defaultPrevented).toBe(true) })
+  await vi.waitFor(() => expect(section.querySelector('.review-text')?.textContent).toBe('Even better'))
+  expect(document.activeElement).toBe(section.querySelector('button[aria-label="Edit message"]'))
+  act(() => section.querySelector<HTMLButtonElement>('button[aria-label="Delete message"]')!.click())
+  await act(async () => section.querySelector<HTMLButtonElement>('.confirm-dialog button[value="confirm"]')!.click())
+  expect(deleteReview).toHaveBeenCalledOnce()
+  expect(section.querySelector('.review-text')).toBeNull()
+  expect(section.querySelector('.review-list')).toBeNull()
+})
+
+it('lets touch users enter newlines and send messages with the icon button', async () => {
+  finePointer = false
+  const { saveReview } = await setup('member')
+  act(() => card().click())
+  const input = dialog().querySelector<HTMLTextAreaElement>('.review-composer textarea')!
+  act(() => { input.value = 'Hello'; input.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  act(() => { input.dispatchEvent(enter) })
+  expect(enter.defaultPrevented).toBe(false)
+  expect(saveReview).not.toHaveBeenCalled()
+  act(() => { input.value = 'Hello\nWorld'; input.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  await act(async () => dialog().querySelector<HTMLButtonElement>('.review-send')!.click())
+  expect(saveReview).toHaveBeenCalledExactlyOnceWith(PROJECT_ID, 'Hello\nWorld', undefined)
+})
+
+it('shows only existing messages to public visitors, with no empty state or membership hint', async () => {
+  const { setReviews } = await setup()
+  act(() => card().click())
+  expect(dialog().querySelector('.project-reviews')).toBeNull()
+  const review = await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Nice!', createdAt: 20, updatedAt: 20 })
+  setReviews([review])
+  const section = dialog().querySelector('.project-reviews')!
+  expect(section.querySelector('h2.sr-only')?.textContent).toBe('Messages')
+  expect(section.querySelector('.review-text')?.textContent).toBe('Nice!')
+  expect(section.querySelector('.review-composer, .review-controls, .info-hint, h2:not(.sr-only)')).toBeNull()
+})
+
+it('shows one caption inside the hovered thumbnail after intent and clears it on leave', async () => {
+  const other = { ...project, projectId: crypto.randomUUID(), title: 'Other game' }
+  projects = new Map([[PROJECT_ID, project], [other.projectId, other]])
+  const { setReviews } = await setup()
+  const author = await createDidIdentity()
+  const review = await makeWire(author, { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(),
+    text: 'Wonderful art!', createdAt: 20, updatedAt: 20 })
+  setReviews([review, ...[2, 3, 4].map(n => ({ ...review, reviewId: crypto.randomUUID(), text: `Review ${n}` }))])
+  setReviews([{ ...review, projectId: other.projectId, text: 'Other review' }], other.projectId)
+  const item = host.querySelector<HTMLElement>(`[data-project="${PROJECT_ID}"]`)!
+  const neighbor = host.querySelector<HTMLElement>(`[data-project="${other.projectId}"]`)!
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(.99)
+  try {
+    act(() => { item.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })) })
+    expect(host.querySelector('.review-ticker')).toBeNull()
+    act(() => { vi.advanceTimersByTime(MESSAGE_HOVER_MS) })
+    expect(host.querySelector('.review-ticker')).toBeNull()
+    act(() => { vi.advanceTimersByTime(600) })
+    const layer = item.querySelector('.work-visual > .review-ticker[data-active="true"]')!
+    expect(layer.querySelectorAll('.review-caption')).toHaveLength(1)
+    expect(layer.textContent).toBe(review.text)
+    expect(neighbor.querySelector('.review-ticker')).toBeNull()
+    expect(item.querySelector('.card-ambient[data-source]')).toBeNull()
+    act(() => {
+      item.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }))
+      neighbor.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))
+    })
+    expect(layer.getAttribute('data-active')).toBe('false')
+    act(() => { vi.advanceTimersByTime(MESSAGE_HOVER_MS) })
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(neighbor.querySelector('.review-ticker[data-active="true"]')?.textContent).toBe('Other review')
+    act(() => { vi.advanceTimersByTime(MESSAGE_FADE_MS) })
+    expect(item.querySelector('.review-ticker')).toBeNull()
+    act(() => { neighbor.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' })) })
+    act(() => { vi.advanceTimersByTime(MESSAGE_FADE_MS) })
+    expect(host.querySelector('.review-ticker')).toBeNull()
+    act(() => item.querySelector<HTMLAnchorElement>('.card-title')!.focus())
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(item.querySelector('.review-ticker[data-active="true"]')).not.toBeNull()
+    act(() => host.querySelector('main')!.focus())
+    act(() => { vi.advanceTimersByTime(MESSAGE_FADE_MS) })
+    expect(host.querySelector('.review-ticker')).toBeNull()
+  } finally { vi.useRealTimers() }
+})
+
+it('extracts highlights lazily, caches them, and flows them alongside live messages', async () => {
+  project = { ...project, summary: 'Explore a mysterious world.', description: '' }
+  projects = new Map([[PROJECT_ID, project]])
+  const extract = vi.spyOn(highlights, 'projectHighlights')
+  const { setReviews } = await setup()
+  const review = await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID,
+    reviewId: crypto.randomUUID(), text: 'Wonderful art!', createdAt: 20, updatedAt: 20 })
+  const item = host.querySelector<HTMLElement>(`[data-project="${PROJECT_ID}"]`)!
+  const caption = () => item.querySelector('.review-caption')
+  const enter = () => act(() => { item.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })) })
+  const leave = () => act(() => { item.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' })) })
+  const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+  vi.useFakeTimers()
+  try {
+    expect(extract).not.toHaveBeenCalled()
+    enter()
+    advance(MESSAGE_HOVER_MS - 1)
+    expect(extract).not.toHaveBeenCalled()
+    advance(1)
+    advance(600)
+    expect(caption()?.textContent).toBe('Explore a mysterious world')
+    expect(caption()?.getAttribute('data-kind')).toBe('highlight')
+    expect(extract).toHaveBeenCalledOnce()
+    leave()
+    advance(MESSAGE_FADE_MS)
+    enter()
+    advance(MESSAGE_HOVER_MS)
+    advance(600)
+    expect(caption()?.getAttribute('data-kind')).toBe('highlight')
+    expect(extract).toHaveBeenCalledOnce()
+    setReviews([review])
+    expect(caption()).toBeNull()
+    expect(captionsSeen(item)).toEqual(new Set([`message:${review.text}`, 'highlight:Explore a mysterious world']))
+    setReviews([])
+    advance(600)
+    expect(caption()?.textContent).toBe('Explore a mysterious world')
+    expect(caption()?.getAttribute('data-kind')).toBe('highlight')
+    expect(extract).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
+})
+
+it('flows live messages with author highlights and skips extraction when they exist', async () => {
+  project = { ...project, summary: 'Automatic description.', highlights: ['魔法を作る'] }
+  projects = new Map([[PROJECT_ID, project]])
+  const extract = vi.spyOn(highlights, 'projectHighlights')
+  const { setReviews } = await setup()
+  const review = await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID,
+    reviewId: crypto.randomUUID(), text: 'Wonderful art!', createdAt: 20, updatedAt: 20 })
+  setReviews([review])
+  const item = host.querySelector<HTMLElement>(`[data-project="${PROJECT_ID}"]`)!
+  vi.useFakeTimers()
+  try {
+    act(() => { item.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })) })
+    act(() => { vi.advanceTimersByTime(MESSAGE_HOVER_MS) })
+    expect(captionsSeen(item)).toEqual(new Set([`message:${review.text}`, 'highlight:魔法を作る']))
+    setReviews([])
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(item.querySelector('.review-caption')?.textContent).toBe('魔法を作る')
+    expect(extract).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+})
+
+it('plays detail BGM only, shares the sound toggle with the modal, and pulses only on the first successful playback', async () => {
+  vi.stubGlobal('AudioContext', undefined)
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+  project = { ...project, bgmUrl: 'https://example.com/song.mp3' }
+  projects = new Map([[PROJECT_ID, project]])
+  await setup()
+  const headerToggle = () => host.querySelector<HTMLButtonElement>('.header-controls .sound-toggle')!
+  const modalToggle = () => dialog().querySelector<HTMLButtonElement>('.sound-toggle')!
+  expect(headerToggle().getAttribute('aria-label')).toBe('Turn sound off')
+  expect(play).not.toHaveBeenCalled()
+  act(() => headerToggle().click())
+  expect(createLocalPreferences().get().soundEnabled?.value).toBe(false)
+  await act(async () => card().click())
+  expect(play).not.toHaveBeenCalled()
+  expect(modalToggle().getAttribute('aria-label')).toBe('Turn sound on')
+  expect(headerToggle().dataset.pulse).toBe('false')
+  vi.useFakeTimers()
+  try {
+    await act(async () => { modalToggle().click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(play).toHaveBeenCalledOnce()
+    expect(headerToggle().dataset.pulse).toBe('true')
+    expect(modalToggle().dataset.pulse).toBe('true')
+    expect(createLocalPreferences().get().bgmHintShown?.value).toBe(true)
+    act(() => { vi.advanceTimersByTime(2000) })
+    expect(headerToggle().dataset.pulse).toBe('false')
+    await act(async () => { modalToggle().click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(headerToggle().getAttribute('aria-label')).toBe('Turn sound on')
+    await act(async () => { modalToggle().click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(headerToggle().dataset.pulse).toBe('false')
+    expect(createLocalPreferences().get().soundEnabled?.value).toBe(true)
+    const pauses = pause.mock.calls.length
+    act(() => { location.hash = '#/'; window.dispatchEvent(new HashChangeEvent('hashchange')) })
+    act(() => { vi.advanceTimersByTime(399) })
+    expect(pause).toHaveBeenCalledTimes(pauses)
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(pause).toHaveBeenCalledTimes(pauses + 1)
+  } finally { vi.useRealTimers() }
+})
+
+it('applies the ambient size preference to the grid and saves the developer select choice', async () => {
+  const { preferences } = await setup()
+  const grid = () => host.querySelector('.work-grid')!
+  expect(grid().getAttribute('data-ambient-size')).toBe('wide')
+  act(() => preferences.setAmbientSize('compact'))
+  expect(grid().getAttribute('data-ambient-size')).toBe('compact')
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/settings"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.developer-settings')).not.toBeNull())
+  const developer = host.querySelector<HTMLDetailsElement>('.developer-settings')!
+  const trigger = developer.querySelector<HTMLButtonElement>('[role="combobox"]')!
+  expect(trigger.textContent).toBe('Compact')
+  act(() => { developer.open = true; trigger.click() })
+  const list = document.getElementById(trigger.getAttribute('aria-controls')!)!
+  act(() => (Array.from(list.querySelectorAll<HTMLElement>('[role="option"]')).find(option => option.textContent === 'Extra wide')!).click())
+  expect(trigger.textContent).toBe('Extra wide')
+  expect(createLocalPreferences().get().ambientSize?.value).toBe('extra-wide')
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/"]')!.click())
+  await vi.waitFor(() => expect(grid()?.getAttribute('data-ambient-size')).toBe('extra-wide'))
+})
+
+it('autoplays messages or highlights only on the centered thumbnail after scroll idle and pauses for a project dialog', async () => {
+  finePointer = false
+  // Both records have the same timestamp; make the ID tie-break deterministic.
+  const other = { ...project, projectId: 'f90b17ef-7ad2-43e4-b374-351e89cc5c44', title: 'Other game', summary: 'Explore the forest.', description: '' }
+  projects = new Map([[PROJECT_ID, project], [other.projectId, other]])
+  const author = await createDidIdentity()
+  const review = await makeWire(author, { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(),
+    text: 'Wonderful art!', createdAt: 20, updatedAt: 20 })
+  let update: IntersectionObserverCallback | undefined
+  const watched: Element[] = []
+  vi.stubGlobal('IntersectionObserver', class {
+    private centered: boolean
+    constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit) {
+      this.centered = Array.isArray(options.threshold)
+      if (this.centered) update = callback
+    }
+    observe(target: Element) { if (this.centered) watched.push(target) }
+    unobserve() {}
+    disconnect() {}
+    takeRecords() { return [] }
+  })
+  vi.useFakeTimers()
+  try {
+    const { setReviews } = await setup()
+    setReviews([review])
+    // Math.random at .99 leaves the bag in source order, so the message (listed first) leads.
+    vi.spyOn(Math, 'random').mockReturnValue(.99)
+    const items = [...host.querySelectorAll<HTMLElement>('.work-grid > li')]
+    const visuals = items.map(item => item.querySelector<HTMLElement>('.work-visual')!)
+    expect(watched).toEqual(visuals)
+    const middle = window.innerHeight / 2
+    const rects = visuals.map((visual, index) => vi.spyOn(visual, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, middle - 50 + index * 120, 100, 100)))
+    const selection = () => host.querySelector('[data-ambient-active="true"]')
+    const ticker = () => host.querySelector('.review-ticker[data-active="true"]')
+    act(() => update!(visuals.map(target => ({ target, isIntersecting: true, intersectionRatio: 1,
+      boundingClientRect: new DOMRect(), intersectionRect: new DOMRect(), rootBounds: null, time: 0 })), {} as IntersectionObserver))
+    act(() => { vi.advanceTimersByTime(CENTER_IDLE_MS - 1) })
+    expect(selection()).toBeNull()
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(selection()).toBe(items[0])
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(ticker()?.textContent).toBe('Wonderful art!')
+    expect(ticker()?.querySelector('.review-caption')?.getAttribute('data-kind')).toBe('message')
+    rects[0].mockReturnValue(new DOMRect(0, middle - 170, 100, 100))
+    rects[1].mockReturnValue(new DOMRect(0, middle - 50, 100, 100))
+    act(() => { window.dispatchEvent(new Event('scroll')) })
+    expect(selection()).toBeNull()
+    expect(ticker()).toBeNull()
+    act(() => { vi.advanceTimersByTime(CENTER_IDLE_MS) })
+    expect(selection()).toBe(items[1])
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(ticker()?.textContent).toBe('Explore the forest')
+    expect(ticker()?.querySelector('.review-caption')?.getAttribute('data-kind')).toBe('highlight')
+    act(() => items[1].querySelector<HTMLAnchorElement>('.card-title')!.click())
+    expect(dialog()).not.toBeNull()
+    expect(selection()).toBeNull()
+    act(() => { vi.advanceTimersByTime(800) })
+    expect(ticker()).toBeNull()
+  } finally {
+    act(() => render(null, host))
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('hides connection status by default and toggles it immediately from developer options across reloads', async () => {
   const status = () => host.querySelector('.site-header .network')
@@ -205,6 +701,7 @@ it('filters the catalog to recruiting projects, updates the filter on sync, and 
   const recruiting = await upsert(author, { projectId: recruitingId, title: 'Recruiting game', url: undefined,
     recruitment: { roles: ['programmer'], description: 'Help wanted', contact: 'https://example.com/apply' } })
   const entries = new Map([[PROJECT_ID, project], [recruitingId, recruiting]])
+  act(() => host.querySelector<HTMLButtonElement>('.filter-toggle')!.click())
   const shown = () => [...host.querySelectorAll('[data-project]')].map(element => element.getAttribute('data-project'))
   const only = () => filters().querySelector<HTMLInputElement>('input[type="checkbox"]')!
   const search = filters().querySelector<HTMLInputElement>('input[type="search"]')!
@@ -240,6 +737,7 @@ it('opens the dialog over the existing catalog and returns to the card on backdr
   scrollTo.mockClear()
   const focusMain = vi.spyOn(host.querySelector('main')!, 'focus')
   const back = vi.spyOn(history, 'back')
+  act(() => host.querySelector<HTMLButtonElement>('.filter-toggle')!.click())
   const search = filters().querySelector('input')!
   act(() => {
     search.value = 'train'
@@ -373,14 +871,81 @@ it.each(['author', 'admin', 'member', 'public'] as const)('gates dialog stats fo
   }
 })
 
-it('tracks primary-link activation from both the catalog and dialog', async () => {
+it.each(['https://example.com/game', 'http://example.com/game'])('opens Play links in a new tab and tracks Play and external Open activation (%s)', async gameUrl => {
+  project = { ...project, gameUrl }
+  projects = new Map([[PROJECT_ID, project]])
   const { trackProject } = await setup()
-  const cardLink = host.querySelector<HTMLAnchorElement>('.work-actions a')!
+  const cardPlay = host.querySelector<HTMLAnchorElement>('.work-actions a.primary')!
+  const overlayPlay = host.querySelector<HTMLAnchorElement>('a.work-play')!
+  const cardLink = host.querySelector<HTMLAnchorElement>('.work-actions a.button:not(.primary)')!
+  // Allow the link handlers to track activation without navigating away in the test.
+  host.addEventListener('click', event => event.preventDefault())
+  host.addEventListener('auxclick', event => event.preventDefault())
   act(() => cardLink.click())
+  act(() => cardPlay.click())
+  act(() => overlayPlay.click())
   act(() => card().click())
-  const detailLink = dialog().querySelector<HTMLAnchorElement>('a.primary')!
+  const detailPlay = dialog().querySelector<HTMLAnchorElement>('.detail-panel .actions a.primary')!
+  const detailLink = dialog().querySelector<HTMLAnchorElement>('.detail-panel .actions a.button:not(.primary)')!
+  for (const link of [cardPlay, overlayPlay, detailPlay]) {
+    expect(link.getAttribute('href')).toBe(gameUrl)
+    expect(link.target).toBe('_blank')
+    expect(link.rel).toBe('noopener noreferrer')
+    expect(link.textContent).toBe('Play (opens in a new tab)')
+  }
   act(() => { detailLink.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 })) })
-  expect(trackProject.mock.calls).toEqual([[PROJECT_ID, 'click'], [PROJECT_ID, 'detail'], [PROJECT_ID, 'click']])
+  act(() => detailPlay.click())
+  expect(dialog().open).toBe(true)
+  expect(host.querySelectorAll('dialog')).toHaveLength(1)
+  expect(trackProject.mock.calls).toEqual([[PROJECT_ID, 'click'], [PROJECT_ID, 'click'], [PROJECT_ID, 'click'], [PROJECT_ID, 'detail'], [PROJECT_ID, 'click'], [PROJECT_ID, 'click']])
+})
+
+it('prepares each local glow before hover and retains the cached layers through pointer, focus and dialog changes', async () => {
+  vi.stubGlobal('IntersectionObserver', undefined)
+  try {
+  const other = { ...project, projectId: crypto.randomUUID(), title: 'Other game' }
+  projects = new Map([[PROJECT_ID, project], [other.projectId, other]])
+  await setup()
+  const items = [...host.querySelectorAll<HTMLLIElement>('.work-grid > li')]
+  const [item, neighbor] = items
+  const images = items.map(card => {
+    const image = card.querySelector<HTMLImageElement>('.thumbnail img')
+      ?? card.querySelector('.thumbnail')!.appendChild(document.createElement('img'))
+    image.src = project.thumbnailUrl!
+    return image
+  })
+  const enter = (card = item, pointerType = 'mouse') => card.dispatchEvent(new PointerEvent('pointerenter', { pointerType }))
+  const leave = (card = item) => card.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }))
+  const grid = host.querySelector<HTMLElement>('.work-grid')!
+  const layers = items.map(item => item.querySelector<HTMLElement>('.card-ambient')!)
+  expect(layers.every(layer => layer && !layer.dataset.source)).toBe(true)
+  expect(grid.dataset.ambientEnabled).toBe('true')
+  // happy-dom does not load external images; mark each thumbnail as loaded.
+  images.forEach(image => { image.dataset.loaded = 'true' })
+  await vi.waitFor(() => expect(layers.every(layer => layer.dataset.source === 'accent')).toBe(true))
+  act(() => { enter(); leave(); enter(neighbor); leave(neighbor); enter(item, 'touch') })
+  act(() => card().focus())
+  expect(items.map(item => item.querySelector('.card-ambient'))).toEqual(layers)
+  expect(layers.every(layer => layer.dataset.source === 'accent' && !layer.hasAttribute('data-active'))).toBe(true)
+  act(() => card().click())
+  expect(grid.dataset.ambientEnabled).toBe('false')
+  expect(items.map(item => item.querySelector('.card-ambient'))).toEqual(layers)
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('keeps the CSS focus glow available on coarse pointers without activating flowing messages', async () => {
+  finePointer = false
+  const { setReviews } = await setup()
+  const review = await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Nice!', createdAt: 20, updatedAt: 20 })
+  setReviews([review])
+  const item = host.querySelector<HTMLLIElement>('.work-grid > li')!
+  vi.useFakeTimers()
+  try {
+    act(() => { item.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })); card().focus() })
+    act(() => { vi.advanceTimersByTime(MESSAGE_HOVER_MS) })
+    expect(item.querySelector('.card-ambient')).not.toBeNull()
+    expect(item.querySelector('.review-ticker')).toBeNull()
+  } finally { vi.useRealTimers() }
 })
 
 it('opens the author page from a card and keeps it behind a project opened there', async () => {
@@ -442,6 +1007,64 @@ it('opens each profile text field inline, saves on Enter and blur, and restores 
   await vi.waitFor(() => expect(host.querySelector('.profile-bio textarea')).toBeNull())
   expect(saveProfile).toHaveBeenCalledWith({ displayName: 'New name', bio: 'Hello' })
   expect(host.querySelector('.toast')?.textContent).toBe('Saved')
+})
+
+it('adds, labels, reorders and removes profile links inline without changing the bio', async () => {
+  history.replaceState(null, '', `#/u/${project.fromId}`)
+  const { saveProfile } = await setup('author')
+  const section = host.querySelector('.profile-links-section')!
+  const click = (text: string) => [...section.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === text)!.click()
+  const form = () => section.querySelector<HTMLFormElement>('.profile-link-form')!
+  const url = () => form().querySelector<HTMLInputElement>('input[type="url"]')!
+  const submit = () => { form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) }
+  act(() => click('Add link'))
+  expect(document.activeElement).toBe(url())
+  editValue(url(), 'javascript:alert(1)')
+  act(submit)
+  expect(section.querySelector('[role="alert"]')).not.toBeNull()
+  expect(saveProfile).not.toHaveBeenCalled()
+  editValue(url(), 'https://github.com/sakura')
+  expect(form().querySelector('input:not([type="url"])')?.getAttribute('placeholder')).toBe('GitHub')
+  await act(async () => submit())
+  expect(saveProfile).toHaveBeenLastCalledWith({ displayName: 'Team Sakura', bio: 'We make **games**.', links: [{ url: 'https://github.com/sakura' }] })
+  expect(section.querySelector('.profile-link-chip')?.textContent).toBe('GitHub')
+  await vi.waitFor(() => expect(form()).toBeNull())
+  act(() => click('Add link'))
+  editValue(url(), 'https://example.com')
+  editValue(form().querySelector<HTMLInputElement>('input:not([type="url"])')!, 'Portfolio')
+  await act(async () => submit())
+  await vi.waitFor(() => expect(form()).toBeNull())
+  expect(saveProfile).toHaveBeenLastCalledWith({ displayName: 'Team Sakura', bio: 'We make **games**.', links: [{ url: 'https://github.com/sakura' }, { url: 'https://example.com', label: 'Portfolio' }] })
+  act(() => click('Edit links'))
+  const chips = () => [...section.querySelectorAll<HTMLAnchorElement>('.profile-link-chip')].map(link => link.textContent)
+  expect(chips()).toEqual(['GitHub', 'Portfolio'])
+  await act(async () => section.querySelectorAll<HTMLButtonElement>('[aria-label="Move up"]')[1].click())
+  await vi.waitFor(() => expect(chips()).toEqual(['Portfolio', 'GitHub']))
+  const edit = () => section.querySelector<HTMLButtonElement>('[aria-label="Edit links: Portfolio"]')!
+  await vi.waitFor(() => expect(edit().disabled).toBe(false))
+  act(() => edit().click())
+  editValue(form().querySelector<HTMLInputElement>('input:not([type="url"])')!, 'My work')
+  await act(async () => submit())
+  await vi.waitFor(() => expect(form()).toBeNull())
+  const remove = (label: string) => section.querySelector<HTMLButtonElement>(`[aria-label="Delete: ${label}"]`)!
+  await vi.waitFor(() => expect(chips()).toEqual(['My work', 'GitHub']))
+  await vi.waitFor(() => expect(remove('GitHub').disabled).toBe(false))
+  await act(async () => remove('GitHub').click())
+  await vi.waitFor(() => expect(chips()).toEqual(['My work']))
+  await vi.waitFor(() => expect(remove('My work').disabled).toBe(false))
+  await act(async () => remove('My work').click())
+  expect(saveProfile).toHaveBeenLastCalledWith({ displayName: 'Team Sakura', bio: 'We make **games**.', links: [] })
+  await vi.waitFor(() => expect(chips()).toEqual([]))
+})
+
+it('shows public profile links with labels and no editing controls', async () => {
+  history.replaceState(null, '', `#/u/${project.fromId}`)
+  await setup('public', undefined, undefined, [{ url: 'https://example.com', label: 'Portfolio' }])
+  const link = host.querySelector<HTMLAnchorElement>('.profile-panel .profile-link-chip')!
+  expect(link.textContent).toBe('Portfolio')
+  expect(link.target).toBe('_blank')
+  expect(link.rel).toBe('noopener noreferrer me')
+  expect(host.querySelector('.profile-links-section')).toBeNull()
 })
 
 it('validates required and length limits, cancels with Escape, and supports Ctrl+Enter for bio', async () => {

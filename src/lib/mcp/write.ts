@@ -19,7 +19,11 @@ const id = string(36, 36)
 const optional = {
   lang: { type: 'string', enum: [...languages] },
   translations: { ...object(Object.fromEntries(languages.map(lang => [lang, object(text, Object.keys(text))]))), maxProperties: 2 },
-  url: string(LIMITS.url, 1), repoUrl: string(LIMITS.url, 1), thumbnailUrl: string(LIMITS.url, 1),
+  url: { ...string(LIMITS.url, 1), description: 'Official project website URL (HTTP or HTTPS); opens in a new tab.' },
+  gameUrl: { ...string(LIMITS.url, 1), description: 'Browser-playable game URL (HTTP or HTTPS); used for in-site Play or Open with mistl.' },
+  bgmUrl: { ...string(LIMITS.url, 1), description: 'Direct audio URL (HTTP or HTTPS) for background music on the project detail page.' },
+  highlights: { ...list({ type: 'string', minLength: 1, description: 'Trimmed plain text, 1–40 grapheme clusters.' }, LIMITS.highlights, 1), description: 'Author-written card captions; omit to use automatic highlights.' },
+  repoUrl: string(LIMITS.url, 1), thumbnailUrl: string(LIMITS.url, 1),
   media: list(object({ url: string(LIMITS.url, 1) }, ['url']), LIMITS.media, 1),
   groupId: id,
   recruitment: object({

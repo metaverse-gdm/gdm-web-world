@@ -1,9 +1,16 @@
 import type { DidIdentity } from '../crypto/didIdentity'
 import { retainedStatsDay } from './statsDays'
-import { LIMITS, makeWire, readRecord } from './wires'
+import { isReaction, LIMITS, makeWire, readRecord } from './wires'
 import type { Verified, VerifiedRecord, WirePayload } from './wires'
 
 const encode = new TextEncoder()
+/** Optional keys added after legacy peers' strict field allowlists; such records are sent alone. */
+const NEWER_KEYS: Partial<Record<VerifiedRecord['type'], readonly string[]>> = {
+  'gdmw:project-upsert': ['gameUrl', 'highlights', 'bgmUrl'],
+  'gdmw:profile': ['links'],
+}
+const sentAlone = (record: VerifiedRecord) => isReaction(record)
+  || (NEWER_KEYS[record.type]?.some(key => key in record) ?? false)
 export function encodeFrame(value: unknown) {
   return encode.encode(JSON.stringify(value))
 }
@@ -76,11 +83,17 @@ export function createHistorySync(options: {
       const wanted = new Set(wire.keys)
       const selected = options.snapshot().filter(record => wanted.has(record.signature))
       // Keep legacy catalog/request replies readable by peers that predate stats.
-      for (const group of [selected.filter(record => record.type !== 'gdmw:stats'), selected.filter(record => record.type === 'gdmw:stats')]) {
+      for (const group of [selected.filter(record => record.type !== 'gdmw:stats' && !sentAlone(record)), selected.filter(record => record.type === 'gdmw:stats')]) {
         for (const records of recordChunks(group.filter(record => record.type !== 'gdmw:stats' || retainedStatsDay(record.day, Date.now())))) {
           if (!options.isPeer(from)) return
           await send(from, { type: 'gdmw:sync-records', records })
         }
+      }
+      // Legacy validators reject entire batches containing unknown types or fields.
+      // Deliver those as individual, already signed records instead.
+      for (const record of selected.filter(sentAlone)) {
+        if (!options.isPeer(from)) return
+        options.send(from, record)
       }
     } else if (wire.type === 'gdmw:sync-records') {
       const accepted: VerifiedRecord[] = []

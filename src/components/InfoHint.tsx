@@ -31,7 +31,7 @@ export function InfoHint({ children }: { children: ComponentChildren }) {
       const width = viewport?.width ?? document.documentElement.clientWidth
       const height = viewport?.height ?? document.documentElement.clientHeight
       // The detail and preview dialogs have an additional scrolling viewport.
-      const clip = anchor.closest('.project-dialog-panel')?.getBoundingClientRect()
+      const clip = anchor.closest('dialog')?.querySelector('.project-dialog-panel')?.getBoundingClientRect()
       const left = Math.max(x + 12, clip ? clip.left + 12 : x + 12)
       const right = Math.min(x + width - 12, clip ? clip.right - 12 : x + width - 12)
       const top = Math.max(y + 12, clip ? clip.top + 12 : y + 12)

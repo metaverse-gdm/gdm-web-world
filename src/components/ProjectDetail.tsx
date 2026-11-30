@@ -1,7 +1,7 @@
 import { useContext, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { localizedProject } from '../lib/localizedProject'
-import { galleryItemsFor } from '../lib/cover'
+import { galleryItemsFor, previewUrlFor } from '../lib/cover'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectFields, ProjectRecord } from '../lib/wires'
@@ -10,6 +10,7 @@ import { useAction } from '../hooks/useAction'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { AuthorLink, BackLink, ConfirmDialog, DateText, ErrorText, ExternalLink, MistlNote, Tags } from './common'
 import { isMistlSite } from '../lib/mistlSite'
+import { isPlayableUrl } from '../lib/playableUrl'
 import { GroupLink } from './Groups'
 import { Icon } from './Icon'
 import { MarkdownView } from './MarkdownView'
@@ -17,15 +18,17 @@ import { MediaGallery } from './MediaGallery'
 import { ProjectStats } from './ProjectStats'
 import { RecruitmentDetails } from './ProjectRecruitment'
 import { Thumbnail } from './Thumbnail'
+import { ProjectReactions } from './ProjectReactions'
+import { ProjectReviews } from './ProjectReviews'
 
 type Props = { project: ProjectRecord; runtime: Runtime } & (
   { variant?: 'page' } | { variant: 'modal'; titleId: string; onDeleted(): void }
 )
 
 export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, authorAvatarCid, group, titleId,
-  headingActions, afterActions, onOpenProject, preview = false }: {
+  headingActions, afterActions, afterDescription, onOpenProject, preview = false }: {
   fields: ProjectFields; updatedAt: number; authorDid: string; authorName?: string; authorAvatarCid?: string; group?: GroupView
-  titleId?: string; headingActions?: ComponentChildren; afterActions?: ComponentChildren; onOpenProject?(): void; preview?: boolean
+  titleId?: string; headingActions?: ComponentChildren; afterActions?: ComponentChildren; afterDescription?: ComponentChildren; onOpenProject?(): void; preview?: boolean
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
@@ -34,6 +37,9 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
   const untitled = preview && !title.trim()
   const displayTitle = untitled ? t.previewUntitled : title
   const url = isHttpUrl(fields.url) ? fields.url : undefined
+  const gameUrl = isHttpUrl(fields.gameUrl) ? fields.gameUrl : undefined
+  const playable = isPlayableUrl(gameUrl)
+  const previewUrl = previewUrlFor(fields)
   const repoUrl = preview && !isHttpUrl(fields.repoUrl) ? undefined : fields.repoUrl
   return <div class="panel detail-panel">
     <div class="row-between detail-heading">
@@ -49,15 +55,20 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
     </dl>
     {fields.media?.length
       ? <MediaGallery items={galleryItemsFor(fields)} title={displayTitle} lang={locale} />
-      : (fields.thumbnailCid || fields.thumbnailUrl || url) && <Thumbnail cid={fields.thumbnailCid} url={fields.thumbnailUrl} projectUrl={url} title={displayTitle} />}
-    {(url || repoUrl) && <div class="actions">
-      {url && <ExternalLink href={url} primary onOpen={preview ? undefined : onOpenProject}>{isMistlSite(url) ? t.playWithMistl : t.open}</ExternalLink>}
+      : (fields.thumbnailCid || fields.thumbnailUrl || previewUrl) && <Thumbnail cid={fields.thumbnailCid} url={fields.thumbnailUrl} projectUrl={previewUrl} title={displayTitle} />}
+    {(url || gameUrl || repoUrl) && <div class="actions">
+      {playable && <ExternalLink href={gameUrl} className="button primary project-play-link" inert={preview} onOpen={preview ? undefined : onOpenProject}>
+        <Icon name="play" />{t.play}
+      </ExternalLink>}
+      {gameUrl && !playable && <ExternalLink href={gameUrl} primary onOpen={preview ? undefined : onOpenProject}>{isMistlSite(gameUrl) ? t.playWithMistl : t.open}</ExternalLink>}
+      {url && <ExternalLink href={url} primary={!gameUrl} onOpen={preview ? undefined : onOpenProject}>{gameUrl ? t.officialPage : isMistlSite(url) ? t.playWithMistl : t.open}</ExternalLink>}
       {repoUrl && <ExternalLink href={repoUrl}>{t.repository}</ExternalLink>}
     </div>}
-    <MistlNote url={url} />
+    <MistlNote url={gameUrl ?? url} />
     {afterActions}
     {fields.recruitment && <RecruitmentDetails recruitment={fields.recruitment} />}
     {description && <div class="description" lang={locale}><MarkdownView text={description} tables /></div>}
+    {afterDescription}
   </div>
 }
 
@@ -83,7 +94,8 @@ export function ProjectDetail(props: Props) {
         {remove && <button type="button" class="icon-button danger" aria-label={t.remove} data-tooltip={t.remove}
           disabled={action.busy} onClick={event => setOpener(event.currentTarget)}><Icon name="trash" /></button>}
       </div>}
-      afterActions={<><ErrorText message={action.error} />{stats && <ProjectStats stats={stats} />}</>} />
+      afterActions={<><ProjectReactions runtime={runtime} projectId={project.projectId} /><ErrorText message={action.error} />{stats && <ProjectStats stats={stats} />}</>}
+      afterDescription={<ProjectReviews runtime={runtime} projectId={project.projectId} />} />
     {opener && <ConfirmDialog message={t.confirmDelete} confirm={t.remove} opener={opener} onClose={accepted => {
       setOpener(undefined)
       if (accepted) void action.run(async () => {

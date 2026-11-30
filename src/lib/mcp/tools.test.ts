@@ -31,7 +31,8 @@ beforeEach(async () => {
   const author = await createDidIdentity()
   const stranger = await createDidIdentity()
   const grant = await approve(root, author, 'member', 10)
-  const project = await upsert(author, { groupId: GROUP_ID, lang: 'ja',
+  const project = await upsert(author, { groupId: GROUP_ID, lang: 'ja', gameUrl: 'https://example.com/game',
+    highlights: ['電車の旅'], bgmUrl: 'https://example.com/song.mp3',
     translations: { en: { title: 'Railway', summary: 'Train schedules', description: 'Details' } },
     recruitment: { roles: ['tester'], description: 'Test the app', contact: 'public@example.com' },
   })
@@ -83,7 +84,8 @@ it('searches translated title, summary, tags, and recruiting status through the 
 
 it('returns current project details including recruitment and rejects unavailable or malformed IDs', async () => {
   expect(await call('project.get', { id: PROJECT_ID })).toMatchObject({ result: { structuredContent: {
-    id: PROJECT_ID, description: '**電車**', translations: { en: { title: 'Railway' } },
+    id: PROJECT_ID, description: '**電車**', translations: { en: { title: 'Railway' } }, url: 'https://example.com/', gameUrl: 'https://example.com/game',
+    highlights: ['電車の旅'], bgmUrl: 'https://example.com/song.mp3',
     recruitment: { roles: ['tester'], description: 'Test the app', contact: 'public@example.com' },
   } } })
   expect(await call('project.get', { id: SECOND_ID })).toMatchObject({ result: { structuredContent: { recruitment: null } } })

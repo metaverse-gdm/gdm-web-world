@@ -55,3 +55,11 @@ it('uses a short DID when a name is missing and dismisses on outside click', () 
   act(() => host.click())
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })
+
+it('shows compact profile link icons with accessible names and safe external links', () => {
+  act(() => render(<PersonName did={did} links={[{ url: 'https://github.com/person' }, { url: 'https://example.com', label: 'Portfolio' }]} />, host))
+  act(() => host.querySelector<HTMLButtonElement>('.person-name-trigger')!.click())
+  const links = [...host.querySelectorAll<HTMLAnchorElement>('.profile-links[data-compact="true"] a')]
+  expect(links.map(link => link.getAttribute('aria-label'))).toEqual(['GitHub', 'Portfolio'])
+  expect(links.every(link => link.target === '_blank' && link.rel === 'noopener noreferrer me' && link.querySelector('svg'))).toBe(true)
+})

@@ -12,6 +12,9 @@ import { MistlPairing } from './MistlPairing'
 import { InlineTextEdit } from './InlineProfileEdit'
 import { InfoHint } from './InfoHint'
 import { McpSettings } from './McpSettings'
+import { Select } from './Select'
+import { DEFAULT_AMBIENT_SIZE } from '../lib/localPreferences'
+import type { AmbientSize } from '../lib/localPreferences'
 
 let revealAdvanced = false
 /** Opens the advanced section on the next settings visit (e.g. from the approval prompt). */
@@ -83,11 +86,19 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
     <details class="advanced-settings developer-settings">
       <summary>{t.developerOptions}<Icon name="chevron" /></summary>
       <div class="advanced-body"><div class="panel developer-options">
-        <label class="check-row">
-          <input type="checkbox" role="switch" checked={preferences.showConnectionStatus?.value ?? false}
-            onChange={event => runtime.preferences.setShowConnectionStatus(event.currentTarget.checked)} />{t.showConnectionStatus}
-        </label>
-        <InfoHint>{t.showConnectionStatusHint}</InfoHint>
+        <div class="developer-option">
+          <label class="check-row">
+            <input type="checkbox" role="switch" checked={preferences.showConnectionStatus?.value ?? false}
+              onChange={event => runtime.preferences.setShowConnectionStatus(event.currentTarget.checked)} />{t.showConnectionStatus}
+          </label>
+          <InfoHint>{t.showConnectionStatusHint}</InfoHint>
+        </div>
+        <div class="developer-option">
+          <Select<AmbientSize> label={t.ambientSize} value={preferences.ambientSize?.value ?? DEFAULT_AMBIENT_SIZE}
+            options={[{ value: 'compact', label: t.ambientCompact }, { value: 'wide', label: t.ambientWide }, { value: 'extra-wide', label: t.ambientExtraWide }]}
+            onChange={value => runtime.preferences.setAmbientSize(value)} />
+          <InfoHint>{t.ambientSizeHint}</InfoHint>
+        </div>
       </div></div>
     </details>
   </section>

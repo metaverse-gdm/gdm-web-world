@@ -43,6 +43,13 @@ describe('catalog projection and signed union', () => {
     expect(view(store.get()).profiles.get(owner.did)?.avatarCid).toBeUndefined()
     expect(view(store.get()).groups.get(GROUP_ID)?.record.avatarCid).toBeUndefined()
   })
+  it('projects ordered profile links from the verified record and clears them with a newer profile', async () => {
+    const links = [{ url: 'https://example.com', label: 'Portfolio' }, { url: 'https://github.com/owner' }]
+    const profile = await makeWire(owner, { type: 'gdmw:profile', displayName: 'Owner', links, updatedAt: 20 })
+    const cleared = await makeWire(owner, { type: 'gdmw:profile', displayName: 'Owner', updatedAt: 25 })
+    expect(view([profile]).profiles.get(owner.did)?.links).toEqual(links)
+    expect(view([profile, cleared]).profiles.get(owner.did)?.links).toBeUndefined()
+  })
   it('chooses a profile by updatedAt and signature and only exposes currently approved people', async () => {
     const profile = (from: DidIdentity, displayName: string, updatedAt: number) =>
       makeWire(from, { type: 'gdmw:profile', displayName, updatedAt })

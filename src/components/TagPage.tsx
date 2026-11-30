@@ -10,7 +10,7 @@ export function TagPage({ tag, runtime, impressionsActive }: { tag: string; runt
   const t = useMessages()
   const projects = runtime.getCatalog().projects
   const { matches, similar } = useMemo(() => projectsForTag(projects.values(), tag), [projects, tag])
-  const grid = (items: ProjectRecord[], label: string) => <ProjectGrid projects={items} label={label}
+  const grid = (items: ProjectRecord[], label: string) => <ProjectGrid runtime={runtime} projects={items} label={label}
     order={items.map(project => project.projectId).join(',')} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor}
     groupFor={runtime.groupFor} trackProject={runtime.trackProject} impressionsActive={impressionsActive} />
   return <div class="tag-page screen-stack">

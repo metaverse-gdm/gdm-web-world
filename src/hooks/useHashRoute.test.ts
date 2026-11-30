@@ -2,6 +2,11 @@ import { expect, it } from 'vitest'
 import { isCatalogRoute, readRoute, tagHref } from './useHashRoute'
 import { LIMITS } from '../lib/wires'
 
+it('treats favorites as a catalog route', () => {
+  expect(readRoute('#/favorites')).toEqual({ page: 'favorites' })
+  expect(isCatalogRoute(readRoute('#/favorites'))).toBe(true)
+})
+
 it.each(['RPG', '日本語', '中文 游戏', 'A/B & C#100%', '🎮'])('round-trips tag %s through a catalog route', tag => {
   const route = readRoute(tagHref(tag))
   expect(route).toEqual({ page: 'tag', id: tag })

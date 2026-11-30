@@ -8,6 +8,7 @@ export function readRoute(hash: string) {
   if (hash === '#/admin') return { page: 'admin' } as const
   if (hash === '#/settings') return { page: 'settings' } as const
   if (hash === '#/groups') return { page: 'groups' } as const
+  if (hash === '#/favorites') return { page: 'favorites' } as const
   if (hash === '#/g/new') return { page: 'group-new' } as const
   const group = /^#\/g\/([^/]+)(\/edit)?$/.exec(hash)
   if (group && validId(group[1])) return { page: group[2] ? 'group-edit' : 'group', id: group[1] } as const
@@ -26,7 +27,7 @@ export function readRoute(hash: string) {
 }
 
 export function isCatalogRoute({ page }: ReturnType<typeof readRoute>) {
-  return page === 'catalog' || page === 'detail' || page === 'person' || page === 'group' || page === 'tag'
+  return page === 'catalog' || page === 'detail' || page === 'person' || page === 'group' || page === 'tag' || page === 'favorites'
 }
 
 export const personHref = (did: string) => `#/u/${did}`

@@ -7,6 +7,9 @@ import { Icon } from './Icon'
 import { Avatar } from './Avatar'
 import { InfoHint } from './InfoHint'
 import { ToastContext } from './Toast'
+import { ProfileLinks } from './ProfileLinks'
+import type { ProfileLink } from '../lib/wires'
+import { splitCardTags } from '../lib/cardTags'
 
 export function DateText({ at, dateOnly = false }: { at: number; dateOnly?: boolean }) {
   const iso = new Date(at).toISOString()
@@ -39,7 +42,7 @@ export function CopyDid({ did, delegated = false, compact = false }: { did: stri
   </button>
 }
 
-export function PersonName({ did, name, avatarCid, delegated = false }: { did: string; name?: string; avatarCid?: string; delegated?: boolean }) {
+export function PersonName({ did, name, avatarCid, links, delegated = false }: { did: string; name?: string; avatarCid?: string; links?: ProfileLink[]; delegated?: boolean }) {
   const t = useMessages()
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -97,6 +100,7 @@ export function PersonName({ did, name, avatarCid, delegated = false }: { did: s
     </button>
     <span ref={popup} id={id} class="person-name-popup" aria-hidden={!open} inert={!open} data-open={open}>
       <CopyDid did={did} delegated={delegated} />
+      <ProfileLinks links={links} compact />
       <a class="person-page-link" href={personHref(did)} onClick={() => setOpen(false)}>
         <Icon name="user" />{t.personPage}
       </a>
@@ -116,32 +120,51 @@ export function AuthorLink({ did, name, avatarCid, link = true }: { did: string;
   </span>
 }
 
-export function Tags({ tags, link = true }: { tags: string[]; link?: boolean }) {
+export function Tags({ tags, link = true, compact = false }: { tags: string[]; link?: boolean; compact?: boolean }) {
   const t = useMessages()
-  return tags.length > 0 && <ul class="work-tags" aria-label={t.tags}>
-    {tags.map(tag => <li key={tag}>{link
+  const row = useRef<HTMLUListElement>(null)
+  const [budget, setBudget] = useState(26)
+  const hasTags = tags.length > 0
+  useLayoutEffect(() => {
+    if (!compact || !hasTags || !row.current || typeof ResizeObserver !== 'function') return
+    // The row's width is set by its parent, not its children. Observe only
+    // that width and estimate chip sizes without measuring every tag.
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setBudget(Math.floor(entry.contentRect.width / 6))
+    })
+    observer.observe(row.current)
+    return () => observer.disconnect()
+  }, [compact, hasTags])
+  const { visible, hidden } = compact ? splitCardTags(tags, budget) : { visible: tags, hidden: [] }
+  return hasTags && <ul ref={row} class={`work-tags${compact ? ' work-tags--compact' : ''}`} aria-label={t.tags}>
+    {visible.map(tag => <li key={tag} title={compact ? tag : undefined}>{link
       ? <a href={tagHref(tag)} onClick={event => event.stopPropagation()}>{tag}</a>
       : <span>{tag}</span>}</li>)}
+    {!!hidden.length && <li class="work-tags-more" title={hidden.join(', ')} aria-label={hidden.join(', ')}><span>+{hidden.length}</span></li>}
   </ul>
 }
 
-export function ExternalLink({ href, primary = false, children, onOpen }: {
+export function ExternalLink({ href, primary = false, children, onOpen, className, externalIcon = true, inert = false }: {
   href: string; primary?: boolean; children: ComponentChildren; onOpen?(): void
+  className?: string; externalIcon?: boolean; inert?: boolean
 }) {
   const t = useMessages()
-  const track = onOpen && ((event: JSX.TargetedMouseEvent<HTMLAnchorElement>) => {
-    if (!event.defaultPrevented && (event.type === 'auxclick' ? event.button === 1 : event.button === 0)) onOpen()
-  })
-  return <a class={`button${primary ? ' primary' : ''}`} href={href} target="_blank" rel="noopener noreferrer"
+  const track = (event: JSX.TargetedMouseEvent<HTMLAnchorElement>) => {
+    if (inert) event.preventDefault()
+    else if (!event.defaultPrevented && (event.type === 'auxclick' ? event.button === 1 : event.button === 0)) onOpen?.()
+  }
+  return <a class={className ?? `button${primary ? ' primary' : ''}`} href={href} target="_blank" rel="noopener noreferrer" inert={inert}
     onClick={track} onAuxClick={track}>
-    {children}<Icon name="external" /><span class="sr-only">{t.opensInNewTab}</span>
+    {children}{externalIcon && <Icon name="external" />}<span class="sr-only">{t.opensInNewTab}</span>
   </a>
 }
 
 /** Shown under a work whose URL is a mistl-hosted site (opens only where mistl runs). */
-export function MistlNote({ url }: { url?: string }) {
+export function MistlNote({ url, compact = false }: { url?: string; compact?: boolean }) {
   const t = useMessages()
   if (!isMistlSite(url)) return null
+  if (compact) return <span class="mistl-note mistl-note--compact"><InfoHint>{t.mistlRequiredHelp}{' '}
+    <a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.getMistl}</a></InfoHint></span>
   return <p class="muted mistl-note">{t.mistlRequired}{' '}
     <a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>{t.getMistl}</a>{' '}
     <InfoHint>{t.mistlRequiredHelp}</InfoHint></p>

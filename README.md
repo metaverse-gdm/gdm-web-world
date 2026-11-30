@@ -58,7 +58,7 @@ tc-game と同じ方式で、`dist/` のうち前回から変わったファイ�
 | `gdm-world__project.search` | 一覧の入力に加えて `query`（タイトル・概要・翻訳・タグ）、`tag`（完全一致）、`recruitingOnly`（募集中のみ） |
 | `gdm-world__project.get` | 必須の `id`（一覧の作品 ID）。詳細・募集情報を取得 |
 | `gdm-world__group.list` | `offset`, `limit` |
-| `gdm-world__project.create` | 必須: `title`, `summary`。任意: `description`（既定は空文字）, `tags`（既定は空配列）, `lang`, `translations`, `url`, `repoUrl`, `thumbnailUrl`, `media`, `groupId`, `recruitment` |
+| `gdm-world__project.create` | 必須: `title`, `summary`。任意: `description`（既定は空文字）, `tags`（既定は空配列）, `lang`, `translations`, `url`（公式ページURL）, `gameUrl`（ゲームURL）, `repoUrl`, `thumbnailUrl`, `media`, `groupId`, `recruitment` |
 | `gdm-world__project.update` | 必須: `projectId` と変更するフィールド。上記投稿フィールドの指定分のみ更新（配列・オブジェクトはフィールド単位の置換）。任意フィールドの `null` は解除、`recruitment: null` は募集終了 |
 
 一覧は `offset` 既定 0、`limit` 既定 20・最大 50 件です。結果の JSON は最大 64 KiB で、一覧は `nextOffset` が `null` になるまで続けられます。現在表示対象の署名・承認検証済みカタログのみを読み取ります。削除、下書き、承認申請、非公開の統計は提供しません。
@@ -108,7 +108,9 @@ mistl escrow rooms add <room>
 
 投稿のタイトル・概要・説明は日本語・英語・中国語で入力できます。署名付きレコードでは主言語を `lang` に、他の言語の本文を `translations` に保存します。表示言語の翻訳がなければ主言語の本文を表示します。
 
-アップロードしたサムネイルはブラウザーで縮小して mistlib にピン留めし、署名付きレコードには `thumbnailCid` を保存します。HTTPS の画像を指定した場合は代わりに `thumbnailUrl` を保存します。画像を指定しない場合は、投稿先のページの画像メタデータまたは WordPress mshots のスクリーンショットを使います。
+アップロードしたサムネイルはブラウザーで縮小して mistlib にピン留めし、署名付きレコードには `thumbnailCid` を保存します。HTTPS の画像を指定した場合は代わりに `thumbnailUrl` を保存します。画像を指定しない場合は、公式ページURL（`url`、未指定なら `gameUrl`）の画像メタデータまたは WordPress mshots のスクリーンショットを使います。
+
+ゲームURL（`gameUrl`）はサイト内の「遊ぶ」ボタンで開くブラウザーゲームの URL です。公式ページURL（`url`）は別タブで開きます。従来の `url` だけのレコードは公式ページとして扱い、「開く」ボタンを維持します。`gameUrl` は未指定なら署名付きレコードに含めません。旧バージョンのピアは未知のフィールドを拒否するため、`gameUrl` を含む新しいレコード（およびそれを含む同期バッチ）を受理するには更新が必要です。
 
 ### mistvault のソース
 

@@ -1,7 +1,24 @@
 import { expect, it } from 'vitest'
 import { PROJECT_ID } from '../test/fixtures'
-import { createLocalPreferences, emptyDraft } from './localPreferences'
+import { createLocalPreferences, DEFAULT_AMBIENT_SIZE, emptyDraft } from './localPreferences'
 import { LIMITS } from './wires'
+
+it('defaults sound to on, persists toggles and marks the first playback only once across reloads', () => {
+  localStorage.clear()
+  const first = createLocalPreferences()
+  expect(first.get().soundEnabled?.value ?? true).toBe(true)
+  first.setSoundEnabled(false)
+  first.setDraft('new', { ...emptyDraft(), highlights: 'Magic\n', bgmUrl: 'https://' })
+  const second = createLocalPreferences()
+  expect(second.get().soundEnabled?.value).toBe(false)
+  expect(second.get().drafts.new.value).toMatchObject({ highlights: 'Magic\n', bgmUrl: 'https://' })
+  second.setSoundEnabled(true)
+  expect(first.markBgmHintShown()).toBe(true)
+  expect(second.markBgmHintShown()).toBe(false)
+  const reloaded = createLocalPreferences()
+  expect(reloaded.get().soundEnabled?.value).toBe(true)
+  expect(reloaded.markBgmHintShown()).toBe(false)
+})
 
 it('defaults MCP to off and persists both choices without losing other local settings', () => {
   localStorage.clear()
@@ -36,6 +53,23 @@ it('persists both connection status choices without overwriting existing prefere
   expect(saved.displayName?.value).toBe('Author')
   expect(saved.drafts.new.value?.title).toBe('Draft')
   expect(saved.theme?.value).toBe('dark')
+})
+
+it('defaults ambient size to wide and persists all sizes alongside other preferences', () => {
+  localStorage.clear()
+  const first = createLocalPreferences()
+  expect(first.get().ambientSize?.value ?? DEFAULT_AMBIENT_SIZE).toBe('wide')
+  first.setName('Artist')
+  first.setShowConnectionStatus(true)
+  for (const size of ['compact', 'extra-wide', 'wide'] as const) {
+    first.setAmbientSize(size)
+    expect(createLocalPreferences().get().ambientSize?.value).toBe(size)
+  }
+  const second = createLocalPreferences()
+  second.setAmbientSize('extra-wide')
+  first.setTheme('dark')
+  expect(createLocalPreferences().get()).toMatchObject({ ambientSize: { value: 'extra-wide' },
+    displayName: { value: 'Artist' }, showConnectionStatus: { value: true }, theme: { value: 'dark' } })
 })
 
 it('keeps preferences and drafts deleted in another browser tab across reloads', () => {
@@ -85,4 +119,25 @@ it('persists custom and legacy recruitment roles and rejects invalid draft updat
     expect(preferences.get().drafts.new.value).toEqual(draft)
   }
   expect(createLocalPreferences().get().drafts.new.value).toEqual(draft)
+})
+it('persists only valid device-local favorites across preference instances', () => {
+  localStorage.clear()
+  const id = '190b17ef-7ad2-43e4-b374-351e89cc5c44'
+  const prefs = createLocalPreferences()
+  prefs.toggleFavorite(id)
+  prefs.toggleFavorite('invalid')
+  expect([...prefs.getFavorites()]).toEqual([id])
+  const reloaded = createLocalPreferences()
+  expect(reloaded.getFavorites().has(id)).toBe(true)
+  reloaded.toggleFavorite(id)
+  expect(createLocalPreferences().getFavorites().size).toBe(0)
+})
+
+it('persists a bounded, deduplicated recent emoji history locally', () => {
+  localStorage.clear()
+  const prefs = createLocalPreferences()
+  for (const emoji of ['👍', '❤️', '🇯🇵', '👍', 'bad']) prefs.rememberEmoji(emoji)
+  expect(createLocalPreferences().getRecentEmojis()).toEqual(['👍', '🇯🇵', '❤️'])
+  for (const emoji of ['😀', '😂', '🔥', '👏', '🎉', '🎮', '🚀', '✨', '⭐']) prefs.rememberEmoji(emoji)
+  expect(createLocalPreferences().getRecentEmojis()).toEqual(['⭐', '✨', '🚀', '🎮', '🎉', '👏', '🔥', '😂'])
 })

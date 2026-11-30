@@ -5,9 +5,11 @@ import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { Icon } from './Icon'
 import { ProjectDetail } from './ProjectDetail'
+import { SoundToggle } from './SoundToggle'
+import type { SoundControl } from './SoundToggle'
 
-export function ProjectDialog({ projectId, project, active, runtime, failed, onExit }: {
-  projectId: string; project?: ProjectRecord; active: boolean; runtime?: Runtime; failed: boolean; onExit(): void
+export function ProjectDialog({ projectId, project, active, runtime, failed, onExit, sound }: {
+  projectId: string; project?: ProjectRecord; active: boolean; runtime?: Runtime; failed: boolean; onExit(): void; sound?: SoundControl
 }) {
   const t = useMessages()
   const titleId = useId()
@@ -21,7 +23,7 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     return () => {
       element.close()
       if (opener instanceof HTMLAnchorElement && opener.matches('.card-title') && opener.isConnected
-        && ['catalog', 'person', 'group', 'tag'].includes(readRoute(location.hash).page)) opener.focus({ preventScroll: true })
+        && ['catalog', 'person', 'group', 'tag', 'favorites'].includes(readRoute(location.hash).page)) opener.focus({ preventScroll: true })
     }
   }, [])
 
@@ -47,7 +49,7 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     closeProjectRoute(projectId)
   }
 
-  return <dialog ref={dialog} class="project-dialog" aria-labelledby={titleId} data-leaving={!active}
+  return <dialog ref={dialog} class="project-dialog" aria-labelledby={titleId} data-leaving={!active} data-has-sound={!!sound}
     onPointerDownCapture={event => { backdropPressed.current = event.target === event.currentTarget }}
     onPointerCancel={() => { backdropPressed.current = false }}
     onClick={event => {
@@ -62,6 +64,7 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     }}>
     <div class="project-dialog-panel">
       <div class="project-dialog-controls">
+        {sound && <SoundToggle {...sound} />}
         <button type="button" class="icon-button" aria-label={t.close} autoFocus onClick={dismiss}><Icon name="close" /></button>
       </div>
       {runtime && project

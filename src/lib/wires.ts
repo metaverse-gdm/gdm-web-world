@@ -3,6 +3,7 @@ import { GLOBAL_ROOM_ID } from '../config'
 import { isEd25519DidKey } from '../crypto/didIdentity'
 import type { DidIdentity } from '../crypto/didIdentity'
 import { CLOCK_SKEW_MS, DAY_MS, verifyDelegationSync } from './delegation'
+import { validEmoji } from './emoji'
 import { isLanguage } from './languages'
 import type { Language } from './languages'
 import { parseStatsDay, retainedStatsDay } from './statsDays'
@@ -13,7 +14,8 @@ export const LIMITS = {
   recruitmentRole: 24, recruitmentRoles: 8, recruitmentDescription: 1000, recruitmentContact: 512,
   // Leave room for mistlib's framing within its 64 KiB transport limit.
   displayName: 48, bio: 1000, request: 600, note: 240, wireBytes: 63 * 1024, recordBytes: 56 * 1024, syncKeys: 128, syncRecords: 64,
-  statsProjects: 200, statsBytes: 10 * 1024, groupName: 48, groupMembers: 50, media: 12,
+  statsProjects: 200, statsBytes: 10 * 1024, groupName: 48, groupMembers: 50, media: 12, review: 280,
+  highlights: 8, highlight: 40, profileLinks: 8, profileLinkLabel: 32,
 } as const
 export const REQUEST_INTERVAL_MS = 60_000
 export type Role = 'member' | 'admin'
@@ -31,7 +33,10 @@ export type RecruitmentRole = typeof recruitmentRoles[number]
 export type ProjectRecruitment = { roles: string[]; description: string; contact?: string }
 export type ProjectFields = ProjectText & {
   lang?: Language; translations?: Partial<Record<Language, ProjectText>>
-  url?: string; repoUrl?: string; tags: string[]; thumbnailCid?: string; thumbnailUrl?: string
+  url?: string; gameUrl?: string; repoUrl?: string; tags: string[]; thumbnailCid?: string; thumbnailUrl?: string
+  /** Short author-written card captions, omitted to use automatic highlights. */
+  highlights?: string[]
+  bgmUrl?: string
   /** Gallery shown on the detail view, in order. Omitted rather than empty. */
   media?: MediaItem[]
   /** Shown under the group only while the author is one of its current members. */
@@ -55,7 +60,12 @@ type GroupUpsert = GroupFields & {
 type GroupDelete = { type: 'gdmw:group-delete'; groupId: string; deletedAt: number }
 /** Signed by an invited person to accept (`joined`) or leave a group. */
 type GroupMembership = { type: 'gdmw:group-membership'; groupId: string; joined: boolean; updatedAt: number }
-type Profile = { type: 'gdmw:profile'; displayName: string; bio?: string; avatarCid?: string; updatedAt: number }
+export type ProfileLink = { url: string; label?: string }
+type Profile = { type: 'gdmw:profile'; displayName: string; bio?: string; avatarCid?: string; links?: ProfileLink[]; updatedAt: number }
+type Reaction = { type: 'gdmw:reaction'; projectId: string; emoji: string; active: boolean; updatedAt: number }
+type Review = { type: 'gdmw:review'; projectId: string; reviewId: string; text: string; createdAt: number; updatedAt: number }
+/** Review IDs are scoped to the author and project, including moderation tombstones. */
+type ReviewDelete = { type: 'gdmw:review-delete'; projectId: string; reviewId: string; author: string; deletedAt: number }
 type ApprovalRequest = { type: 'gdmw:approval-request'; displayName: string; message: string; requestedAt: number }
 type RequestReject = { type: 'gdmw:request-reject'; subject: string; requestSignature: string; rejectedAt: number }
 export const STATS_FLAGS = { impression: 1, detail: 2, click: 4 } as const
@@ -67,7 +77,7 @@ type SyncRecords = { type: 'gdmw:sync-records'; records: SignedRecord[] }
 type Config = { type: 'gdmw:vault-config'; config: VaultConfig; configuredAt?: number }
 
 export type CatalogPayload = ProjectUpsert | ProjectDelete | Approval | Revocation | Profile
-  | GroupUpsert | GroupDelete | GroupMembership
+  | GroupUpsert | GroupDelete | GroupMembership | Reaction | Review | ReviewDelete
 export type RequestPayload = ApprovalRequest | RequestReject
 export type WirePayload = CatalogPayload | RequestPayload | Stats | Digest | Want | SyncRecords | Config
 
@@ -87,6 +97,9 @@ export type ProfileRecord = Verified<Profile & Envelope>
 export type GroupRecord = Verified<GroupUpsert & Envelope>
 export type GroupDeleteRecord = Verified<GroupDelete & Envelope>
 export type MembershipRecord = Verified<GroupMembership & Envelope>
+export type ReactionRecord = Verified<Reaction & Envelope>
+export type ReviewRecord = Verified<Review & Envelope>
+export type ReviewDeleteRecord = Verified<ReviewDelete & Envelope>
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -114,6 +127,20 @@ export function isHttpUrl(value: unknown): value is string {
 }
 
 export const isHttpsUrl = (value: unknown): value is string => isHttpUrl(value) && /^https:\/\//i.test(value)
+
+export function validProfileLinks(value: unknown, allowEmpty = false): value is ProfileLink[] {
+  return Array.isArray(value) && (allowEmpty || value.length > 0) && value.length <= LIMITS.profileLinks
+    && value.every(link => isObject(link) && hasOnly(link, ['url', 'label']) && isHttpUrl(link.url)
+      && (link.label === undefined || bounded(link.label, LIMITS.profileLinkLabel) && link.label.trim() === link.label))
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+export const graphemeCount = (text: string) => [...graphemes.segment(text)].length
+export function validHighlights(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= LIMITS.highlights
+    && value.every(text => typeof text === 'string' && text.length > 0 && text.trim() === text
+      && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(text) && graphemeCount(text) <= LIMITS.highlight)
+}
 
 function validProjectText(value: Record<string, unknown>, draft: boolean) {
   return bounded(value.title, LIMITS.title, draft) && bounded(value.summary, LIMITS.summary, draft)
@@ -153,10 +180,13 @@ export function validRecruitment(value: unknown, draft = false): boolean {
       && (draft || value.contact.trim() === value.contact))
 }
 
-const projectKeys = ['title', 'summary', 'description', 'lang', 'translations', 'url', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment']
+const projectKeys = ['title', 'summary', 'description', 'lang', 'translations', 'url', 'gameUrl', 'bgmUrl', 'highlights', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment']
 export function validProjectFields(value: Record<string, unknown>): boolean {
   return validProjectText(value, false) && validProjectLanguages(value)
     && (value.url === undefined || isHttpUrl(value.url))
+    && (value.gameUrl === undefined || isHttpUrl(value.gameUrl))
+    && (value.bgmUrl === undefined || isHttpUrl(value.bgmUrl))
+    && (value.highlights === undefined || validHighlights(value.highlights))
     && (value.repoUrl === undefined || isHttpUrl(value.repoUrl))
     && Array.isArray(value.tags) && value.tags.length <= LIMITS.tags
     && value.tags.every(tag => bounded(tag, LIMITS.tag) && tag.trim() === tag)
@@ -198,10 +228,11 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
     case 'gdmw:revocation':
       return fields('subject', 'revokedAt') && validDid(value.subject) && validDate(value.revokedAt)
     case 'gdmw:profile':
-      return fields('displayName', 'bio', 'avatarCid', 'updatedAt') && bounded(value.displayName, LIMITS.displayName)
+      return fields('displayName', 'bio', 'avatarCid', 'links', 'updatedAt') && bounded(value.displayName, LIMITS.displayName)
         && value.displayName.trim() === value.displayName && validDate(value.updatedAt)
         && (value.bio === undefined || bounded(value.bio, LIMITS.bio) && value.bio.trim() === value.bio)
         && (value.avatarCid === undefined || validCid(value.avatarCid))
+        && (value.links === undefined || validProfileLinks(value.links))
     case 'gdmw:group-upsert':
       return fields('groupId', 'createdAt', 'updatedAt', 'rev', 'name', 'bio', 'avatarCid', 'members')
         && validId(value.groupId) && validDate(value.createdAt) && validDate(value.updatedAt)
@@ -211,6 +242,16 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
     case 'gdmw:group-membership':
       return fields('groupId', 'joined', 'updatedAt') && validId(value.groupId) && typeof value.joined === 'boolean'
         && validDate(value.updatedAt)
+    case 'gdmw:reaction':
+      return fields('projectId', 'emoji', 'active', 'updatedAt') && validId(value.projectId)
+        && validEmoji(value.emoji) && typeof value.active === 'boolean' && validDate(value.updatedAt)
+    case 'gdmw:review':
+      return fields('projectId', 'reviewId', 'text', 'createdAt', 'updatedAt')
+        && validId(value.projectId) && validId(value.reviewId) && bounded(value.text, LIMITS.review)
+        && validDate(value.createdAt) && validDate(value.updatedAt) && value.updatedAt >= value.createdAt
+    case 'gdmw:review-delete':
+      return fields('projectId', 'reviewId', 'author', 'deletedAt')
+        && validId(value.projectId) && validId(value.reviewId) && validDid(value.author) && validDate(value.deletedAt)
     case 'gdmw:approval-request':
       return fields('displayName', 'message', 'requestedAt') && bounded(value.displayName, LIMITS.displayName)
         && bounded(value.message, LIMITS.request, true) && validDate(value.requestedAt)
@@ -256,8 +297,11 @@ function signedTime(wire: Wire): number | undefined {
     case 'gdmw:stats':
     case 'gdmw:profile':
     case 'gdmw:group-upsert':
+    case 'gdmw:reaction':
+    case 'gdmw:review':
     case 'gdmw:group-membership': return wire.updatedAt
     case 'gdmw:project-delete':
+    case 'gdmw:review-delete':
     case 'gdmw:group-delete': return wire.deletedAt
     case 'gdmw:approval': return wire.issuedAt
     case 'gdmw:revocation': return wire.revokedAt
@@ -304,6 +348,10 @@ export function isCatalog(record: Wire): record is CatalogPayload & Envelope {
   return record.type === 'gdmw:project-upsert' || record.type === 'gdmw:project-delete'
     || record.type === 'gdmw:approval' || record.type === 'gdmw:revocation' || record.type === 'gdmw:profile'
     || record.type === 'gdmw:group-upsert' || record.type === 'gdmw:group-delete' || record.type === 'gdmw:group-membership'
+    || isReaction(record)
+}
+export function isReaction(record: Wire): record is (Reaction | Review | ReviewDelete) & Envelope {
+  return record.type === 'gdmw:reaction' || record.type === 'gdmw:review' || record.type === 'gdmw:review-delete'
 }
 export function isRecord(wire: Verified): wire is VerifiedRecord {
   return isCatalog(wire) || wire.type === 'gdmw:approval-request' || wire.type === 'gdmw:request-reject' || wire.type === 'gdmw:stats'

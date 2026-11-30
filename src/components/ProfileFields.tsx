@@ -2,15 +2,17 @@ import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
 import { LIMITS } from '../lib/wires'
+import type { ProfileLink } from '../lib/wires'
 import { Avatar } from './Avatar'
 import { AvatarEditor } from './AvatarEditor'
 import { EditTrigger, InlineTextEdit, useInlineSave } from './InlineProfileEdit'
 import { MarkdownView } from './MarkdownView'
+import { ProfileLinksEditor } from './ProfileLinks'
 
-type ProfilePatch = { name?: string; bio?: string; avatarCid?: string | null }
+type ProfilePatch = { name?: string; bio?: string; avatarCid?: string | null; links?: ProfileLink[] }
 
-export function ProfileFields({ headingId, name, bio, avatarCid, editable, group = false, onSave, actions, children }: {
-  headingId: string; name?: string; bio?: string; avatarCid?: string; editable: boolean; group?: boolean
+export function ProfileFields({ headingId, name, bio, avatarCid, links, editable, group = false, onSave, actions, children }: {
+  headingId: string; name?: string; bio?: string; avatarCid?: string; links?: ProfileLink[]; editable: boolean; group?: boolean
   onSave(patch: ProfilePatch): Promise<void>; actions?: ComponentChildren; children?: ComponentChildren
 }) {
   const t = useMessages()
@@ -71,12 +73,14 @@ export function ProfileFields({ headingId, name, bio, avatarCid, editable, group
       </div>
     </form>}
     {children}
-    {editable ? <div class="description profile-bio">
+    {!group && (editable || bio) && <h2 class="profile-subheading">{bioLabel}</h2>}
+    {editable ? <div class={`description profile-bio${group ? '' : ' profile-bio--person'}`}>
       <InlineTextEdit value={bio ?? ''} label={bioLabel} multiline maxLength={LIMITS.bio}
         hint={group ? t.groups.bioHint : t.bioHint}
         onSave={next => onSave({ bio: next })}>
-        {bio ? <MarkdownView text={bio} /> : <span class="muted">{t.bioEmpty}</span>}
+        {bio ? <MarkdownView text={bio} /> : <span class="muted">{group ? t.bioEmpty : t.bioPrompt}</span>}
       </InlineTextEdit>
     </div> : bio && <div class="description profile-bio"><MarkdownView text={bio} /></div>}
+    {!group && <ProfileLinksEditor links={links} editable={editable} onSave={links => onSave({ links })} />}
   </>
 }

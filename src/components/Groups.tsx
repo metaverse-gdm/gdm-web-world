@@ -96,7 +96,7 @@ function GroupCard({ runtime, group }: { runtime: Runtime; group: GroupView }) {
   return <article class="group-card" aria-labelledby={titleId}>
     <h2 id={titleId}><a class="card-title group-card-title" href={groupHref(group.record.groupId)}><Avatar cid={group.record.avatarCid} group />{group.record.name}</a></h2>
     <p class="work-meta">
-      <span>{t.groups.count(group.members.length, projects)}</span><span aria-hidden="true"> · </span>
+      <span>{t.groups.count(group.members.length, projects)}</span>
       <span class="sr-only">{t.groups.owner} </span>
       <AuthorLink did={group.owner} name={runtime.displayNameFor(group.owner)} avatarCid={runtime.avatarFor(group.owner)} />
     </p>
@@ -162,7 +162,7 @@ export function GroupPage({ groupId, runtime, impressionsActive }: { groupId: st
       <h2 class="person-projects-heading">{t.groups.projects}<span class="muted">{projects.size}</span></h2>
       {group.members.includes(self) && <p class="muted">{t.groups.projectsHint}</p>}
     </section>
-    <CatalogPage projects={projects} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor} trackProject={runtime.trackProject}
+    <CatalogPage runtime={runtime} projects={projects} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor} trackProject={runtime.trackProject}
       impressionsActive={impressionsActive} label={t.groups.projects} emptyMessage={t.groups.noProjects} />
     {opener && <ConfirmDialog message={t.groups.confirmRemove} confirm={t.groups.remove} opener={opener} onClose={accepted => {
       setOpener(undefined)

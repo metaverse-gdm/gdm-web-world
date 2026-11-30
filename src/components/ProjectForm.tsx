@@ -5,13 +5,17 @@ import type { Runtime } from '../lib/runtime'
 import { emptyDraft } from '../lib/localPreferences'
 import type { Draft } from '../lib/localPreferences'
 import { draftToFields, foldLegacyCover } from '../lib/draftMedia'
-import { isHttpUrl, LIMITS } from '../lib/wires'
+import { previewUrlFor } from '../lib/cover'
+import { isHttpUrl, LIMITS, validHighlights } from '../lib/wires'
+import { splitHighlights } from '../lib/highlights'
 import { MISTL_RELEASES_URL } from '../lib/mistlSite'
 import type { ProjectFields, ProjectRecord, ProjectText } from '../lib/wires'
 import { useAction } from '../hooks/useAction'
+import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { aiConfigured, subscribeAiSettings } from '../lib/ai/settings'
 import { BackLink, CopyDid, ErrorText } from './common'
 import { InfoHint } from './InfoHint'
+import { BgmPreview } from './BgmPreview'
 import { Icon } from './Icon'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import type { LanguageStatus } from './LanguageSwitcher'
@@ -57,8 +61,8 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
 }
 
 function fromProject(project: ProjectRecord): Draft {
-  const { title, summary, description, lang, translations, url, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment } = project
-  return foldLegacyCover({ title, summary, description, lang, translations, url: url ?? '', repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
+  const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment } = project
+  return foldLegacyCover({ title, summary, description, lang, translations, url: url ?? '', gameUrl, bgmUrl, highlights: highlights?.join('\n'), repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
     ...(recruitment ? { recruitment: { ...recruitment, enabled: true } } : {}) })
 }
 
@@ -71,8 +75,16 @@ type TextIssue = { language: Language; field: 'title' | 'summary' }
 const sections = ['basic', 'media', 'links', 'recruitment'] as const
 const sectionIcons = { basic: 'edit', media: 'image', links: 'link', recruitment: 'users' } as const
 type Section = typeof sections[number]
-const linkFields = ['url', 'repoUrl'] as const
+const linkFields = ['url', 'gameUrl', 'repoUrl', 'bgmUrl'] as const
 type LinkField = typeof linkFields[number]
+const invalidLink = (draft: Draft, field: LinkField) => {
+  const value = draft[field]?.trim()
+  return !!value && !isHttpUrl(value)
+}
+const invalidHighlights = (draft: Draft) => {
+  const items = splitHighlights(draft.highlights ?? '')
+  return items.length > 0 && !validHighlights(items)
+}
 
 function textIssues(fields: ProjectFields, primary: Language): TextIssue[] {
   const filled = [{ language: fields.lang ?? primary, text: fields },
@@ -106,15 +118,18 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const form = useAction()
   const [mediaBusy, setMediaBusy] = useState(false)
   const translation = useAction()
+  const generation = useAction()
+  const [configured, setConfigured] = useState(aiConfigured)
   const [needsAiSettings, setNeedsAiSettings] = useState(false)
   const [translateOpen, setTranslateOpen] = useState(false)
   const translateButton = useRef<HTMLButtonElement>(null)
+  const summaryTextarea = useAutoGrowTextarea()
+  const highlightsTextarea = useAutoGrowTextarea()
   const mounted = useRef(true)
   const [autoPreview, setAutoPreview] = useState<string>()
   const [previewing, setPreviewing] = useState(false)
   const update = (fields: Partial<Draft>) => runtime.preferences.setDraft(slot, { ...load(), ...fields })
-  const projectUrl = draft.url.trim()
-  const autoUrl = !draft.media?.length && isHttpUrl(projectUrl) ? projectUrl : undefined
+  const autoUrl = !draft.media?.length ? previewUrlFor({ url: draft.url.trim(), gameUrl: draft.gameUrl?.trim() }) : undefined
   const tabId = (language: Language) => `${ids}-tab-${language}`
   const panelId = (language: Language) => `${ids}-panel-${language}`
   const sectionTabId = (value: Section) => `${ids}-section-tab-${value}`
@@ -132,7 +147,9 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
     return () => { mounted.current = false }
   }, [])
   useEffect(() => subscribeAiSettings(() => {
-    if (aiConfigured()) setNeedsAiSettings(false)
+    const next = aiConfigured()
+    setConfigured(next)
+    if (next) setNeedsAiSettings(false)
   }), [])
 
   useEffect(() => {
@@ -205,7 +222,22 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
     })
   }
 
+  function generate() {
+    void generation.run(async () => {
+      const { title, summary, description, highlights } = load()
+      const source = { title, summary, description }
+      const { generateHighlights } = await import('../lib/ai/highlights')
+      const result = await generateHighlights(source)
+      if (!mounted.current) return
+      const latest = load()
+      if (latest.highlights !== highlights || !sameText(source, latest)) throw new Error(t.aiHighlightsChanged)
+      update({ highlights: result.join('\n') })
+    })
+  }
+
   const currentText = textFor(draft, primary, tab)
+  const highlightCount = splitHighlights(draft.highlights ?? '').length
+  const highlightCountId = `${ids}-highlights-count`
   const textIssueId = ids + '-text-error'
   const automatic = autoUrl && autoPreview === autoUrl ? autoPreview : undefined
   const issues = validated ? textIssues(draftToFields(draft, primary), primary) : []
@@ -218,13 +250,13 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
     return { state, original: language === primary, mark: { error: '!', empty: '○', complete: '✓', partial: '…' }[state],
       label: `${language === primary ? t.projectForm.originalBadge + ' · ' : ''}${t.projectForm[state]}` }
   }
-  const invalidLinks = linkFields.filter(field => draft[field].trim() && !isHttpUrl(draft[field].trim()))
+  const invalidLinks = linkFields.filter(field => invalidLink(draft, field))
   const sectionErrors: Record<Section, boolean> = {
-    basic: issues.length > 0, media: mediaInvalid || validated && mediaPending, links: validated && invalidLinks.length > 0, recruitment: false,
+    basic: issues.length > 0 || validated && invalidHighlights(draft), media: mediaInvalid || validated && (mediaPending || invalidLinks.includes('bgmUrl')), links: validated && invalidLinks.some(field => field !== 'bgmUrl'), recruitment: false,
   }
 
   function validate() {
-    if (form.busy || mediaBusy || translation.busy) return false
+    if (form.busy || mediaBusy || translation.busy || generation.busy) return false
     setValidated(true)
     const latest = load()
     const fields = draftToFields(latest, primary)
@@ -235,15 +267,20 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
       setFocusRequest({ selector: '#' + panelId(incomplete.language) + '-' + incomplete.field })
       return false
     }
+    if (invalidHighlights(latest)) {
+      setSection('basic')
+      setFocusRequest({ selector: '#' + ids + '-highlights' })
+      return false
+    }
     if (mediaInvalid || mediaPending) {
       setSection('media')
       setFocusRequest({ selector: `#${sectionPanelId('media')} .media-editor-url input:not(:disabled), #${sectionPanelId('media')} .media-editor-discard` })
       return false
     }
-    const invalidLink = linkFields.find(field => latest[field].trim() && !isHttpUrl(latest[field].trim()))
-    if (invalidLink) {
-      setSection('links')
-      setFocusRequest({ selector: '#' + linkId(invalidLink) })
+    const invalid = linkFields.find(field => invalidLink(latest, field))
+    if (invalid) {
+      setSection(invalid === 'bgmUrl' ? 'media' : 'links')
+      setFocusRequest({ selector: '#' + linkId(invalid) })
       return false
     }
     return true
@@ -251,9 +288,9 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
 
   return <section class="content-width">
     <BackLink href={project ? `#/p/${project.projectId}` : '#/'} />
-    <ValidatedForm class="panel form-stack project-form" aria-label={project ? t.edit : t.newProject} aria-busy={form.busy || mediaBusy || translation.busy} onValidate={validate} onSubmit={event => {
+    <ValidatedForm class="panel form-stack project-form" aria-label={project ? t.edit : t.newProject} aria-busy={form.busy || mediaBusy || translation.busy || generation.busy} onValidate={validate} onSubmit={event => {
       event.preventDefault()
-      if (form.busy || mediaBusy || translation.busy) return
+      if (form.busy || mediaBusy || translation.busy || generation.busy) return
       const fields = draftToFields({ ...load(), groupId }, primary, pendingTag, pendingRole)
       void form.run(async () => {
         const id = await runtime.saveProject(fields, project?.projectId)
@@ -297,7 +334,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
               if (event.key === 'Escape' && translateOpen) { event.stopPropagation(); setTranslateOpen(false); translateButton.current?.focus() }
             }}>
               <div class="field-label">
-                <button type="button" ref={translateButton} aria-expanded={translateOpen && !translation.busy}
+                <button type="button" class="ai-field-button" ref={translateButton} aria-expanded={translateOpen && !translation.busy}
                   aria-controls={`${ids}-translate-options`} disabled={!canTranslate || translation.busy || (tab === primary && !emptyLanguages.length)}
                   onClick={() => setTranslateOpen(!translateOpen)}><Icon name="sparkles" />{t.projectForm.translation}<Icon name="chevron" /></button>
                 <InfoHint>{t.aiReview}</InfoHint>
@@ -321,7 +358,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
                   aria-invalid={issue?.language === tab && issue.field === 'title' || undefined}
                   aria-describedby={issue?.language === tab && issue.field === 'title' ? textIssueId : undefined}
                   value={currentText.title} onInput={e => editText('title', e.currentTarget.value)} /></label>
-                <label><span class="field-label"><Icon name="alignLeft" />{t.summary}<span class="required-mark" aria-hidden="true">*</span></span><textarea id={panelId(tab) + '-summary'} lang={documentLanguages[tab]} rows={2} maxLength={LIMITS.summary} required={required}
+                <label><span class="field-label"><Icon name="alignLeft" />{t.summary}<span class="required-mark" aria-hidden="true">*</span></span><textarea ref={summaryTextarea} class="project-summary-textarea" id={panelId(tab) + '-summary'} lang={documentLanguages[tab]} rows={2} maxLength={LIMITS.summary} required={required}
                   aria-invalid={issue?.language === tab && issue.field === 'summary' || undefined}
                   aria-describedby={issue?.language === tab && issue.field === 'summary' ? textIssueId : undefined}
                   value={currentText.summary} onInput={e => editText('summary', e.currentTarget.value)} /></label>
@@ -337,6 +374,21 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
           <TagInput tags={mergeTags([], draft.tags)} pending={pendingTag} onPendingChange={setPendingTag}
             placeholder={t.projectForm.addTag} hint={t.projectForm.tagHint} labelIcon="tag"
             onChange={tags => update({ tags: tags.join(', ') })} />
+          <div class="project-description-field project-highlights">
+            <div class="row-between">
+              <div class="field-label"><label for={`${ids}-highlights`}><span class="field-label"><Icon name="sparkles" />{t.highlights}</span></label><InfoHint>{t.highlightsHint}</InfoHint></div>
+              {configured && <button type="button" class="ai-field-button" disabled={!hasText(draft) || generation.busy || translation.busy}
+                onClick={generate}><Icon name="sparkles" />{t.aiGenerateHighlights}</button>}
+            </div>
+            <textarea ref={highlightsTextarea} class="project-highlights-textarea" id={`${ids}-highlights`} rows={3} maxLength={LIMITS.recordBytes} lang={documentLanguages[primary]} placeholder={t.highlightsPlaceholder}
+              value={draft.highlights ?? ''} aria-invalid={validated && invalidHighlights(draft) || undefined}
+              aria-describedby={validated && invalidHighlights(draft) ? `${highlightCountId} ${ids}-highlights-error` : highlightCountId}
+              onInput={event => update({ highlights: event.currentTarget.value || undefined })} />
+            <span class="muted text-count highlights-count" id={highlightCountId}>{highlightCount}/{LIMITS.highlights}</span>
+            {validated && invalidHighlights(draft) && <small id={`${ids}-highlights-error`} class="error" role="alert">{t.invalidHighlights}</small>}
+            {generation.busy && <p role="status" class="muted">{t.aiGeneratingHighlights}</p>}
+            <ErrorText message={generation.error} />
+          </div>
         </div>
         <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('media')}
           aria-labelledby={sectionTabId('media')} hidden={section !== 'media'}>
@@ -345,20 +397,40 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
             onUrlErrorChange={setMediaInvalid}
             onPendingUrlChange={setMediaPending} showPendingUrlWarning={validated && mediaPending}
             onChange={media => update({ media: media.length ? media : undefined })} />
+          <div class="project-description-field section-divider">
+            <div class="field-label"><label for={linkId('bgmUrl')}><span class="field-label"><Icon name="speaker" />{t.bgm}</span></label><InfoHint>{t.bgmHint}</InfoHint></div>
+            <div class="bgm-field">
+              <input id={linkId('bgmUrl')} type="text" inputMode="url" maxLength={LIMITS.url} placeholder="https://"
+                aria-invalid={validated && invalidLinks.includes('bgmUrl') || undefined}
+                aria-describedby={validated && invalidLinks.includes('bgmUrl') ? linkId('bgmUrl') + '-error' : undefined}
+                value={draft.bgmUrl ?? ''} onInput={event => update({ bgmUrl: event.currentTarget.value || undefined })} />
+              <BgmPreview key={draft.bgmUrl?.trim()} url={draft.bgmUrl?.trim()} active={section === 'media' && !previewing} />
+            </div>
+            {validated && invalidLinks.includes('bgmUrl') && <small id={linkId('bgmUrl') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}
+          </div>
         </div>
         <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('links')}
           aria-labelledby={sectionTabId('links')} hidden={section !== 'links'}>
           <div class="form-columns">
             <div class="project-description-field">
-              <div class="field-label"><label for={linkId('url')}><span class="field-label"><Icon name="link" />{t.projectForm.publicUrl}</span></label>
-                <InfoHint>{t.projectUrlHint}<br />{t.projectUrlMistlHelp}{' '}
-                  <a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.getMistl}</a>
-                </InfoHint></div>
+              <div class="field-label"><label for={linkId('url')}><span class="field-label"><Icon name="link" />{t.projectUrl}</span></label>
+                <InfoHint>{t.officialPageHint}</InfoHint></div>
               <input id={linkId('url')} type="url" maxLength={LIMITS.url} placeholder="https://"
                 aria-invalid={validated && invalidLinks.includes('url') || undefined}
                 aria-describedby={validated && invalidLinks.includes('url') ? linkId('url') + '-error' : undefined}
                 value={draft.url} onInput={e => update({ url: e.currentTarget.value })} />
               {validated && invalidLinks.includes('url') && <small id={linkId('url') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}
+            </div>
+            <div class="project-description-field">
+              <div class="field-label"><label for={linkId('gameUrl')}><span class="field-label"><Icon name="play" />{t.gameUrl}</span></label>
+                <InfoHint>{t.gameUrlHint}<br />{t.projectUrlHint}<br />{t.projectUrlMistlHelp}{' '}
+                  <a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.getMistl}</a>
+                </InfoHint></div>
+              <input id={linkId('gameUrl')} type="url" maxLength={LIMITS.url} placeholder="https://"
+                aria-invalid={validated && invalidLinks.includes('gameUrl') || undefined}
+                aria-describedby={validated && invalidLinks.includes('gameUrl') ? linkId('gameUrl') + '-error' : undefined}
+                value={draft.gameUrl ?? ''} onInput={e => update({ gameUrl: e.currentTarget.value })} />
+              {validated && invalidLinks.includes('gameUrl') && <small id={linkId('gameUrl') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}
             </div>
             <label><span class="field-label"><Icon name="repo" />{t.projectForm.repository}</span><input id={linkId('repoUrl')} type="url" maxLength={LIMITS.url} placeholder="https://"
               aria-invalid={validated && invalidLinks.includes('repoUrl') || undefined}
@@ -378,7 +450,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
       <ErrorText message={form.error} />
       <div class="actions project-form-actions">
         <button type="button" onClick={() => setPreviewing(true)}><Icon name="eye" />{t.preview}</button>
-        <button type="submit" class="primary" disabled={form.busy || mediaBusy || translation.busy}><Icon name={project ? 'save' : 'send'} />{project ? t.projectForm.save : t.projectForm.publish}</button>
+        <button type="submit" class="primary" disabled={form.busy || mediaBusy || translation.busy || generation.busy}><Icon name={project ? 'save' : 'send'} />{project ? t.projectForm.save : t.projectForm.publish}</button>
       </div>
       {previewing && <ProjectPreviewDialog fields={draftToFields({ ...draft, groupId }, primary, pendingTag, pendingRole)}
         authorDid={self} authorName={runtime.displayNameFor(self)} authorAvatarCid={runtime.avatarFor(self)}

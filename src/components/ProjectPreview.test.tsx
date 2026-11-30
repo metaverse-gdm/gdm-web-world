@@ -7,6 +7,7 @@ import { ProjectCardView } from './ProjectCard'
 import { ProjectDetailBody } from './ProjectDetail'
 import { ProjectPreviewDialog } from './ProjectPreview'
 import { ToastContext } from './Toast'
+import { reducedMotionQuery } from '../styles/motion'
 
 const t = messages.en
 const imageUrl = 'https://example.com/train.png'
@@ -107,6 +108,28 @@ it('switches between the real catalog card and the detail view without linking t
   expect(dialog().querySelector('.work-card')).toBeNull()
 })
 
+it('previews author captions in the card and BGM through an explicit detail play button', () => {
+  const matchMedia = window.matchMedia.bind(window)
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => {
+    const media = matchMedia(query)
+    if (query === reducedMotionQuery) vi.spyOn(media, 'matches', 'get').mockReturnValue(true)
+    return media
+  })
+  vi.useFakeTimers()
+  try {
+    setup({ ...fields, highlights: ['Magic railway'], bgmUrl: 'https://example.com/song.mp3' })
+    expect(dialog().querySelector('[aria-label="Preview BGM"]')).not.toBeNull()
+    act(() => tab(t.previewCard).click())
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(dialog().querySelector('.review-caption')?.textContent).toBe('Magic railway')
+    expect(dialog().querySelector('[aria-label="Preview BGM"]')).toBeNull()
+  } finally {
+    act(() => render(null, host))
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  }
+})
+
 it('switches and focuses tabs using the keyboard', () => {
   setup()
   const detailTab = tab(t.previewDetail)
@@ -130,13 +153,27 @@ it('uses the interface language translation in the same way as the published vie
 
 it('keeps valid external links but never tracks previews, even if a callback is supplied', () => {
   const onOpen = vi.fn()
-  const draft = { ...fields, url: 'https://example.com/play', repoUrl: 'https://example.com/repo' }
+  const draft = { ...fields, url: 'https://example.com/about', gameUrl: 'https://example.com/play', repoUrl: 'https://example.com/repo' }
   const data = { fields: draft, updatedAt, authorDid, authorName, preview: true }
   act(() => render(<><ProjectDetailBody {...data} onOpenProject={onOpen} />
     <ProjectCardView {...data} projectId="draft" onOpen={onOpen} /></>, host))
   const links = [...host.querySelectorAll<HTMLAnchorElement>('a.button')]
-  expect(links.map(link => link.getAttribute('href'))).toEqual([draft.url, draft.repoUrl, draft.url, draft.repoUrl])
+  expect(links.map(link => link.getAttribute('href'))).toEqual([draft.gameUrl, draft.url, draft.repoUrl, draft.gameUrl, draft.url, draft.repoUrl])
   expect(links.every(link => link.target === '_blank')).toBe(true)
+  const playLinks = links.filter(link => link.getAttribute('href') === draft.gameUrl)
+  expect(playLinks).toHaveLength(2)
+  expect(playLinks.every(link => link.matches('.project-play-link.primary'))).toBe(true)
+  // The detail view retains the external-link indicator; the card omits it
+  // from both Play and the neighboring official-page button.
+  expect(playLinks.map(link => link.querySelectorAll('svg').length)).toEqual([2, 1])
+  expect(links.filter(link => link.getAttribute('href') === draft.url).map(link => link.querySelectorAll('svg').length)).toEqual([1, 0])
+  for (const link of playLinks) {
+    expect(link.hasAttribute('inert')).toBe(true)
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+    act(() => { link.dispatchEvent(click) })
+    expect(click.defaultPrevented).toBe(true)
+  }
+  expect(host.querySelector('.work-play')).toBeNull()
   expect(host.querySelector('.card-title')).toBeNull()
   // Let link handlers run first, without actually navigating to the test URLs.
   host.addEventListener('click', event => event.preventDefault())
@@ -144,6 +181,20 @@ it('keeps valid external links but never tracks previews, even if a callback is 
     for (const link of links) link.click()
   })
   expect(onOpen).not.toHaveBeenCalled()
+})
+
+it('keeps the mistl-specific action instead of Play for mistl game URLs', () => {
+  const gameUrl = 'http://abcdefghijklmnopqrstuvwxyz234567.localhost:8080/'
+  const data = { fields: { ...fields, gameUrl }, updatedAt, authorDid, authorName }
+  act(() => render(<LanguageContext.Provider value="en"><ProjectDetailBody {...data} /><ProjectCardView {...data} /></LanguageContext.Provider>, host))
+  const links = [...host.querySelectorAll<HTMLAnchorElement>('a.button.primary')]
+  expect(links).toHaveLength(2)
+  for (const link of links) {
+    expect(link.getAttribute('href')).toBe(gameUrl)
+    expect(link.target).toBe('_blank')
+    expect(link.textContent).toBe(t.playWithMistl + t.opensInNewTab)
+  }
+  expect(host.querySelector('.work-play')).toBeNull()
 })
 
 it('closes with the close button and restores focus to the opener', () => {

@@ -12,10 +12,12 @@ import { LIMITS } from '../lib/wires'
 import { PROJECT_ID, projectFields } from '../test/fixtures'
 import { ProjectForm } from './ProjectForm'
 import { translateProjectText } from '../lib/ai/translate'
+import { generateHighlights } from '../lib/ai/highlights'
 import { saveMediaImage, saveThumbnail } from '../lib/thumbnails'
 import { resolvePreviewImage } from '../lib/linkPreview'
 
 vi.mock('../lib/ai/translate', () => ({ translateProjectText: vi.fn() }))
+vi.mock('../lib/ai/highlights', () => ({ generateHighlights: vi.fn() }))
 vi.mock('../lib/thumbnails', async importOriginal => ({
   ...await importOriginal<typeof import('../lib/thumbnails')>(),
   saveMediaImage: vi.fn(), loadMediaImage: vi.fn(async () => 'blob:gallery-preview'),
@@ -27,6 +29,7 @@ let host: HTMLDivElement
 beforeEach(() => {
   localStorage.clear()
   vi.mocked(translateProjectText).mockReset()
+  vi.mocked(generateHighlights).mockReset()
   vi.mocked(saveMediaImage).mockReset()
   vi.mocked(saveThumbnail).mockReset().mockResolvedValue('b'.repeat(32))
   vi.mocked(resolvePreviewImage).mockReset().mockResolvedValue('https://example.com/auto.png')
@@ -71,6 +74,103 @@ const activePanel = '.post-languages [role="tabpanel"]:not([hidden])'
 const tab = (lang: string) => host.querySelector<HTMLButtonElement>(`[role="tab"][lang="${lang}"]`)!
 const submit = () => act(async () => {
   host.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }))
+})
+
+it('shows a compact highlights field with a live count of nonempty captions and a growing summary', () => {
+  setup()
+  const highlights = host.querySelector<HTMLTextAreaElement>('textarea[id$="-highlights"]')!
+  const summary = host.querySelector<HTMLTextAreaElement>('textarea[id$="-summary"]')!
+  const count = host.querySelector('.highlights-count')!
+  expect(highlights.placeholder).toBe('One per line (up to 8)')
+  expect(highlights.getAttribute('rows')).toBe('3')
+  expect(highlights.classList.contains('project-highlights-textarea')).toBe(true)
+  expect(summary.getAttribute('rows')).toBe('2')
+  expect(summary.classList.contains('project-summary-textarea')).toBe(true)
+  expect(host.querySelector(`label[for="${highlights.id}"] svg`)).not.toBeNull()
+  expect(highlights.getAttribute('aria-describedby')).toBe(count.id)
+  expect(count.textContent).toBe('0/8')
+  type('textarea[id$="-highlights"]', 'First\n\nSecond\n ')
+  expect(count.textContent).toBe('2/8')
+  type('textarea[id$="-highlights"]', Array(9).fill('caption').join('\n'))
+  expect(count.textContent).toBe('9/8')
+  type('textarea[id$="-highlights"]', '')
+  expect(count.textContent).toBe('0/8')
+})
+
+it('normalizes highlights and BGM from draft input, validating and focusing their sections', async () => {
+  const { preferences, saveProject } = setup(undefined, { ...emptyDraft(), title: 'Title', summary: 'Summary' })
+  type('textarea[id$="-highlights"]', Array(9).fill('caption').join('\n'))
+  await submit()
+  expect(saveProject).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(host.querySelector('textarea[id$="-highlights"]'))
+  expect(sectionTab('basic').dataset.error).toBe('true')
+  type('textarea[id$="-highlights"]', '  魔法を作る  \n\n👩🏽‍🚀')
+  type('input[id$="-bgmUrl"]', 'javascript:alert(1)')
+  await submit()
+  expect(saveProject).not.toHaveBeenCalled()
+  expect(sectionTab('media').dataset.error).toBe('true')
+  expect(document.activeElement).toBe(host.querySelector('input[id$="-bgmUrl"]'))
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="Preview BGM"]')?.disabled).toBe(true)
+  type('input[id$="-bgmUrl"]', ' https://example.com/music.mp3 ')
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="Preview BGM"]')?.disabled).toBe(false)
+  expect(preferences.get().drafts.new.value?.highlights).toBe('  魔法を作る  \n\n👩🏽‍🚀')
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ highlights: ['魔法を作る', '👩🏽‍🚀'], bgmUrl: 'https://example.com/music.mp3' }), undefined)
+})
+
+it('loads author highlights and BGM when editing and omits cleared optional keys', async () => {
+  const project = { ...projectFields, projectId: PROJECT_ID, highlights: ['One', 'Two'], bgmUrl: 'https://example.com/music.ogg' } as ProjectRecord
+  const { saveProject } = setup(project)
+  expect(host.querySelector<HTMLTextAreaElement>('textarea[id$="-highlights"]')?.value).toBe('One\nTwo')
+  expect(host.querySelector<HTMLInputElement>('input[id$="-bgmUrl"]')?.value).toBe(project.bgmUrl)
+  type('textarea[id$="-highlights"]', '')
+  type('input[id$="-bgmUrl"]', '')
+  await submit()
+  expect(saveProject).toHaveBeenCalledOnce()
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('highlights')
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('bgmUrl')
+})
+
+it('generates editable author highlights only when AI is configured, with loading and error states', async () => {
+  configureAi()
+  const { preferences } = setup(undefined, { ...emptyDraft(), title: 'Title', summary: 'Summary', description: 'Description' })
+  let finish!: (lines: string[]) => void
+  vi.mocked(generateHighlights).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  act(() => button('Generate with AI').click())
+  await vi.waitFor(() => expect(generateHighlights).toHaveBeenCalledExactlyOnceWith({ title: 'Title', summary: 'Summary', description: 'Description' }))
+  expect(button('Generate with AI').disabled).toBe(true)
+  expect(host.textContent).toContain('Generating…')
+  await act(async () => finish(['Create magic', 'Explore forests']))
+  expect(host.querySelector<HTMLTextAreaElement>('textarea[id$="-highlights"]')?.value).toBe('Create magic\nExplore forests')
+  expect(host.querySelector('.highlights-count')?.textContent).toBe('2/8')
+  expect(button('Generate with AI').classList.contains('ai-field-button')).toBe(true)
+  type('textarea[id$="-highlights"]', 'Edited caption')
+  vi.mocked(generateHighlights).mockRejectedValueOnce(new Error('Model unavailable'))
+  await act(async () => { button('Generate with AI').click(); await vi.dynamicImportSettled() })
+  expect(host.textContent).toContain('Model unavailable')
+  expect(preferences.get().drafts.new.value?.highlights).toBe('Edited caption')
+})
+
+it('does not offer generation without a configured model', () => {
+  setup()
+  expect([...host.querySelectorAll('button')].some(item => item.textContent === 'Generate with AI')).toBe(false)
+})
+
+it('auditions the BGM only on request and stops when leaving the media tab', async () => {
+  vi.stubGlobal('AudioContext', undefined)
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+  setup(undefined, { ...emptyDraft(), bgmUrl: 'https://example.com/song.mp3' })
+  openSection('media')
+  expect(play).not.toHaveBeenCalled()
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Preview BGM"]')!.click())
+  expect(play).toHaveBeenCalledOnce()
+  expect(host.querySelector('[aria-label="Stop BGM preview"]')).not.toBeNull()
+  openSection('basic')
+  expect(pause).toHaveBeenCalledOnce()
+  openSection('media')
+  expect(host.querySelector('[aria-label="Preview BGM"]')).not.toBeNull()
 })
 
 it('shows only the selected section and keeps common actions available in every section', () => {
@@ -203,6 +303,39 @@ it('marks all invalid sections and reveals and focuses the first invalid field i
   expect(saveProject).toHaveBeenCalledOnce()
 })
 
+it('edits, validates and persists independent official and game URLs', async () => {
+  const { saveProject } = setup(undefined, { ...emptyDraft(), title: 'Game', summary: 'Summary', url: 'https://example.com/about' })
+  openSection('links')
+  const official = host.querySelector<HTMLInputElement>('input[id$="-url"]')!
+  const game = host.querySelector<HTMLInputElement>('input[id$="-gameUrl"]')!
+  expect(official.labels?.[0].textContent).toContain('Official page URL')
+  expect(game.labels?.[0].textContent).toContain('Game URL')
+  expect(official.value).toBe('https://example.com/about')
+  expect(game.value).toBe('')
+  expect(game.required).toBe(false)
+  expect(game.maxLength).toBe(LIMITS.url)
+  type('input[id$="-gameUrl"]', 'ftp://example.com/game')
+  await submit()
+  expect(document.activeElement).toBe(game)
+  expect(game.getAttribute('aria-invalid')).toBe('true')
+  expect(saveProject).not.toHaveBeenCalled()
+  type('input[id$="-gameUrl"]', 'https://example.com/game')
+  expect(createLocalPreferences().get().drafts.new.value).toMatchObject({ url: official.value, gameUrl: game.value })
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url: 'https://example.com/about', gameUrl: 'https://example.com/game' }), undefined)
+})
+
+it('loads the published game URL and omits it when cleared', async () => {
+  const project = { ...projectFields, projectId: PROJECT_ID, gameUrl: 'https://example.com/game' } as ProjectRecord
+  const { saveProject } = setup(project)
+  openSection('links')
+  expect(host.querySelector<HTMLInputElement>('input[id$="-gameUrl"]')?.value).toBe(project.gameUrl)
+  type('input[id$="-gameUrl"]', '')
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url: project.url }), PROJECT_ID)
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('gameUrl')
+})
+
 it('publishes a project without a URL and clears its draft', async () => {
   const { preferences, saveProject } = setup()
   type(activePanel + ' input', 'Game without a website')
@@ -215,6 +348,7 @@ it('publishes a project without a URL and clears its draft', async () => {
   await submit()
   expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Game without a website', summary: 'A work in progress' }), undefined)
   expect(saveProject.mock.calls[0][0]).not.toHaveProperty('url')
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('gameUrl')
   expect(saveProject.mock.calls[0][0]).not.toHaveProperty('recruitment')
   expect(preferences.get().drafts.new.value).toBeNull()
   expect(resolvePreviewImage).not.toHaveBeenCalled()
@@ -450,7 +584,7 @@ it('requires explicitly setting a filled language as the original when the defau
   const { saveProject } = setup()
   openSection('media')
   expect(host.querySelectorAll('input[type="file"]')).toHaveLength(1)
-  expect(host.querySelectorAll('input[inputmode="url"]')).toHaveLength(1)
+  expect(host.querySelectorAll('.media-editor input[inputmode="url"]')).toHaveLength(1)
   expect(host.querySelector('.image-url-field, .draft-image')).toBeNull()
   openSection('basic')
   act(() => tab('ja').click())
@@ -508,12 +642,16 @@ it('debounces the automatic preview URL and hides the preview when media is adde
   vi.useFakeTimers()
   vi.stubGlobal('IntersectionObserver', undefined)
   setup()
-  type('input[type="url"]', 'http://example.com/game')
+  type('input[id$="-gameUrl"]', 'http://example.com/game')
   openSection('media')
   expect(host.querySelector('.media-editor-auto-cover')).toBeNull()
   await act(async () => { await vi.advanceTimersByTimeAsync(350) })
   expect(host.querySelector('.media-editor-auto-cover')).not.toBeNull()
   expect(resolvePreviewImage).toHaveBeenCalledExactlyOnceWith('http://example.com/game')
+  type('input[id$="-url"]', 'https://example.com/about')
+  openSection('media')
+  await act(async () => { await vi.advanceTimersByTimeAsync(350) })
+  expect(resolvePreviewImage).toHaveBeenLastCalledWith('https://example.com/about')
   type('.media-editor-url input', galleryUrl)
   act(() => button('Add').click())
   expect(host.querySelector('.media-editor-auto-cover')).toBeNull()

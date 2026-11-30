@@ -1,31 +1,40 @@
 import { compareStrings, stableStringify } from './wireSign'
+import { MAX_RECENT_EMOJIS, validEmoji } from './emoji'
 import { bounded, hasOnly, isObject, LIMITS, validCid, validDate, validId, validMediaList, validProjectLanguages, validRecruitment } from './wires'
 import type { ProjectFields, ProjectRecruitment, ProjectText } from './wires'
 
 const KEY = 'gdm-world:preferences:v1'
+const FAVORITES_KEY = 'gdm-world:favorites:v1'
+const RECENT_EMOJIS_KEY = 'gdm-world:recent-emojis:v1'
 export type Theme = 'light' | 'dark'
+export type AmbientSize = 'compact' | 'wide' | 'extra-wide'
+export const DEFAULT_AMBIENT_SIZE: AmbientSize = 'wide'
 export type RecruitmentDraft = ProjectRecruitment & { enabled: boolean }
 export type Draft = ProjectText & Pick<ProjectFields, 'lang' | 'translations' | 'thumbnailCid' | 'thumbnailUrl' | 'media' | 'groupId'> & {
-  url: string; repoUrl: string; tags: string
+  url: string; gameUrl?: string; bgmUrl?: string; highlights?: string; repoUrl: string; tags: string
   recruitment?: RecruitmentDraft
 }
 type Entry<T> = { at: number; value: T }
 type Preferences = {
-  v: 1; displayName?: Entry<string>; theme?: Entry<Theme>; showConnectionStatus?: Entry<boolean>; mcpEnabled?: Entry<boolean>; mcpWriteEnabled?: Entry<boolean>; drafts: Record<string, Entry<Draft | null>>
+  v: 1; displayName?: Entry<string>; theme?: Entry<Theme>; soundEnabled?: Entry<boolean>; bgmHintShown?: Entry<boolean>; showConnectionStatus?: Entry<boolean>; ambientSize?: Entry<AmbientSize>; mcpEnabled?: Entry<boolean>; mcpWriteEnabled?: Entry<boolean>; drafts: Record<string, Entry<Draft | null>>
 }
 export const emptyDraft = (): Draft => ({ title: '', summary: '', description: '', url: '', repoUrl: '', tags: '' })
 const emptyPreferences = (): Preferences => ({ v: 1, drafts: {} })
 const validTheme = (value: unknown): value is Theme => value === 'light' || value === 'dark'
+const validAmbientSize = (value: unknown): value is AmbientSize => value === 'compact' || value === 'wide' || value === 'extra-wide'
 const validBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
 const validSlot = (slot: string) => slot === 'new' || validId(slot)
 const validDraft = (value: unknown): value is Draft => isObject(value)
-  && hasOnly(value, ['title', 'summary', 'description', 'lang', 'translations', 'url', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment'])
+  && hasOnly(value, ['title', 'summary', 'description', 'lang', 'translations', 'url', 'gameUrl', 'bgmUrl', 'highlights', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment'])
   && validProjectLanguages(value, true)
   && (value.media === undefined || validMediaList(value.media, true))
   && (value.groupId === undefined || validId(value.groupId))
   && (value.recruitment === undefined || validRecruitment(value.recruitment, true))
   && bounded(value.title, LIMITS.title, true) && bounded(value.summary, LIMITS.summary, true)
   && bounded(value.description, LIMITS.description, true) && bounded(value.url, LIMITS.url, true)
+  && (value.gameUrl === undefined || bounded(value.gameUrl, LIMITS.url, true))
+  && (value.bgmUrl === undefined || bounded(value.bgmUrl, LIMITS.url, true))
+  && (value.highlights === undefined || bounded(value.highlights, LIMITS.recordBytes, true))
   && bounded(value.repoUrl, LIMITS.url, true) && bounded(value.tags, LIMITS.tags * (LIMITS.tag + 2), true)
   && (value.thumbnailCid === undefined || validCid(value.thumbnailCid))
   && (value.thumbnailUrl === undefined || value.thumbnailCid === undefined && bounded(value.thumbnailUrl, LIMITS.url, true))
@@ -37,10 +46,13 @@ const validName = (value: unknown): value is string => bounded(value, LIMITS.dis
 const draftValue = (value: unknown): value is Draft | null => value === null || validDraft(value)
 
 function parsePreferences(value: unknown): Preferences {
-  if (!isObject(value) || !hasOnly(value, ['v', 'displayName', 'theme', 'showConnectionStatus', 'mcpEnabled', 'mcpWriteEnabled', 'drafts']) || value.v !== 1 || !isObject(value.drafts)
+  if (!isObject(value) || !hasOnly(value, ['v', 'displayName', 'theme', 'soundEnabled', 'bgmHintShown', 'showConnectionStatus', 'ambientSize', 'mcpEnabled', 'mcpWriteEnabled', 'drafts']) || value.v !== 1 || !isObject(value.drafts)
     || (value.displayName !== undefined && !entry(value.displayName, validName))
     || (value.theme !== undefined && !entry(value.theme, validTheme))
+    || (value.soundEnabled !== undefined && !entry(value.soundEnabled, validBoolean))
+    || (value.bgmHintShown !== undefined && !entry(value.bgmHintShown, validBoolean))
     || (value.showConnectionStatus !== undefined && !entry(value.showConnectionStatus, validBoolean))
+    || (value.ambientSize !== undefined && !entry(value.ambientSize, validAmbientSize))
     || (value.mcpEnabled !== undefined && !entry(value.mcpEnabled, validBoolean))
     || (value.mcpWriteEnabled !== undefined && !entry(value.mcpWriteEnabled, validBoolean))) throw new Error('Invalid local preferences')
   const drafts: Preferences['drafts'] = {}
@@ -48,7 +60,7 @@ function parsePreferences(value: unknown): Preferences {
     if (!validSlot(slot) || !entry(draft, draftValue)) throw new Error('Invalid draft')
     drafts[slot] = draft
   }
-  return { v: 1, displayName: value.displayName, theme: value.theme, showConnectionStatus: value.showConnectionStatus, mcpEnabled: value.mcpEnabled, mcpWriteEnabled: value.mcpWriteEnabled, drafts }
+  return { v: 1, displayName: value.displayName, theme: value.theme, soundEnabled: value.soundEnabled, bgmHintShown: value.bgmHintShown, showConnectionStatus: value.showConnectionStatus, ambientSize: value.ambientSize, mcpEnabled: value.mcpEnabled, mcpWriteEnabled: value.mcpWriteEnabled, drafts }
 }
 
 function newer<T>(a?: Entry<T>, b?: Entry<T>): Entry<T> | undefined {
@@ -62,7 +74,8 @@ function mergePreferences(a: Preferences, b: Preferences): Preferences {
     if (next) drafts[slot] = next
   }
   return { v: 1, displayName: newer(a.displayName, b.displayName), theme: newer(a.theme, b.theme),
-    showConnectionStatus: newer(a.showConnectionStatus, b.showConnectionStatus), mcpEnabled: newer(a.mcpEnabled, b.mcpEnabled),
+    soundEnabled: newer(a.soundEnabled, b.soundEnabled), bgmHintShown: newer(a.bgmHintShown, b.bgmHintShown),
+    showConnectionStatus: newer(a.showConnectionStatus, b.showConnectionStatus), ambientSize: newer(a.ambientSize, b.ambientSize), mcpEnabled: newer(a.mcpEnabled, b.mcpEnabled),
     mcpWriteEnabled: newer(a.mcpWriteEnabled, b.mcpWriteEnabled), drafts }
 }
 
@@ -70,6 +83,20 @@ export function createLocalPreferences() {
   let state = emptyPreferences()
   let readable = false
   const listeners = new Set<() => void>()
+  let favorites = new Set<string>()
+  let recentEmojis: string[] = []
+  function readRecentEmojis() {
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(RECENT_EMOJIS_KEY) ?? '[]')
+      if (Array.isArray(raw)) recentEmojis = [...new Set(raw.filter(validEmoji))].slice(0, MAX_RECENT_EMOJIS)
+    } catch { /* Keep the live recents if storage is unavailable. */ }
+  }
+  function readFavorites() {
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? '[]')
+      if (Array.isArray(raw)) favorites = new Set(raw.filter(validId))
+    } catch { /* Keep the live favorites if storage is unavailable. */ }
+  }
   function read() {
     try {
       const raw = localStorage.getItem(KEY)
@@ -86,17 +113,71 @@ export function createLocalPreferences() {
     for (const callback of listeners) callback()
   }
   read()
+  readFavorites()
   const stamp = (previous?: number) => Math.max(Date.now(), (previous ?? 0) + 1)
   return {
     get: () => state,
+    getRecentEmojis(): readonly string[] {
+      readRecentEmojis()
+      return recentEmojis
+    },
+    rememberEmoji(emoji: string) {
+      if (!validEmoji(emoji)) return
+      readRecentEmojis()
+      recentEmojis = [emoji, ...recentEmojis.filter(value => value !== emoji)].slice(0, MAX_RECENT_EMOJIS)
+      try { localStorage.setItem(RECENT_EMOJIS_KEY, JSON.stringify(recentEmojis)) } catch { /* Best effort. */ }
+    },
+    getFavorites: (): ReadonlySet<string> => favorites,
+    toggleFavorite(projectId: string) {
+      if (!validId(projectId)) return
+      readFavorites()
+      const next = new Set(favorites)
+      if (next.has(projectId)) next.delete(projectId)
+      else next.add(projectId)
+      favorites = next
+      try { localStorage.setItem(FAVORITES_KEY, JSON.stringify([...next])) } catch { /* Best effort. */ }
+      for (const callback of listeners) callback()
+    },
+    watchFavorites() {
+      const changed = (event: StorageEvent) => {
+        if (event.key !== FAVORITES_KEY && event.key !== null) return
+        readFavorites()
+        for (const callback of listeners) callback()
+      }
+      window.addEventListener('storage', changed)
+      return () => window.removeEventListener('storage', changed)
+    },
     setName(value: string) {
       if (validName(value)) update(() => ({ ...emptyPreferences(), displayName: { at: stamp(state.displayName?.at), value } }))
     },
     setTheme(value: Theme) {
       update(() => ({ ...emptyPreferences(), theme: { at: stamp(state.theme?.at), value } }))
     },
+    setSoundEnabled(value: boolean) {
+      update(() => ({ ...emptyPreferences(), soundEnabled: { at: stamp(state.soundEnabled?.at), value } }))
+    },
+    /** Returns true only on the first successful playback on this device. */
+    markBgmHintShown() {
+      read()
+      if (state.bgmHintShown?.value) return false
+      update(() => ({ ...emptyPreferences(), bgmHintShown: { at: stamp(state.bgmHintShown?.at), value: true } }))
+      return true
+    },
+    watchSound() {
+      const changed = (event: StorageEvent) => {
+        if (event.key !== KEY && event.key !== null) return
+        const before = state.soundEnabled?.value
+        read()
+        if (before !== state.soundEnabled?.value) for (const callback of listeners) callback()
+      }
+      window.addEventListener('storage', changed)
+      return () => window.removeEventListener('storage', changed)
+    },
     setShowConnectionStatus(value: boolean) {
       update(() => ({ ...emptyPreferences(), showConnectionStatus: { at: stamp(state.showConnectionStatus?.at), value } }))
+    },
+    setAmbientSize(value: AmbientSize) {
+      if (validAmbientSize(value)) update(() => ({ ...emptyPreferences(), ambientSize: { at: stamp(state.ambientSize?.at), value } }))
     },
     setMcpEnabled(value: boolean) {
       update(() => ({ ...emptyPreferences(), mcpEnabled: { at: stamp(state.mcpEnabled?.at), value } }))

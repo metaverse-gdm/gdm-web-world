@@ -30,6 +30,12 @@ it('keeps automatic project previews when the first item has no known cover', ()
   expect(coverFor({ url, media: [] })).toEqual({ projectUrl: url })
 })
 
+it('prefers the official page for automatic previews and falls back to the game', () => {
+  const gameUrl = 'https://example.com/play'
+  expect(coverFor({ url, gameUrl })).toEqual({ projectUrl: url })
+  expect(coverFor({ gameUrl })).toEqual({ projectUrl: gameUrl })
+})
+
 it('prepends a separate cover and avoids duplicating an existing gallery item', () => {
   const media = [{ url: youtube }, { url: image }]
   expect(galleryItemsFor({ url, thumbnailCid: cid, media })).toEqual([{ cid }, ...media])

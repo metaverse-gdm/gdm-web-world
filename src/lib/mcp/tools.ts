@@ -63,6 +63,9 @@ function projectDetail(catalog: Catalog, project: ProjectRecord): JsonObject {
     authorId, ...(authorName ? { authorName } : {}),
     ...(project.translations ? { translations: project.translations } : {}),
     ...(project.url ? { url: project.url } : {}), ...(project.repoUrl ? { repoUrl: project.repoUrl } : {}),
+    ...(project.gameUrl ? { gameUrl: project.gameUrl } : {}),
+    ...(project.bgmUrl ? { bgmUrl: project.bgmUrl } : {}),
+    ...(project.highlights ? { highlights: project.highlights } : {}),
     ...(project.thumbnailCid ? { thumbnailCid: project.thumbnailCid } : {}),
     ...(project.thumbnailUrl ? { thumbnailUrl: project.thumbnailUrl } : {}),
     ...(project.media ? { media: project.media } : {}),
@@ -103,7 +106,7 @@ export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, g
       recruitingOnly: args.recruitingOnly as boolean | undefined, sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
     }), args, project => projectSummary(catalog, project))
   })
-  register('project.get', definition('Get a published project by ID, including its public recruitment information.', schema({
+  register('project.get', definition('Get a published project by ID, including its official page (url), playable game URL (gameUrl), and public recruitment information.', schema({
     id: { type: 'string', minLength: 36, maxLength: 36 },
   }, ['id'])), args => {
     if (!validId(args.id)) return error('Invalid project ID')
@@ -135,12 +138,12 @@ export function registerWriteTools(provider: Pick<Provider, 'registerTool'>, get
     }
   }
   const removeCreate = provider.registerTool('project.create', {
-    description: 'Publish a new project after explicit browser confirmation. Title and summary are required; description and tags default to empty. Media and thumbnail URLs must use HTTPS.',
+    description: 'Publish a new project after explicit browser confirmation. Title and summary are required; description and tags default to empty. Use url for the official website and gameUrl for the playable game. Media and thumbnail URLs must use HTTPS.',
     inputSchema: schema(createProperties, ['title', 'summary']), annotations,
   }, handler)
   try {
     const removeUpdate = provider.registerTool('project.update', {
-      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change; null clears an optional field, including recruitment. Nested objects and arrays replace the whole field.',
+      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change; null clears an optional field, including url (official website), gameUrl (playable game), and recruitment. Nested objects and arrays replace the whole field.',
       inputSchema: { ...schema(updateProperties, ['projectId']), minProperties: 2 },
       annotations: { ...annotations, destructiveHint: true },
     }, handler)

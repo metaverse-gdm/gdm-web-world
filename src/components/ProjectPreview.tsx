@@ -1,8 +1,12 @@
-import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { useMessages } from '../i18n'
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { LanguageContext, useMessages } from '../i18n'
+import { cardHighlights } from '../lib/highlights'
+import { isHttpUrl } from '../lib/wires'
 import type { GroupView } from '../lib/catalogStore'
 import type { ProjectFields } from '../lib/wires'
 import { Icon } from './Icon'
+import { BgmPreview } from './BgmPreview'
+import { FlowingReviews } from './FlowingReviews'
 import { ProjectCardView } from './ProjectCard'
 import { ProjectDetailBody } from './ProjectDetail'
 import '../styles/project-preview.css'
@@ -13,6 +17,7 @@ export function ProjectPreviewDialog({ fields, updatedAt, authorDid, authorName,
   fields: ProjectFields; updatedAt?: number; authorDid: string; authorName?: string; authorAvatarCid?: string; group?: GroupView; onClose(): void
 }) {
   const t = useMessages()
+  const language = useContext(LanguageContext)
   const id = useId()
   const titleId = `${id}-title`
   const noticeId = `${id}-notice`
@@ -25,6 +30,7 @@ export function ProjectPreviewDialog({ fields, updatedAt, authorDid, authorName,
   const [tab, setTab] = useState<typeof views[number]>('detail')
   const [openedAt] = useState(Date.now)
   const data = { fields, updatedAt: updatedAt ?? openedAt, authorDid, authorName, authorAvatarCid, group, preview: true }
+  const highlights = cardHighlights(fields, language).map((text, index) => ({ key: `highlight:${index}:${text}`, text, kind: 'highlight' as const }))
 
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -83,11 +89,11 @@ export function ProjectPreviewDialog({ fields, updatedAt, authorDid, authorName,
         </div>
       </div>
       <section role="tabpanel" id={panelId('detail')} aria-labelledby={tabId('detail')} hidden={tab !== 'detail'} tabIndex={0}>
-        {tab === 'detail' && <article class="detail"><ProjectDetailBody {...data} /></article>}
+        {tab === 'detail' && <article class="detail"><ProjectDetailBody {...data} headingActions={isHttpUrl(fields.bgmUrl) && <BgmPreview key={fields.bgmUrl} url={fields.bgmUrl} />} /></article>}
       </section>
       <section role="tabpanel" id={panelId('card')} aria-labelledby={tabId('card')} hidden={tab !== 'card'} tabIndex={0}
         class="project-preview-card-panel">
-        {tab === 'card' && <div class="project-preview-card"><ProjectCardView {...data} /></div>}
+        {tab === 'card' && <div class="project-preview-card"><ProjectCardView {...data} caption={highlights.length > 0 && <FlowingReviews active items={highlights} />} /></div>}
       </section>
     </div>
   </dialog>

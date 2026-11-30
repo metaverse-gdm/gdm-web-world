@@ -1,7 +1,12 @@
 import { describeMedia, mediaKey } from './media'
+import { isHttpUrl } from './wires'
 import type { MediaItem, ProjectFields } from './wires'
 
-type CoverFields = Pick<ProjectFields, 'thumbnailCid' | 'thumbnailUrl' | 'media' | 'url'>
+type CoverFields = Pick<ProjectFields, 'thumbnailCid' | 'thumbnailUrl' | 'media' | 'url' | 'gameUrl'>
+
+export function previewUrlFor(project: Pick<ProjectFields, 'url' | 'gameUrl'>): string | undefined {
+  return isHttpUrl(project.url) ? project.url : isHttpUrl(project.gameUrl) ? project.gameUrl : undefined
+}
 
 function explicitCover(project: CoverFields): MediaItem | undefined {
   if (project.thumbnailCid) return { cid: project.thumbnailCid }
@@ -11,7 +16,7 @@ function explicitCover(project: CoverFields): MediaItem | undefined {
 /** Prefer an old record's explicit cover, then the first gallery item's still image. */
 export function coverFor(project: CoverFields): { cid?: string; url?: string; mediaImage?: boolean; projectUrl?: string } {
   const cover = explicitCover(project)
-  const projectUrl = project.url
+  const projectUrl = previewUrlFor(project)
   if (cover) return { ...cover, projectUrl }
   const first = project.media?.[0]
   if (first) {

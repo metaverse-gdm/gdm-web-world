@@ -1,6 +1,6 @@
 // Works hosted with `mistl upload` are served by the viewer's own mistl at
 // http://<siteId>.localhost:<port>/ (loopback only), so they open only where
-// mistl is installed. The catalog stores that URL in the ordinary `url` field.
+// mistl is installed. The catalog stores that URL in `gameUrl` (or `url` on legacy records).
 const SITE_URL = /^http:\/\/([a-z2-7]{32})\.localhost(?::(\d{1,5}))?(?:[/?#]|$)/
 
 export const MISTL_RELEASES_URL = 'https://github.com/tik-choco/mistl/releases/latest'

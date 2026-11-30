@@ -1,9 +1,10 @@
 import { ROOT_ADMIN_DIDS } from '../config'
 import { ensureSharedDidIdentity } from '../crypto/didIdentity'
 import { policyTime } from './authz'
-import { createRecordStore, deriveCatalog, projectGroup } from './catalogStore'
+import { createRecordStore, deriveCatalog, projectGroup, projectReactions, reactionOrder } from './catalogStore'
 import { createLocalPerson } from './didPairing'
 import { DAY_MS } from './delegation'
+import { MAX_PROJECT_REACTIONS, validEmoji } from './emoji'
 import { catalogReplica, identityBackend, opfsReplica } from './mistClient'
 import { attachMirror, attachReplicaMirror } from './mirror'
 import { createNetwork } from './network'
@@ -16,8 +17,8 @@ import { createStatsPublisher } from './statsPublisher'
 import { createStatsStore, parseStatsSnapshot, STATS_KEY } from './statsStore'
 import { createCatalogAdapter } from './vault/catalogAdapter'
 import { createSharedVault } from './vault/controllers'
-import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validCid, validGroupFields, validProjectFields } from './wires'
-import type { CatalogRecord, GroupFields, ProjectFields, ProjectRecord, RequestRecord, Role, StatsMetric, StatsRecord, VerifiedRecord } from './wires'
+import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validCid, validGroupFields, validProfileLinks, validProjectFields } from './wires'
+import type { CatalogRecord, GroupFields, ProfileLink, ProjectFields, ProjectRecord, ReactionRecord, RequestRecord, Role, StatsMetric, StatsRecord, VerifiedRecord } from './wires'
 
 const transientIdentity = new Map<string, string>()
 const identityStorage = {
@@ -78,6 +79,7 @@ export async function createRuntime() {
   const offCatalog = store.subscribe(updateCatalog)
   const offRequests = requests.subscribe(emit)
   const offPreferences = preferences.subscribe(emit)
+  const offFavorites = preferences.watchFavorites()
   const offStats = stats.subscribe(emit)
   let statsRollover: ReturnType<typeof setTimeout>
   function scheduleStatsRollover() {
@@ -134,7 +136,7 @@ export async function createRuntime() {
   }
   const statsPublisher = createStatsPublisher({ identity, selfId: () => localPerson.get().id, store: stats, ready: statsMirror.ready, publish })
   /** Undefined keeps the current signed field; empty bio or null avatar clears it. */
-  function writeProfile(did: string, name: string, onlyIfMissing = false, bio?: string, avatarCid?: string | null) {
+  function writeProfile(did: string, name: string, onlyIfMissing = false, bio?: string, avatarCid?: string | null, links?: ProfileLink[]) {
     const operation = profileWrites.then(async () => {
       await mirror.ready
       const eligible = () => !disposed && localPerson.get().id === did && !!current().roles.get(did)
@@ -143,12 +145,14 @@ export async function createRuntime() {
         const previous = catalog.profiles.get(did)
         const nextBio = bio ?? previous?.bio ?? ''
         const nextAvatar = avatarCid === undefined ? previous?.avatarCid : avatarCid ?? undefined
+        const nextLinks = links ?? previous?.links ?? []
         if (previous && (onlyIfMissing || previous.displayName === name && (previous.bio ?? '') === nextBio
-          && previous.avatarCid === nextAvatar)) return
+          && previous.avatarCid === nextAvatar && (previous.links?.length ?? 0) === nextLinks.length
+          && nextLinks.every((link, index) => link.url === previous.links?.[index]?.url && link.label === previous.links?.[index]?.label))) return
         const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
         const wire = await makeWire(identity, {
           type: 'gdmw:profile', displayName: name, ...(nextBio ? { bio: nextBio } : {}),
-          ...(nextAvatar ? { avatarCid: nextAvatar } : {}), updatedAt,
+          ...(nextAvatar ? { avatarCid: nextAvatar } : {}), ...(nextLinks.length ? { links: nextLinks } : {}), updatedAt,
         })
         if (!eligible() || personId(wire) !== did) return
         // A peer may have updated the same profile while this leaf was signing.
@@ -177,14 +181,15 @@ export async function createRuntime() {
     if (name !== preferences.get().displayName?.value) preferences.setName(name)
     if (name) await writeProfile(did, name)
   }
-  async function saveProfile(value: { displayName: string; bio: string; avatarCid?: string | null }) {
+  async function saveProfile(value: { displayName: string; bio: string; avatarCid?: string | null; links?: ProfileLink[] }) {
     const name = value.displayName.trim()
     const bio = value.bio.trim()
     if (!bounded(name, LIMITS.displayName) || !bounded(bio, LIMITS.bio, true)
-      || value.avatarCid != null && !validCid(value.avatarCid)) throw new Error('入力内容を確認してください。')
+      || value.avatarCid != null && !validCid(value.avatarCid)
+      || value.links !== undefined && !validProfileLinks(value.links, true)) throw new Error('入力内容を確認してください。')
     const did = requireMember()
     if (name !== preferences.get().displayName?.value) preferences.setName(name)
-    await writeProfile(did, name, false, bio, value.avatarCid)
+    await writeProfile(did, name, false, bio, value.avatarCid, value.links)
   }
   bootstrapProfile()
   const mcp = createMcpController(preferences, current, emit, { selfId: () => localPerson.get().id, saveProject })
@@ -233,6 +238,7 @@ export async function createRuntime() {
     getSelf: localPerson.get,
     refreshDelegation: localPerson.refresh,
     getCatalog: current,
+    getProjectReactions: (projectId: string) => projectReactions(current(), projectId, localPerson.get().id),
     getNetwork: () => networkView,
     trackProject(projectId: string, metric: StatsMetric) {
       const project = current().projects.get(projectId)
@@ -258,6 +264,9 @@ export async function createRuntime() {
     avatarFor(did: string) {
       return current().profiles.get(did)?.avatarCid
     },
+    linksFor(did: string) {
+      return current().profiles.get(did)?.links
+    },
     saveDisplayName,
     saveProfile,
     getRequests: () => isAdmin(localPerson.get().id) ? pendingRequests(requests.get(), store.get(), current().roles) : [],
@@ -278,6 +287,73 @@ export async function createRuntime() {
     subscribe(cb: () => void) { listeners.add(cb); return () => { listeners.delete(cb) } },
 
     saveProject,
+    async setReaction(projectId: string, emoji: string, active: boolean) {
+      if (!validEmoji(emoji)) throw new Error('入力内容を確認してください。')
+      await mirror.ready
+      const author = requireMember()
+      for (;;) {
+        const check = () => {
+          if (requireMember() !== author || !current().projects.has(projectId)) throw new Error('投稿には承認が必要です。')
+          const own = current().reactions.get(projectId)?.byAuthor.get(author)
+          if (active && !own?.get(emoji)?.active && [...(own?.values() ?? [])].filter(record => record.active).length >= MAX_PROJECT_REACTIONS) {
+            throw new Error('リアクションの上限に達しました。')
+          }
+          // Include over-cap history in the timestamp check as well.
+          let latest: ReactionRecord | undefined
+          for (const record of store.get()) {
+            if (record.type === 'gdmw:reaction' && record.projectId === projectId && record.emoji === emoji
+              && personId(record) === author && (!latest || reactionOrder(record, latest) > 0)) latest = record
+          }
+          return latest
+        }
+        const previous = check()
+        const wire = await makeWire(identity, {
+          type: 'gdmw:reaction', projectId, emoji, active, updatedAt: Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1),
+        })
+        requireSamePerson(wire, author)
+        if (check()?.signature !== previous?.signature) continue
+        publish(wire)
+        return
+      }
+    },
+    async saveReview(projectId: string, text: string, reviewId?: string) {
+      await mirror.ready
+      const author = requireMember()
+      const check = () => {
+        if (requireMember() !== author || !current().projects.has(projectId)) throw new Error('投稿には承認が必要です。')
+        const previous = current().reviews.get(projectId)?.find(record => record.reviewId === reviewId && personId(record) === author)
+        if (reviewId && !previous) throw new Error('このメッセージを編集できません。')
+        return previous
+      }
+      const previous = check()
+      text = text.trim()
+      if (!bounded(text, LIMITS.review)) throw new Error('入力内容を確認してください。')
+      const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
+      const wire = await makeWire(identity, {
+        type: 'gdmw:review', projectId, reviewId: reviewId ?? crypto.randomUUID(), text,
+        createdAt: previous?.createdAt ?? updatedAt, updatedAt,
+      })
+      requireSamePerson(wire, author)
+      if (check()?.signature !== previous?.signature) throw new Error('メッセージが更新されました。')
+      publish(wire)
+    },
+    async deleteReview(projectId: string, reviewId: string, author: string) {
+      await mirror.ready
+      const actor = requireMember()
+      const check = () => {
+        if (requireMember() !== actor || (actor !== author && !isAdmin(actor))) throw new Error('このメッセージを削除できません。')
+        const previous = current().reviews.get(projectId)?.find(record => record.reviewId === reviewId && personId(record) === author)
+        if (!previous) throw new Error('このメッセージを削除できません。')
+        return previous
+      }
+      const previous = check()
+      const wire = await makeWire(identity, {
+        type: 'gdmw:review-delete', projectId, reviewId, author, deletedAt: Math.max(Date.now(), previous.updatedAt),
+      })
+      requireSamePerson(wire, actor)
+      check()
+      publish(wire)
+    },
     async deleteProject(projectId: string) {
       const check = () => {
         const author = requireMember()
@@ -417,7 +493,7 @@ export async function createRuntime() {
       statsPublisher.dispose()
       statsMirror.dispose()
       localPerson.dispose()
-      offCatalog(); offRequests(); offPreferences()
+      offCatalog(); offRequests(); offPreferences(); offFavorites()
       offStats()
       clearTimeout(policyTimer)
       clearTimeout(statsRollover)

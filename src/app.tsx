@@ -4,8 +4,9 @@ import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
 import type { NetworkView } from './lib/network'
 import { createLocalPreferences } from './lib/localPreferences'
+import { createBgmController } from './lib/bgm'
 import type { ProjectRecord } from './lib/wires'
-import { personId } from './lib/wires'
+import { isHttpUrl, personId } from './lib/wires'
 import { isCatalogRoute, useHashRoute } from './hooks/useHashRoute'
 import { BackLink, CopyDid, EmptyState, ErrorText, PersonName } from './components/common'
 import { CatalogPage } from './components/Catalog'
@@ -18,6 +19,8 @@ import { AdminPage } from './components/Admin'
 import { SettingsPage } from './components/Settings'
 import { McpWriteDialog } from './components/McpWriteDialog'
 import { Icon } from './components/Icon'
+import { SoundToggle } from './components/SoundToggle'
+import type { SoundControl } from './components/SoundToggle'
 import { LanguageSwitcher } from './components/LanguageSwitcher'
 import { ToastProvider } from './components/Toast'
 import { ConnectionNotice } from './components/ConnectionNotice'
@@ -25,8 +28,8 @@ import { getInitialLanguage, LanguageContext, persistLanguage, useMessages } fro
 import type { Language } from './i18n'
 import { getTheme, setTheme, subscribeTheme } from './theme'
 
-function Header({ runtime, page, lang, setLang }: {
-  runtime?: Runtime; page: string; lang: Language; setLang(language: Language): void
+function Header({ runtime, page, lang, setLang, sound }: {
+  runtime?: Runtime; page: string; lang: Language; setLang(language: Language): void; sound: SoundControl
 }) {
   const t = useMessages()
   const [theme, updateTheme] = useState(getTheme)
@@ -50,17 +53,22 @@ function Header({ runtime, page, lang, setLang }: {
       </a>
       <div class="header-controls">
         <LanguageSwitcher value={lang} label={t.language} onChange={setLang} />
-        <button class="icon-button theme-toggle" type="button" aria-label={themeLabel} data-tooltip={themeLabel}
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
+        <div class="header-icon-controls">
+          <button class="icon-button theme-toggle" type="button" aria-label={themeLabel} data-tooltip={themeLabel}
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
+          <SoundToggle {...sound} />
+        </div>
       </div>
       <div class="app-controls">
         {showConnectionStatus && <span class="network" role="status" data-status={network.status} data-tooltip={statusLabel}>
           <span class="status-dot" aria-hidden="true" /><span aria-hidden="true">{network.peers}</span><span class="sr-only">{statusLabel}</span>
         </span>}
         {self && (name || role
-          ? <PersonName did={self.id} name={name} avatarCid={runtime?.avatarFor(self.id)} delegated={!!self.delegation} />
+        ? <PersonName did={self.id} name={name} avatarCid={runtime?.avatarFor(self.id)} links={runtime?.linksFor(self.id)} delegated={!!self.delegation} />
           : <CopyDid did={self.id} delegated={!!self.delegation} compact />)}
         <nav class="app-nav" aria-label={t.navigation}>
+          <a class="icon-button" href="#/favorites" aria-current={page === 'favorites' ? 'page' : undefined}
+            aria-label={t.favorites} data-tooltip={t.favorites}><Icon name="bookmark" /></a>
           <a class="icon-button nav-groups" href="#/groups" aria-current={page.startsWith('group') ? 'page' : undefined}
             aria-label={groupsLabel} data-tooltip={groupsLabel}><Icon name="users" />{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}</a>
           {role && <a class="icon-button" href="#/new" aria-current={page === 'new' ? 'page' : undefined}
@@ -79,9 +87,25 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
   route: ReturnType<typeof useHashRoute>; runtime?: Runtime; failed: boolean; lang: Language; setLang(language: Language): void
 }) {
   const t = useMessages()
+  const [soundPreferences] = useState(createLocalPreferences)
+  const [soundEnabled, setSoundEnabled] = useState(() => soundPreferences.get().soundEnabled?.value ?? true)
+  const [soundPulse, setSoundPulse] = useState(false)
+  const bgm = useRef<ReturnType<typeof createBgmController>>()
+  useLayoutEffect(() => {
+    const off = soundPreferences.subscribe(() => setSoundEnabled(soundPreferences.get().soundEnabled?.value ?? true))
+    const unwatch = soundPreferences.watchSound()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const controller = createBgmController(() => {
+      if (!soundPreferences.markBgmHintShown()) return
+      setSoundPulse(true)
+      timer = setTimeout(() => setSoundPulse(false), 2000)
+    })
+    bgm.current = controller
+    return () => { off(); unwatch(); clearTimeout(timer); controller.dispose(); bgm.current = undefined }
+  }, [soundPreferences])
   const catalogRoute = isCatalogRoute(route)
   // A project opened from a person, group or tag page keeps that page behind the dialog.
-  const ownBackground = route.page === 'person' || route.page === 'group' || route.page === 'tag' ? `${route.page}:${route.id}` : undefined
+  const ownBackground = route.page === 'favorites' ? 'favorites:' : route.page === 'person' || route.page === 'group' || route.page === 'tag' ? `${route.page}:${route.id}` : undefined
   const [savedBackground, setSavedBackground] = useState(ownBackground)
   const background = ownBackground ?? (route.page === 'detail' ? savedBackground : undefined)
   if (background !== savedBackground) setSavedBackground(background)
@@ -121,6 +145,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
       case 'person':
       case 'group':
       case 'tag':
+      case 'favorites':
       case 'catalog':
       case 'detail': content = backgroundPage === 'person'
         ? <PersonPage did={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
@@ -128,8 +153,12 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
           ? <GroupPage groupId={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
           : backgroundPage === 'tag'
             ? <TagPage tag={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
-            : <CatalogPage projects={catalog.projects} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor}
-            trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
+            : backgroundPage === 'favorites'
+              ? <CatalogPage runtime={runtime} projects={new Map([...catalog.projects].filter(([id]) => runtime.preferences.getFavorites().has(id)))}
+                displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor}
+                trackProject={runtime.trackProject} impressionsActive={!nextModalId} label={t.favorites} emptyMessage={t.noFavorites} />
+              : <CatalogPage runtime={runtime} projects={catalog.projects} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor}
+                trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
       case 'groups': content = <GroupsPage runtime={runtime} />; break
       case 'group-new': content = role ? <GroupForm runtime={runtime} />
         : <EmptyState message={t.groups.needsMember}><BackLink href="#/groups" label={t.groups.all} /></EmptyState>; break
@@ -146,18 +175,27 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
       default: content = denied
     }
   }
+  // Tie playback to the route, not the exit animation of the native dialog.
+  const bgmUrl = detailId && project?.projectId === detailId && isHttpUrl(project.bgmUrl) ? project.bgmUrl : undefined
+  useLayoutEffect(() => { bgm.current?.set(bgmUrl, soundEnabled) }, [bgmUrl, soundEnabled])
+  const sound: SoundControl = { enabled: soundEnabled, pulse: soundPulse, toggle() {
+    const enabled = !soundEnabled
+    soundPreferences.setSoundEnabled(enabled)
+    // Start in the actual click handler when a browser requires a gesture.
+    bgm.current?.set(bgmUrl, enabled)
+  } }
   return <ToastProvider connectionNotice={<ConnectionNotice status={runtime?.getNetwork().status} failed={failed} />}>
     <a class="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()
       main.current?.focus({ preventScroll: true })
       main.current?.scrollIntoView({ block: 'start' })
     }}>{t.skip}</a>
-    <Header runtime={runtime} page={route.page} lang={lang} setLang={setLang} />
+    <Header runtime={runtime} page={route.page} lang={lang} setLang={setLang} sound={sound} />
     <main id="main-content" tabIndex={-1} class="site-shell" ref={main}>
       <div class="route-view" key={routeKey}>{content}</div>
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
-      project={project} runtime={runtime} failed={failed} onExit={removeModal} />}
+      project={project} runtime={runtime} failed={failed} onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}
     {mcpApproval && <McpWriteDialog key={mcpApproval.approvalId} approval={mcpApproval}
       onClose={accepted => runtime?.mcp.decide(mcpApproval, accepted)} />}
     <footer class="site-shell site-footer">

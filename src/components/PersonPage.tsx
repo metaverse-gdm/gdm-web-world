@@ -18,6 +18,7 @@ export function PersonPage({ did, runtime, impressionsActive }: { did: string; r
   const name = runtime.displayNameFor(did)
   const bio = runtime.bioFor(did)
   const avatarCid = runtime.avatarFor(did)
+  const links = runtime.linksFor(did)
   const own = self.id === did
   const canEdit = own && !!catalog.roles.get(did)
   const groups = [...catalog.groups.values()].filter(group => group.members.includes(did))
@@ -28,13 +29,14 @@ export function PersonPage({ did, runtime, impressionsActive }: { did: string; r
     <section class="person-profile" aria-labelledby={headingId}>
       <BackLink label={t.allProjects} />
       <div class="panel profile-panel">
-        <ProfileFields key={did} headingId={headingId} name={name} bio={bio} avatarCid={avatarCid} editable={canEdit}
+        <ProfileFields key={did} headingId={headingId} name={name} bio={bio} avatarCid={avatarCid} links={links} editable={canEdit}
           onSave={patch => write(async () => {
             if (runtime.getSelf().id !== did || !runtime.getCatalog().roles.get(did)) throw new Error(t.denied)
             const displayName = patch.name ?? runtime.displayNameFor(did)
             if (!displayName) throw new Error(t.profileNameFirst)
             await runtime.saveProfile({ displayName, bio: patch.bio ?? runtime.bioFor(did) ?? '',
-              ...(patch.avatarCid !== undefined ? { avatarCid: patch.avatarCid } : {}) })
+              ...(patch.avatarCid !== undefined ? { avatarCid: patch.avatarCid } : {}),
+              ...(patch.links !== undefined ? { links: patch.links } : {}) })
           })}>
           <CopyDid did={did} delegated={delegated} />
         </ProfileFields>
@@ -48,7 +50,7 @@ export function PersonPage({ did, runtime, impressionsActive }: { did: string; r
       </div>
       <h2 class="person-projects-heading">{t.personProjects}<span class="muted">{projects.size}</span></h2>
     </section>
-    <CatalogPage projects={projects} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor} trackProject={runtime.trackProject}
+    <CatalogPage runtime={runtime} projects={projects} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor} trackProject={runtime.trackProject}
       impressionsActive={impressionsActive} label={t.personProjects} emptyMessage={t.noPersonProjects} />
   </>
 }

@@ -45,16 +45,25 @@ it('builds fields with trimmed titles, summaries and URLs, translations, tags, g
       ja: { title: ' Japanese ', summary: ' Summary ', description: 'Description' },
       zh: { title: ' ', summary: '', description: ' ' },
     },
-    tags: ' First, Second, First ', url: ' https://example.com ', repoUrl: ' https://example.com/repo ',
+    tags: ' First, Second, First ', url: ' https://example.com ', gameUrl: ' https://example.com/game ', repoUrl: ' https://example.com/repo ',
     thumbnailUrl: cover, media: [{ url: 'http://example.com/invalid.png' }, { cid, thumb }], groupId,
   }
   expect(draftToFields(draft, 'en', 'Second, Third')).toEqual({
     title: 'Title', summary: 'Summary', description: '  Markdown  ', lang: 'en',
     translations: { ja: { title: 'Japanese', summary: 'Summary', description: 'Description' } },
-    tags: ['First', 'Second', 'Third'], url: 'https://example.com', repoUrl: 'https://example.com/repo',
+    tags: ['First', 'Second', 'Third'], url: 'https://example.com', gameUrl: 'https://example.com/game', repoUrl: 'https://example.com/repo',
     media: [{ url: cover }, { cid, thumb }], groupId,
   })
   expect(draftToFields(draft, 'en')).not.toHaveProperty('thumbnailUrl')
+})
+
+it('normalizes optional highlights and BGM for publishing and preview, omitting empty values', () => {
+  expect(draftToFields({ ...emptyDraft(), highlights: '  魔法を作る \n\n Hello  ', bgmUrl: ' https://example.com/song.ogg ' }, 'ja')).toMatchObject({
+    highlights: ['魔法を作る', 'Hello'], bgmUrl: 'https://example.com/song.ogg',
+  })
+  const blank = draftToFields({ ...emptyDraft(), highlights: ' \n ', bgmUrl: ' ' }, 'ja')
+  expect(blank).not.toHaveProperty('highlights')
+  expect(blank).not.toHaveProperty('bgmUrl')
 })
 
 it('keeps the explicit original and incomplete translations for validation or preview', () => {

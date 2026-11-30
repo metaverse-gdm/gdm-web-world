@@ -3,8 +3,9 @@ import type { Language } from '../i18n'
 import { mergeTags } from '../components/TagInput'
 import type { Draft } from './localPreferences'
 import { mediaKey } from './media'
+import { splitHighlights } from './highlights'
 import { mergeRecruitmentRoles } from './recruitmentRoles'
-import { LIMITS, validMediaItem } from './wires'
+import { LIMITS, validHighlights, validMediaItem } from './wires'
 import type { MediaItem, ProjectFields, ProjectText } from './wires'
 
 /** Convert the former separate cover into the first gallery entry. */
@@ -38,12 +39,16 @@ export function draftToFields(draft: Draft, primary: Language, pendingTag = '', 
   const [main = { language: primary, text: { title: '', summary: '', description: '' } }, ...others] = filled
   const media = value.media?.filter(item => validMediaItem(item))
   const url = value.url.trim()
+  const gameUrl = value.gameUrl?.trim()
+  const bgmUrl = value.bgmUrl?.trim()
+  const highlights = splitHighlights(value.highlights ?? '')
   const recruitment = value.recruitment?.enabled ? value.recruitment : undefined
   const contact = recruitment?.contact?.trim()
   return {
     ...main.text, lang: main.language,
     translations: others.length ? Object.fromEntries(others.map(({ language, text }) => [language, text])) : undefined,
-    ...(url ? { url } : {}), repoUrl: value.repoUrl.trim() || undefined,
+    ...(url ? { url } : {}), ...(gameUrl ? { gameUrl } : {}), repoUrl: value.repoUrl.trim() || undefined,
+    ...(bgmUrl ? { bgmUrl } : {}), ...(validHighlights(highlights) ? { highlights } : {}),
     tags: mergeTags(mergeTags([], value.tags), pendingTag),
     ...(media?.length ? { media } : {}),
     ...(value.groupId ? { groupId: value.groupId } : {}),

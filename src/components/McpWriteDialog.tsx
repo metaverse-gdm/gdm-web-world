@@ -13,7 +13,8 @@ export function McpWriteDialog({ approval, onClose }: {
   const { before, fields } = approval
   const labels = {
     title: t.title, summary: t.summary, description: t.description, lang: t.postLanguages,
-    translations: m.translations, tags: t.tags, url: t.projectUrl, repoUrl: t.repoUrl,
+    translations: m.translations, tags: t.tags, url: t.projectUrl, gameUrl: t.gameUrl, repoUrl: t.repoUrl,
+    highlights: t.highlights, bgmUrl: t.bgm,
     thumbnailUrl: t.thumbnailUrl, thumbnailCid: t.thumbnail, media: t.projectFormTabs.media,
     groupId: t.group, recruitment: t.recruitment.title,
   }
