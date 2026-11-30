@@ -2,22 +2,21 @@ import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
 import { LIMITS } from '../lib/wires'
-import type { ProfileLink } from '../lib/wires'
+import { profileLimits } from '../lib/identity'
+import type { ProfileLink, ProfilePatch } from '../lib/identity'
 import { Avatar } from './Avatar'
 import { AvatarEditor } from './AvatarEditor'
 import { EditTrigger, InlineTextEdit, useInlineSave } from './InlineProfileEdit'
 import { MarkdownView } from './MarkdownView'
 import { ProfileLinksEditor } from './ProfileLinks'
 
-type ProfilePatch = { name?: string; bio?: string; avatarCid?: string | null; links?: ProfileLink[] }
-
-export function ProfileFields({ headingId, name, bio, avatarCid, links, editable, group = false, onSave, actions, children }: {
-  headingId: string; name?: string; bio?: string; avatarCid?: string; links?: ProfileLink[]; editable: boolean; group?: boolean
+export function ProfileFields({ headingId, name, bio, imageCid, links, editable, group = false, onSave, actions, children }: {
+  headingId: string; name?: string; bio?: string; imageCid?: string; links?: ProfileLink[]; editable: boolean; group?: boolean
   onSave(patch: ProfilePatch): Promise<void>; actions?: ComponentChildren; children?: ComponentChildren
 }) {
   const t = useMessages()
   const [avatarOpen, setAvatarOpen] = useState(false)
-  const [draft, setDraft] = useState(avatarCid)
+  const [draft, setDraft] = useState(imageCid)
   const [uploading, setUploading] = useState(false)
   const avatarAction = useInlineSave()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -25,7 +24,7 @@ export function ProfileFields({ headingId, name, bio, avatarCid, links, editable
   const restoreFocus = useRef(false)
   const nameLabel = group ? t.groups.name : t.displayName
   const bioLabel = group ? t.groups.bio : t.bio
-  const avatar = <Avatar cid={avatarCid} group={group} large />
+  const avatar = <Avatar cid={imageCid} group={group} large />
   const nameContent = <bdi>{name ?? t.unnamedPerson}</bdi>
   useLayoutEffect(() => {
     if (avatarOpen) editor.current?.querySelector<HTMLElement>('input[type="file"]')?.focus()
@@ -44,20 +43,20 @@ export function ProfileFields({ headingId, name, bio, avatarCid, links, editable
       <h1 id={headingId} data-unnamed={!name || undefined}>
         {editable ? <EditTrigger label={t.editField(t.avatar)} buttonRef={trigger} onClick={() => {
           if (avatarOpen) return
-          setDraft(avatarCid)
+          setDraft(imageCid)
           setAvatarOpen(true)
         }}>{avatar}</EditTrigger> : avatar}
         {editable ? <InlineTextEdit value={name ?? ''} label={nameLabel}
-          maxLength={group ? LIMITS.groupName : LIMITS.displayName} required
-          onSave={next => onSave({ name: next })}>{nameContent}</InlineTextEdit> : nameContent}
+          maxLength={group ? LIMITS.groupName : profileLimits.displayName} required
+          onSave={next => onSave({ displayName: next })}>{nameContent}</InlineTextEdit> : nameContent}
       </h1>
       {actions}
     </div>
     {editable && avatarOpen && <form class="form-stack profile-avatar-edit" ref={editor} onSubmit={event => {
       event.preventDefault()
       if (uploading || avatarAction.pending.current) return
-      if (draft === avatarCid) { close(); return }
-      void avatarAction.save(() => onSave({ avatarCid: draft ?? null }), close)
+      if (draft === imageCid) { close(); return }
+      void avatarAction.save(() => onSave({ imageCid: draft ?? null }), close)
     }} onKeyDown={event => {
       if (event.key === 'Escape' && !avatarAction.pending.current && !uploading) {
         event.preventDefault()
@@ -75,7 +74,7 @@ export function ProfileFields({ headingId, name, bio, avatarCid, links, editable
     {children}
     {!group && (editable || bio) && <h2 class="profile-subheading">{bioLabel}</h2>}
     {editable ? <div class={`description profile-bio${group ? '' : ' profile-bio--person'}`}>
-      <InlineTextEdit value={bio ?? ''} label={bioLabel} multiline maxLength={LIMITS.bio}
+      <InlineTextEdit value={bio ?? ''} label={bioLabel} multiline maxLength={group ? LIMITS.bio : profileLimits.bio}
         hint={group ? t.groups.bioHint : t.bioHint}
         onSave={next => onSave({ bio: next })}>
         {bio ? <MarkdownView text={bio} /> : <span class="muted">{group ? t.bioEmpty : t.bioPrompt}</span>}

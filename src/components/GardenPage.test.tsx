@@ -1,0 +1,126 @@
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, expect, it, vi } from 'vitest'
+import { LanguageContext } from '../i18n'
+import { deriveCatalog, projectGroup, projectReactions } from '../lib/catalogStore'
+import { initLastVisit } from '../lib/lastVisit'
+import { createLocalPreferences } from '../lib/localPreferences'
+import type { Runtime } from '../lib/runtime'
+import { makeWire } from '../lib/wires'
+import { approve, identities, PROJECT_ID, upsert } from '../test/fixtures'
+import { CatalogPage } from './Catalog'
+import { GardenPage } from './GardenPage'
+
+let host: HTMLDivElement | undefined
+let stopVisit: (() => void) | undefined
+afterEach(() => {
+  if (host) { act(() => render(null, host!)); host.remove(); host = undefined }
+  stopVisit?.()
+  stopVisit = undefined
+  localStorage.clear()
+  vi.restoreAllMocks()
+})
+
+async function setup(compact = false) {
+  const [viewer, author, reviewer, dormant] = await identities()
+  const now = Date.now()
+  const records = await Promise.all([
+    approve(viewer, author, 'member', now - 100000),
+    approve(viewer, reviewer, 'member', now - 100000),
+    approve(viewer, dormant, 'member', now - 100000),
+    makeWire(viewer, { type: 'gdmw:profile', displayName: '私', updatedAt: now - 100000 }),
+    makeWire(author, { type: 'gdmw:profile', displayName: '桜', updatedAt: now - 100000 }),
+    makeWire(reviewer, { type: 'gdmw:profile', displayName: '楓', bio: '感想を書くのが好き', updatedAt: now - 100000 }),
+    upsert(viewer, { title: 'My project', tags: [], createdAt: now - 10000, updatedAt: now - 10000 }),
+    ...(['game', 'tool', 'art', undefined, 'game', 'tool', 'art'] as const).map((kind, index) => upsert(author, {
+      projectId: crypto.randomUUID(), title: `${kind ?? 'uncategorized'} ${index}`, tags: [], kind,
+      createdAt: now - 9000 + index * 1000, updatedAt: index === 0 ? now - 2000 : now - 9000 + index * 1000,
+    })),
+    makeWire(reviewer, { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Nice!', createdAt: now - 1000, updatedAt: now - 1000 }),
+  ])
+  const catalog = deriveCatalog(records, [viewer.did], now)
+  const runtime = {
+    getCatalog: () => catalog, getSelf: () => ({ id: viewer.did }),
+    displayNameFor: () => undefined, subscribe: () => () => {}, preferences: createLocalPreferences(),
+    groupFor: (project: Parameters<typeof projectGroup>[1]) => projectGroup(catalog, project),
+    trackProject: vi.fn(), getProjectReactions: (id: string) => projectReactions(catalog, id, viewer.did),
+  } as unknown as Runtime
+  const matchMedia = window.matchMedia.bind(window)
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => {
+    const media = matchMedia(query)
+    if (query === '(max-width: 900px)') vi.spyOn(media, 'matches', 'get').mockReturnValue(compact)
+    return media
+  })
+  stopVisit = initLastVisit()
+  host = document.body.appendChild(document.createElement('div'))
+  return { host, runtime, catalog, reviewer }
+}
+
+it('renders the garden, activity-ordered members, six works and linked notices; expands the feed', async () => {
+  const { runtime, host, reviewer } = await setup()
+  act(() => render(<LanguageContext.Provider value="ja"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  expect(host.querySelector('.garden-hero h1')?.textContent).toBe('楽しさ紡ぐ霧幻庭園')
+  expect(host.querySelector('.garden-hero a.button')?.getAttribute('href')).toBe('#/people')
+  expect(host.querySelector('.garden-presence-chip')?.getAttribute('href')).toBe(`#/u/${reviewer.did}`)
+  expect(host.querySelectorAll('.garden-member-row li')).toHaveLength(4)
+  expect(host.querySelector('.garden-member-row .garden-member-name')?.textContent).toBe('楓')
+  expect(host.querySelectorAll('.work-grid > li')).toHaveLength(6)
+  expect(host.querySelector('.garden-all-works')?.getAttribute('href')).toBe('#/works')
+  expect(host.querySelector('.garden-news h2')?.textContent).toBe('庭園からのお便り')
+  expect(host.querySelector('.garden-narration p')?.textContent).toBe('ようこそ！庭園をのぞいてみよう')
+  expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)
+  const mine = host.querySelector('.garden-feed-item[data-mine="true"]')!
+  expect(mine.textContent).toContain('楓さんから「My project」に感想が届きました')
+  expect(mine.querySelector(`a[href="#/u/${reviewer.did}"]`)).not.toBeNull()
+  expect(mine.querySelector(`a[href="#/p/${PROJECT_ID}"]`)?.textContent).toBe('My project')
+  expect(mine.querySelector('time')?.textContent).toContain('秒前')
+  const toggle = host.querySelector<HTMLButtonElement>('.garden-feed-toggle')!
+  act(() => toggle.click())
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(12)
+  act(() => toggle.click())
+  expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)
+})
+
+it('shares category filters between garden and catalog and keeps unclassified works in All', async () => {
+  const { runtime, host, catalog } = await setup(true)
+  const titles = () => [...host.querySelectorAll('.card-title')].map(card => card.textContent)
+  const selectKind = (label: string) => act(() => [...host.querySelectorAll<HTMLButtonElement>('.kind-tabs button')].find(button => button.textContent === label)!.click())
+  act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(3)
+  selectKind('Game')
+  expect(titles()).toEqual(['game 4', 'game 0'])
+  const sort = host.querySelector<HTMLButtonElement>('.garden-works-toolbar [role="combobox"]')!
+  act(() => sort.click())
+  const sortOptions = document.getElementById(sort.getAttribute('aria-controls')!)!
+  act(() => [...sortOptions.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === 'Updated')!.click())
+  expect(titles()).toEqual(['game 0', 'game 4'])
+  selectKind('Tool')
+  expect(titles()).toEqual(['tool 5', 'tool 1'])
+  selectKind('Art')
+  expect(titles()).toEqual(['art 6', 'art 2'])
+  selectKind('All')
+  expect(titles()).toContain('uncategorized 3')
+  act(() => render(<LanguageContext.Provider value="en"><CatalogPage runtime={runtime} projects={catalog.projects}
+    trackProject={runtime.trackProject} groupFor={runtime.groupFor} impressionsActive /></LanguageContext.Provider>, host))
+  expect(titles()).toContain('uncategorized 3')
+  selectKind('Game')
+  expect(titles()).toEqual(['game 0', 'game 4'])
+  act(() => host.querySelector<HTMLButtonElement>('.filter-toggle')!.click())
+  const input = host.querySelector<HTMLInputElement>('input[type="search"]')!
+  act(() => { input.value = 'game 0'; input.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  expect(titles()).toEqual(['game 0'])
+})
+
+it('keeps the garden welcoming when there are no members, works or notices', async () => {
+  const { host, runtime, catalog } = await setup()
+  catalog.roles.clear()
+  catalog.projects.clear()
+  catalog.approvedAt.clear()
+  act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  expect(host.querySelector('.garden-presence-chip')).toBeNull()
+  expect(host.querySelector('.garden-main .empty-state')?.textContent).toBe('Friends will gather here soon.')
+  expect(host.querySelector('.garden-feed')).toBeNull()
+  expect(host.querySelector('.garden-feed-toggle')).toBeNull()
+  expect(host.querySelector('.garden-works .empty-state')).not.toBeNull()
+})

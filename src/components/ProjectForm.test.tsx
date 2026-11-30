@@ -42,7 +42,7 @@ function setup(project?: ProjectRecord, draft?: Draft) {
   if (draft) preferences.setDraft(project?.projectId ?? 'new', draft)
   const saveProject = vi.fn<Runtime['saveProject']>(async () => PROJECT_ID)
   const runtime = {
-    preferences, saveProject, getSelf: () => ({ id: 'did:key:self' }), getCatalog: () => ({ groups: new Map() }), displayNameFor: () => 'Me', avatarFor: () => undefined,
+    preferences, saveProject, getSelf: () => ({ id: 'did:key:self' }), getCatalog: () => ({ groups: new Map(), profiles: new Map() }), displayNameFor: () => 'Me',
   } as unknown as Runtime
   function Harness() {
     const [, refresh] = useState(0)
@@ -74,6 +74,32 @@ const activePanel = '.post-languages [role="tabpanel"]:not([hidden])'
 const tab = (lang: string) => host.querySelector<HTMLButtonElement>(`[role="tab"][lang="${lang}"]`)!
 const submit = () => act(async () => {
   host.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }))
+})
+
+it('persists the chosen category in a draft and includes it when publishing', async () => {
+  const { preferences, saveProject } = setup(undefined, { ...emptyDraft(), title: 'Title', summary: 'Summary' })
+  const buttons = [...host.querySelectorAll<HTMLButtonElement>('.project-kind-switcher button')]
+  expect(buttons.map(button => button.textContent)).toEqual(['Not set', 'Game', 'Tool', 'Art'])
+  expect(buttons[0].getAttribute('aria-pressed')).toBe('true')
+  act(() => buttons[2].click())
+  expect(buttons[2].getAttribute('aria-pressed')).toBe('true')
+  expect(preferences.get().drafts.new.value?.kind).toBe('tool')
+  expect(createLocalPreferences().get().drafts.new.value?.kind).toBe('tool')
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'tool' }), undefined)
+})
+
+it('loads an explicit category for editing and allows clearing it', async () => {
+  const project = { ...projectFields, projectId: PROJECT_ID, kind: 'art' } as ProjectRecord
+  const { preferences, saveProject } = setup(project)
+  const buttons = [...host.querySelectorAll<HTMLButtonElement>('.project-kind-switcher button')]
+  expect(buttons[3].getAttribute('aria-pressed')).toBe('true')
+  act(() => buttons[0].click())
+  expect(buttons[0].getAttribute('aria-pressed')).toBe('true')
+  expect(preferences.get().drafts[PROJECT_ID].value?.kind).toBeUndefined()
+  await submit()
+  expect(saveProject).toHaveBeenCalledOnce()
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('kind')
 })
 
 it('shows a compact highlights field with a live count of nonempty captions and a growing summary', () => {

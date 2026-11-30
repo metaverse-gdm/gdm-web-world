@@ -16,31 +16,26 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('reveals the full DID, copies it and restores focus on Escape', async () => {
-  const showToast = vi.fn()
-  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
-  act(() => render(<LanguageContext.Provider value="en"><ToastContext.Provider value={showToast}>
-    <PersonName did={did} name="Team Sakura" delegated />
+it('opens a profile popup without the DID and restores focus on Escape', () => {
+  act(() => render(<LanguageContext.Provider value="en"><ToastContext.Provider value={vi.fn()}>
+    <PersonName did={did} name="Team Sakura" />
   </ToastContext.Provider></LanguageContext.Provider>, host))
   const trigger = host.querySelector<HTMLButtonElement>('.person-name-trigger')!
   const popup = document.getElementById(trigger.getAttribute('aria-controls')!)!
   expect(trigger.textContent).toBe('Team Sakura')
-  expect(popup.querySelector('.mistl-badge')?.textContent).toBe('mistl')
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
   expect(popup.hasAttribute('inert')).toBe(true)
 
   act(() => trigger.click())
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   expect(popup.getAttribute('aria-hidden')).toBe('false')
-  expect(popup.querySelector('code')?.textContent).toBe(did)
-  const copyButton = popup.querySelector('button')!
-  copyButton.focus()
-  await act(async () => { copyButton.click() })
-  expect(copy).toHaveBeenCalledExactlyOnceWith(did)
-  expect(showToast).toHaveBeenCalledWith({ message: 'Copied', kind: 'status' })
+  expect(popup.querySelector('code')).toBeNull()
+  expect(popup.textContent).not.toContain(did)
+  const profileLink = popup.querySelector<HTMLAnchorElement>('.person-page-link')!
+  profileLink.focus()
 
   act(() => {
-    copyButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    profileLink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
   })
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
   expect(popup.hasAttribute('inert')).toBe(true)

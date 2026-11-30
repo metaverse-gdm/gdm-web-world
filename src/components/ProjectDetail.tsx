@@ -4,6 +4,7 @@ import { localizedProject } from '../lib/localizedProject'
 import { galleryItemsFor, previewUrlFor } from '../lib/cover'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
+import { getDisplayName, getProfile } from '../lib/identity'
 import type { ProjectFields, ProjectRecord } from '../lib/wires'
 import { isHttpUrl, personId } from '../lib/wires'
 import { useAction } from '../hooks/useAction'
@@ -25,9 +26,9 @@ type Props = { project: ProjectRecord; runtime: Runtime } & (
   { variant?: 'page' } | { variant: 'modal'; titleId: string; onDeleted(): void }
 )
 
-export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, authorAvatarCid, group, titleId,
+export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, authorImageCid, group, titleId,
   headingActions, afterActions, afterDescription, onOpenProject, preview = false }: {
-  fields: ProjectFields; updatedAt: number; authorDid: string; authorName?: string; authorAvatarCid?: string; group?: GroupView
+  fields: ProjectFields; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; group?: GroupView
   titleId?: string; headingActions?: ComponentChildren; afterActions?: ComponentChildren; afterDescription?: ComponentChildren; onOpenProject?(): void; preview?: boolean
 }) {
   const t = useMessages()
@@ -49,7 +50,7 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
     <p class="lead" lang={locale}>{summary}</p>
     <Tags tags={fields.tags} link={!preview} />
     <dl class="project-meta">
-      <div><dt>{t.author}</dt><dd><AuthorLink did={authorDid} name={authorName} avatarCid={authorAvatarCid} link={!preview} /></dd></div>
+      <div><dt>{t.author}</dt><dd><AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} link={!preview} /></dd></div>
       {group && <div><dt>{t.group}</dt><dd><GroupLink group={group} link={!preview} /></dd></div>}
       <div><dt>{t.updated}</dt><dd><DateText at={updatedAt} dateOnly /></dd></div>
     </dl>
@@ -87,7 +88,7 @@ export function ProjectDetail(props: Props) {
   return <article class={variant === 'modal' ? 'detail' : 'detail content-width'}>
     {variant !== 'modal' && <BackLink />}
     <ProjectDetailBody key={project.projectId} fields={project} updatedAt={project.updatedAt} authorDid={author}
-      authorName={runtime.displayNameFor(author)} authorAvatarCid={runtime.avatarFor(author)} group={group} titleId={variant === 'modal' ? props.titleId : undefined}
+      authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} group={group} titleId={variant === 'modal' ? props.titleId : undefined}
       onOpenProject={() => runtime.trackProject(project.projectId, 'click')}
       headingActions={(edit || remove) && <div class="actions">
         {edit && <a class="icon-button" href={`#/edit/${project.projectId}`} aria-label={t.edit} data-tooltip={t.edit}><Icon name="edit" /></a>}

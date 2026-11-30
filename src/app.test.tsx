@@ -34,6 +34,11 @@ let finePointer: boolean
 const dialog = () => host.querySelector<HTMLDialogElement>('.project-dialog')!
 const card = () => host.querySelector<HTMLAnchorElement>('.card-title')!
 const filters = () => host.querySelector<HTMLElement>('.filters')!
+const accountButton = () => host.querySelector<HTMLButtonElement>('.header-avatar')!
+const accountMenu = () => host.querySelector<HTMLElement>('.header-menu')!
+function openAccountMenu() {
+  if (accountMenu().hidden) act(() => accountButton().click())
+}
 
 beforeEach(async () => {
   finePointer = true
@@ -45,7 +50,7 @@ beforeEach(async () => {
     return media
   })
   localStorage.setItem('gdm-world:language', 'en')
-  history.replaceState(null, '', '#/')
+  history.replaceState(null, '', '#/works')
   host = document.body.appendChild(document.createElement('div'))
   project = await upsert(await createDidIdentity(), { title: 'Train timetable', thumbnailUrl: 'https://example.com/train.png' })
   projects = new Map([[PROJECT_ID, project]])
@@ -62,7 +67,8 @@ afterEach(() => {
 async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public',
   groupsFor: (self: string) => Map<string, GroupView> = () => new Map(), avatarCid?: string,
   initialLinks?: Parameters<Runtime['saveProfile']>[0]['links']) {
-  let refresh: () => void
+  const listeners = new Set<() => void>()
+  const refresh = () => listeners.forEach(listener => listener())
   const deleteProject = vi.fn(async () => {
     projects = new Map()
     refresh()
@@ -118,7 +124,9 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   vi.mocked(createRuntime).mockResolvedValue({
     identity: { did: id },
     getSelf: () => ({ id }),
-    getCatalog: () => ({ projects, roles, groups, reviews }),
+    getCatalog: () => ({ projects, roles, groups, reviews, approvedAt: new Map(), groupMemberships: new Map(), reactions: new Map(), statuses: new Map(), profiles: new Map([[project.fromId, {
+      displayName: profileName, bio: profileBio, avatarCid, links: profileLinks, updatedAt: 20,
+    }]]) }),
     getProjectReactions: (projectId: string) => reactions.get(projectId) ?? [],
     setReaction,
     saveReview,
@@ -127,14 +135,12 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     setGroupMembership,
     getNetwork: () => network,
     displayNameFor: (did: string) => did === project.fromId ? profileName : undefined,
-    bioFor: (did: string) => did === project.fromId ? profileBio : undefined,
-    avatarFor: (did: string) => did === project.fromId ? avatarCid : undefined,
-    linksFor: (did: string) => did === project.fromId ? profileLinks : undefined,
     saveProfile,
     saveGroup,
     subscribe(listener: () => void) {
-      refresh = listener
-      return preferences.subscribe(listener)
+      listeners.add(listener)
+      const off = preferences.subscribe(listener)
+      return () => { listeners.delete(listener); off() }
     },
     dispose: () => {},
     preferences,
@@ -177,6 +183,100 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
 function press(target: HTMLElement) {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
 }
+
+it('navigates between the garden, works, people and the existing groups directory', async () => {
+  history.replaceState(null, '', '#/')
+  await setup('author')
+  const nav = () => host.querySelector('.site-header .primary-nav')!
+  expect(host.querySelector('.garden-hero h1')?.textContent).toBe('Misty Garden')
+  expect(nav().querySelector('[aria-current="page"]')?.textContent).toBe('Garden')
+  const opener = card()
+  act(() => opener.click())
+  expect(dialog().open).toBe(true)
+  expect(card()).toBe(opener)
+  act(() => dialog().querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click())
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(location.hash).toBe('#/')
+  expect(card()).toBe(opener)
+  act(() => nav().querySelector<HTMLAnchorElement>('a[href="#/works"]')!.click())
+  await vi.waitFor(() => expect(filters()).toBeTruthy())
+  expect(host.querySelector('.garden-hero')).toBeNull()
+  expect(nav().querySelector('[aria-current="page"]')?.textContent).toBe('Works')
+  act(() => nav().querySelector<HTMLAnchorElement>('a[href="#/people"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.people-grid .garden-member-name')?.textContent).toBe('Team Sakura'))
+  expect(host.querySelector('.garden-member-bio')?.textContent).toBe('We make **games**.')
+  expect(nav().querySelector('[aria-current="page"]')?.textContent).toBe('People')
+  act(() => host.querySelector<HTMLAnchorElement>('.directory-switcher a[href="#/groups"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.groups-page')).toBeTruthy())
+  expect(host.querySelector('.directory-switcher [aria-current="page"]')?.getAttribute('href')).toBe('#/groups')
+})
+
+it('consolidates account actions with a profile link, invitation badge and keyboard/outside dismissal', async () => {
+  await setup('admin', self => circle([self]))
+  const trigger = accountButton()
+  const menu = accountMenu()
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  expect(trigger.getAttribute('aria-controls')).toBe(menu.id)
+  expect(trigger.querySelector('.avatar svg')).not.toBeNull()
+  expect(trigger.querySelector('.nav-dot')).not.toBeNull()
+  expect(menu.hidden).toBe(true)
+  expect(host.querySelector('.app-controls > a[href="#/new"]')).not.toBeNull()
+  expect(host.querySelector('.app-controls > a[href="#/favorites"]')).not.toBeNull()
+  openAccountMenu()
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(menu.hidden).toBe(false)
+  expect(document.activeElement).toBe(menu.querySelector('.header-profile-link'))
+  expect(menu.querySelector('a[href="#/admin"]')).not.toBeNull()
+  expect(menu.querySelector('a[href="#/groups"] .nav-dot')).not.toBeNull()
+  expect(menu.querySelector('a[href="#/favorites"]')).not.toBeNull()
+  expect(menu.querySelector('.identity')).toBeNull()
+  act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(menu.hidden).toBe(true)
+  expect(document.activeElement).toBe(trigger)
+  openAccountMenu()
+  act(() => host.querySelector<HTMLElement>('main')!.click())
+  expect(menu.hidden).toBe(true)
+  expect(document.activeElement).toBe(trigger)
+  openAccountMenu()
+  act(() => card().focus())
+  expect(menu.hidden).toBe(true)
+  openAccountMenu()
+  await act(async () => menu.querySelector<HTMLAnchorElement>('a[href="#/settings"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.developer-settings')).not.toBeNull())
+  expect(menu.hidden).toBe(true)
+})
+
+it('keeps profile and post permissions unchanged for a visitor without a profile', async () => {
+  await setup()
+  expect(accountButton().querySelector('.avatar svg')).not.toBeNull()
+  expect(host.querySelector('.site-header a[href="#/new"]')).toBeNull()
+  openAccountMenu()
+  expect(accountMenu().querySelector('a[href="#/admin"]')).toBeNull()
+  expect(accountMenu().querySelector('.identity')).toBeNull()
+  expect(accountMenu().querySelector('.header-status')).toBeNull()
+})
+
+it('opens the status editor from the account menu for approved members and returns focus on Escape', async () => {
+  await setup('author')
+  openAccountMenu()
+  const row = accountMenu().querySelector<HTMLButtonElement>('.header-menu-profile .header-status')!
+  expect(row.textContent).toBe('Set a status')
+  act(() => row.click())
+  expect(accountMenu().hidden).toBe(true)
+  const editor = host.querySelector<HTMLDialogElement>('dialog.status-dialog')!
+  expect(editor.open).toBe(true)
+  act(() => { editor.dispatchEvent(new Event('cancel', { cancelable: true })) })
+  expect(host.querySelector('dialog.status-dialog')).toBeNull()
+  expect(document.activeElement).toBe(accountButton())
+})
+
+it('opens a legacy home search hash in the works catalog', async () => {
+  history.replaceState(null, '', '#/?q=missing')
+  await setup()
+  expect(filters().querySelector('input')?.value).toBe('missing')
+  expect(card()).toBeNull()
+  expect(host.querySelector('.garden-hero')).toBeNull()
+})
 
 // Reduced motion (forced in this file) shows one caption at a time, each for at
 // least 4.2 s, and the shuffled bag visits every item within two captions.
@@ -504,11 +604,13 @@ it('plays detail BGM only, shares the sound toggle with the modal, and pulses on
   project = { ...project, bgmUrl: 'https://example.com/song.mp3' }
   projects = new Map([[PROJECT_ID, project]])
   await setup()
-  const headerToggle = () => host.querySelector<HTMLButtonElement>('.header-controls .sound-toggle')!
+  openAccountMenu()
+  const headerToggle = () => accountMenu().querySelector<HTMLButtonElement>('.sound-toggle')!
   const modalToggle = () => dialog().querySelector<HTMLButtonElement>('.sound-toggle')!
   expect(headerToggle().getAttribute('aria-label')).toBe('Turn sound off')
   expect(play).not.toHaveBeenCalled()
   act(() => headerToggle().click())
+  act(() => accountButton().click())
   expect(createLocalPreferences().get().soundEnabled?.value).toBe(false)
   await act(async () => card().click())
   expect(play).not.toHaveBeenCalled()
@@ -519,6 +621,7 @@ it('plays detail BGM only, shares the sound toggle with the modal, and pulses on
     await act(async () => { modalToggle().click(); await vi.advanceTimersByTimeAsync(0) })
     expect(play).toHaveBeenCalledOnce()
     expect(headerToggle().dataset.pulse).toBe('true')
+    expect(accountButton().dataset.pulse).toBe('true')
     expect(modalToggle().dataset.pulse).toBe('true')
     expect(createLocalPreferences().get().bgmHintShown?.value).toBe(true)
     act(() => { vi.advanceTimersByTime(2000) })
@@ -530,7 +633,7 @@ it('plays detail BGM only, shares the sound toggle with the modal, and pulses on
     expect(headerToggle().dataset.pulse).toBe('false')
     expect(createLocalPreferences().get().soundEnabled?.value).toBe(true)
     const pauses = pause.mock.calls.length
-    act(() => { location.hash = '#/'; window.dispatchEvent(new HashChangeEvent('hashchange')) })
+    act(() => { location.hash = '#/works'; window.dispatchEvent(new HashChangeEvent('hashchange')) })
     act(() => { vi.advanceTimersByTime(399) })
     expect(pause).toHaveBeenCalledTimes(pauses)
     act(() => { vi.advanceTimersByTime(1) })
@@ -544,6 +647,7 @@ it('applies the ambient size preference to the grid and saves the developer sele
   expect(grid().getAttribute('data-ambient-size')).toBe('wide')
   act(() => preferences.setAmbientSize('compact'))
   expect(grid().getAttribute('data-ambient-size')).toBe('compact')
+  openAccountMenu()
   act(() => host.querySelector<HTMLAnchorElement>('a[href="#/settings"]')!.click())
   await vi.waitFor(() => expect(host.querySelector('.developer-settings')).not.toBeNull())
   const developer = host.querySelector<HTMLDetailsElement>('.developer-settings')!
@@ -554,7 +658,7 @@ it('applies the ambient size preference to the grid and saves the developer sele
   act(() => (Array.from(list.querySelectorAll<HTMLElement>('[role="option"]')).find(option => option.textContent === 'Extra wide')!).click())
   expect(trigger.textContent).toBe('Extra wide')
   expect(createLocalPreferences().get().ambientSize?.value).toBe('extra-wide')
-  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/"]')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/works"]')!.click())
   await vi.waitFor(() => expect(grid()?.getAttribute('data-ambient-size')).toBe('extra-wide'))
 })
 
@@ -630,6 +734,7 @@ it('hides connection status by default and toggles it immediately from developer
   const toggle = () => developerOptions().querySelector<HTMLInputElement>('input[role="switch"]')!
   await setup()
   expect(status()).toBeNull()
+  openAccountMenu()
   act(() => host.querySelector<HTMLAnchorElement>('a[href="#/settings"]')!.click())
   await vi.waitFor(() => expect(developerOptions()).not.toBeNull())
   expect(developerOptions().open).toBe(false)
@@ -675,6 +780,7 @@ it('announces sustained connection loss independently of the developer status di
 
 it('shares the segmented language control between header and form with independent selections', async () => {
   await setup('member')
+  openAccountMenu()
   const headerLanguage = (lang: string) => host.querySelector<HTMLButtonElement>(`.site-header .language-switcher button[lang="${lang}"]`)!
   expect(headerLanguage('en').getAttribute('aria-pressed')).toBe('true')
   expect(headerLanguage('ja').textContent).toBe('JP')
@@ -687,6 +793,7 @@ it('shares the segmented language control between header and form with independe
   expect(formLanguage('zh-Hans').getAttribute('aria-selected')).toBe('true')
   act(() => formLanguage('en').click())
   expect(formLanguage('en').getAttribute('aria-selected')).toBe('true')
+  openAccountMenu()
   expect(headerLanguage('zh-Hans').getAttribute('aria-pressed')).toBe('true')
   act(() => headerLanguage('ja').click())
   expect(headerLanguage('ja').getAttribute('aria-pressed')).toBe('true')
@@ -762,7 +869,7 @@ it('opens the dialog over the existing catalog and returns to the card on backdr
   })
   await vi.waitFor(() => expect(dialog()).toBeNull())
   expect(back).toHaveBeenCalledTimes(1)
-  expect(location.hash).toBe('#/')
+  expect(location.hash).toBe('#/works')
   expect(card()).toBe(opener)
   expect(document.activeElement).toBe(opener)
   expect(search.value).toBe('train')
@@ -798,7 +905,7 @@ it('handles Escape on a deep link and keeps the dialog open until its exit anima
   act(() => { modal.dispatchEvent(cancel) })
 
   expect(cancel.defaultPrevented).toBe(true)
-  expect(location.hash).toBe('#/')
+  expect(location.hash).toBe('#/works')
   expect(history.length).toBe(historyLength)
   expect(back).not.toHaveBeenCalled()
   expect(modal.open).toBe(true)
@@ -826,7 +933,7 @@ it('updates a missing deep-linked project when it arrives and closes with the ic
 
   await act(async () => modal.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click())
   await vi.waitFor(() => expect(dialog()).toBeNull())
-  expect(location.hash).toBe('#/')
+  expect(location.hash).toBe('#/works')
 })
 
 it('closes to the catalog after a successful delete', async () => {
@@ -838,7 +945,7 @@ it('closes to the catalog after a successful delete', async () => {
   await act(async () => confirm.close('confirm'))
   await vi.waitFor(() => expect(dialog()).toBeNull())
   expect(deleteProject).toHaveBeenCalledExactlyOnceWith(PROJECT_ID)
-  expect(location.hash).toBe('#/')
+  expect(location.hash).toBe('#/works')
   expect(card()).toBeNull()
 })
 
@@ -1292,6 +1399,8 @@ it('links a grouped project to its group page and lets an invitee join from ther
   project = await upsert(await createDidIdentity(), { title: 'Train timetable', groupId: GROUP_ID })
   projects = new Map([[PROJECT_ID, project]])
   const { setGroupMembership } = await setup('member', self => circle([self]))
+  expect(accountButton().querySelector('.nav-dot')).not.toBeNull()
+  openAccountMenu()
   const nav = host.querySelector<HTMLAnchorElement>('.nav-groups')!
   expect(nav.querySelector('.nav-dot')).not.toBeNull()
   const link = host.querySelector<HTMLAnchorElement>('.work-meta .group-link')!

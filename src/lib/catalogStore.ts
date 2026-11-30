@@ -1,10 +1,10 @@
-import { computeAuthorizations } from './authz'
+import { computeAuthorizations, computeAuthorizationState } from './authz'
 import { MAX_PROJECT_REACTIONS } from './emoji'
 import { compareStrings } from './wireSign'
 import { personId } from './wires'
 import type {
   CatalogRecord, DeleteRecord, GroupDeleteRecord, GroupRecord, MembershipRecord, PolicyRecord, ProfileRecord, ProjectRecord, Role,
-  ReactionRecord, ReviewRecord, ReviewDeleteRecord,
+  ReactionRecord, ReviewRecord, ReviewDeleteRecord, StatusRecord,
 } from './wires'
 
 export function mergeRecords<T extends { signature: string }>(left: readonly T[], right: readonly T[]): T[] {
@@ -33,13 +33,18 @@ export type GroupView = { record: GroupRecord; owner: string; members: string[];
 
 export type Catalog = {
   roles: Map<string, Role | null>
+  /** Current effective grant timestamp; root admins have no signed approval. */
+  approvedAt: Map<string, number>
   projects: Map<string, ProjectRecord>
   owners: Map<string, ProjectRecord>
   tombstones: Map<string, DeleteRecord>
   profiles: Map<string, ProfileRecord>
   groups: Map<string, GroupView>
+  groupMemberships: Map<string, MembershipRecord>
   reactions: Map<string, ProjectReactionHistory>
   reviews: Map<string, ReviewRecord[]>
+  /** Each approved person's latest status record; it may be a clear or already expired. */
+  statuses: Map<string, StatusRecord>
 }
 
 type ProjectReactionHistory = {
@@ -132,6 +137,7 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
   const reactionRecords: ReactionRecord[] = []
   const reviewRecords: ReviewRecord[] = []
   const reviewDeletes: ReviewDeleteRecord[] = []
+  const statuses = new Map<string, StatusRecord>()
   for (const record of records) {
     switch (record.type) {
       case 'gdmw:approval':
@@ -143,6 +149,12 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
       case 'gdmw:reaction': reactionRecords.push(record); break
       case 'gdmw:review': reviewRecords.push(record); break
       case 'gdmw:review-delete': reviewDeletes.push(record); break
+      case 'gdmw:status': {
+        const did = personId(record)
+        const previous = statuses.get(did)
+        if (!previous || (record.setAt - previous.setAt || compareStrings(record.signature, previous.signature)) > 0) statuses.set(did, record)
+        break
+      }
       case 'gdmw:group-membership': {
         const key = `${record.groupId} ${personId(record)}`
         const previous = memberships.get(key)
@@ -159,8 +171,9 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
     }
   }
 
-  const roles = computeAuthorizations(policy, roots, now)
+  const { roles, approvedAt } = computeAuthorizationState(policy, roots, now)
   for (const did of profiles.keys()) if (!roles.get(did)) profiles.delete(did)
+  for (const did of statuses.keys()) if (!roles.get(did)) statuses.delete(did)
   const historicallyEligible = new Set(policy.filter(record => record.type === 'gdmw:approval').map(record => record.subject))
   const historicalRoles = new Map<number, ReturnType<typeof computeAuthorizations>>()
   const roleAt: RoleAt = (did, at) => {
@@ -175,6 +188,7 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
 
   const { owners, live: projects, tombstones } = resolveOwned(upserts, deletes, record => record.projectId, roles, roleAt)
   const groups = new Map<string, GroupView>()
+  const groupMemberships = new Map<string, MembershipRecord>()
   for (const [id, record] of resolveOwned(groupUpserts, groupDeletes, record => record.groupId, roles, roleAt).live) {
     const owner = personId(record)
     const members = [owner]
@@ -182,7 +196,10 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
     const declined: string[] = []
     for (const did of record.members) {
       if (did === owner || !roles.get(did)) continue
-      const joined = memberships.get(`${id} ${did}`)?.joined
+      const key = `${id} ${did}`
+      const membership = memberships.get(key)
+      if (membership) groupMemberships.set(key, membership)
+      const joined = membership?.joined
       const list = joined ? members : joined === false ? declined : invited
       list.push(did)
     }
@@ -230,7 +247,7 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
   for (const record of [...latestReviews.values()].sort((a, b) => b.createdAt - a.createdAt || compareStrings(a.signature, b.signature))) {
     push(reviews, record.projectId, record)
   }
-  return { roles, projects, owners, tombstones, profiles, groups, reactions, reviews }
+  return { roles, approvedAt, projects, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses }
 }
 
 /** The group a project is shown under, while its author is a current member. */

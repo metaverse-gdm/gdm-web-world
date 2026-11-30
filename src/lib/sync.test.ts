@@ -22,12 +22,13 @@ it('syncs recruiting and legacy project records without dropping the optional re
   expect(receive).toHaveBeenCalledExactlyOnceWith([legacy, recruiting], false)
 })
 
-it('sends game projects and reactions individually to keep legacy sync batches readable', async () => {
+it('sends category/game projects and reactions individually to keep legacy sync batches readable', async () => {
   const [sender, receiver] = await identities()
   const legacy = await upsert(sender)
   const game = await upsert(sender, { rev: 2, updatedAt: 30, gameUrl: 'https://example.com/game' })
+  const categorized = await upsert(sender, { rev: 3, updatedAt: 40, kind: 'art' })
   const reaction = await makeWire(sender, { type: 'gdmw:reaction', projectId: PROJECT_ID, emoji: '👍', active: true, updatedAt: 30 })
-  const records = [legacy, game, reaction]
+  const records = [legacy, game, categorized, reaction]
   const send = vi.fn()
   const sync = createHistorySync({ identity: sender, snapshot: () => records, has: () => false, send, isPeer: () => true, receive: vi.fn() })
   const request = await makeWire(receiver, { type: 'gdmw:sync-want', keys: records.map(record => record.signature) })
@@ -37,6 +38,7 @@ it('sends game projects and reactions individually to keep legacy sync batches r
   expect(send.mock.calls).toEqual([
     ['receiver', expect.objectContaining({ type: 'gdmw:sync-records', records: [legacy] })],
     ['receiver', game],
+    ['receiver', categorized],
     ['receiver', reaction],
   ])
 })

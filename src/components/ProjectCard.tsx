@@ -7,6 +7,7 @@ import { coverFor } from '../lib/cover'
 import { isHttpUrl, personId } from '../lib/wires'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
+import { getDisplayName, getProfile } from '../lib/identity'
 import type { ProjectFields, ProjectRecord } from '../lib/wires'
 import { AuthorLink, DateText, ExternalLink, MistlNote, Tags } from './common'
 import { isMistlSite } from '../lib/mistlSite'
@@ -16,17 +17,17 @@ import { GroupLink } from './Groups'
 import { Thumbnail } from './Thumbnail'
 import { ProjectReactions } from './ProjectReactions'
 
-export function ProjectCard({ project, displayNameFor, avatarFor, group, onOpen, runtime, caption }: {
-  project: ProjectRecord; displayNameFor(did: string): string | undefined; avatarFor?(did: string): string | undefined; group?: GroupView; onOpen(): void; runtime: Runtime
+export function ProjectCard({ project, group, onOpen, runtime, caption }: {
+  project: ProjectRecord; group?: GroupView; onOpen(): void; runtime: Runtime
   caption?: ComponentChildren
 }) {
   const author = personId(project)
   return <ProjectCardView fields={project} projectId={project.projectId} updatedAt={project.updatedAt}
-    authorDid={author} authorName={displayNameFor(author)} authorAvatarCid={avatarFor?.(author)} group={group} onOpen={onOpen} runtime={runtime} caption={caption} />
+    authorDid={author} authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} group={group} onOpen={onOpen} runtime={runtime} caption={caption} />
 }
 
-export function ProjectCardView({ fields, projectId, updatedAt, authorDid, authorName, authorAvatarCid, group, onOpen, runtime, preview = false, caption }: {
-  fields: ProjectFields; projectId?: string; updatedAt: number; authorDid: string; authorName?: string; authorAvatarCid?: string; group?: GroupView
+export function ProjectCardView({ fields, projectId, updatedAt, authorDid, authorName, authorImageCid, group, onOpen, runtime, preview = false, caption }: {
+  fields: ProjectFields; projectId?: string; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; group?: GroupView
   onOpen?(): void; preview?: boolean; runtime?: Runtime; caption?: ComponentChildren
 }) {
   const t = useMessages()
@@ -61,7 +62,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
       <p class="work-meta">
         <DateText at={updatedAt} dateOnly />
         <span class="sr-only">{t.author} </span>
-        <AuthorLink did={authorDid} name={authorName} avatarCid={authorAvatarCid} link={!preview} />
+        <AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} link={!preview} />
         {group && <><span class="sr-only">{t.group} </span><GroupLink group={group} link={!preview} /></>}
         {fields.recruitment && <span class="recruitment-badge" title={t.recruitment.active}>{t.recruitment.active}</span>}
         <MistlNote url={gameUrl ?? url} compact />

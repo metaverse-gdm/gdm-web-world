@@ -5,6 +5,7 @@ import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import type { Catalog, GroupView } from '../lib/catalogStore'
 import { projectGroup } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
+import { getDisplayName, getProfile, listMembers } from '../lib/identity'
 import { compareStrings } from '../lib/wireSign'
 import { LIMITS } from '../lib/wires'
 import { CatalogPage } from './Catalog'
@@ -98,7 +99,7 @@ function GroupCard({ runtime, group }: { runtime: Runtime; group: GroupView }) {
     <p class="work-meta">
       <span>{t.groups.count(group.members.length, projects)}</span>
       <span class="sr-only">{t.groups.owner} </span>
-      <AuthorLink did={group.owner} name={runtime.displayNameFor(group.owner)} avatarCid={runtime.avatarFor(group.owner)} />
+      <AuthorLink did={group.owner} name={getDisplayName(group.owner, runtime)} imageCid={getProfile(group.owner, runtime)?.imageCid} />
     </p>
     {group.record.bio && <div class="group-card-bio"><MarkdownView text={group.record.bio} /></div>}
   </article>
@@ -115,11 +116,11 @@ function MemberList({ runtime, group }: { runtime: Runtime; group: GroupView }) 
   ]
   return <ul class="member-list" aria-label={t.groups.members}>
     {group.members.map(did => <li key={did}>
-      <AuthorLink did={did} name={runtime.displayNameFor(did)} avatarCid={runtime.avatarFor(did)} />
+      <AuthorLink did={did} name={getDisplayName(did, runtime)} imageCid={getProfile(did, runtime)?.imageCid} />
       {did === group.owner && <span class="member-badge">{t.groups.owner}</span>}
     </li>)}
     {pending.map(([did, label]) => <li key={did} data-pending>
-      <AuthorLink did={did} name={runtime.displayNameFor(did)} avatarCid={runtime.avatarFor(did)} /><span class="member-badge member-badge--muted">{label}</span>
+      <AuthorLink did={did} name={getDisplayName(did, runtime)} imageCid={getProfile(did, runtime)?.imageCid} /><span class="member-badge member-badge--muted">{label}</span>
     </li>)}
   </ul>
 }
@@ -142,14 +143,14 @@ export function GroupPage({ groupId, runtime, impressionsActive }: { groupId: st
       <BackLink href="#/groups" label={t.groups.all} />
       <div class="panel profile-panel">
         <ProfileFields key={groupId} headingId={headingId} name={group.record.name} bio={group.record.bio}
-          avatarCid={group.record.avatarCid} editable={owner} group
+          imageCid={group.record.avatarCid} editable={owner} group
           actions={remove && <button type="button" class="icon-button danger" aria-label={t.groups.remove} data-tooltip={t.groups.remove}
             disabled={action.busy} onClick={event => setOpener(event.currentTarget)}><Icon name="trash" /></button>}
           onSave={patch => write(async () => {
             const latest = runtime.getCatalog().groups.get(groupId)?.record
             if (!latest) throw new Error(t.missingGroup)
-            const avatarCid = patch.avatarCid === undefined ? latest.avatarCid : patch.avatarCid
-            await runtime.saveGroup({ name: patch.name ?? latest.name, bio: patch.bio ?? latest.bio ?? '',
+            const avatarCid = patch.imageCid === undefined ? latest.avatarCid : patch.imageCid
+            await runtime.saveGroup({ name: patch.displayName ?? latest.name, bio: patch.bio ?? latest.bio ?? '',
               members: latest.members, ...(avatarCid ? { avatarCid } : {}) }, groupId)
           })} />
         <div class="row-between"><h2 class="profile-subheading">{t.groups.members}<span class="muted">{group.members.length}</span></h2>
@@ -162,7 +163,7 @@ export function GroupPage({ groupId, runtime, impressionsActive }: { groupId: st
       <h2 class="person-projects-heading">{t.groups.projects}<span class="muted">{projects.size}</span></h2>
       {group.members.includes(self) && <p class="muted">{t.groups.projectsHint}</p>}
     </section>
-    <CatalogPage runtime={runtime} projects={projects} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor} trackProject={runtime.trackProject}
+    <CatalogPage runtime={runtime} projects={projects} groupFor={runtime.groupFor} trackProject={runtime.trackProject}
       impressionsActive={impressionsActive} label={t.groups.projects} emptyMessage={t.groups.noProjects} />
     {opener && <ConfirmDialog message={t.groups.confirmRemove} confirm={t.groups.remove} opener={opener} onClose={accepted => {
       setOpener(undefined)
@@ -183,13 +184,11 @@ export function GroupForm({ runtime, group }: { runtime: Runtime; group?: GroupV
   const [selected, setSelected] = useState(() => new Set(group?.record.members ?? []))
   const [avatarCid, setAvatarCid] = useState(group?.record.avatarCid)
   const [uploading, setUploading] = useState(false)
-  const catalog = runtime.getCatalog()
   const self = runtime.getSelf().id
-  const people = useMemo(() => [...catalog.roles]
-    .filter(([did, role]) => role && did !== self)
-    .map(([did]) => ({ did, name: runtime.displayNameFor(did) }))
-    .sort((a, b) => (a.name ?? '￿').localeCompare(b.name ?? '￿', locale) || compareStrings(a.did, b.did)),
-  [catalog.roles, self, runtime, locale])
+  const people = listMembers(runtime)
+    .filter(({ did }) => did !== self)
+    .map(({ did, profile }) => ({ did, name: profile?.displayName ?? getDisplayName(did, runtime), imageCid: profile?.imageCid }))
+    .sort((a, b) => (a.name ?? '￿').localeCompare(b.name ?? '￿', locale) || compareStrings(a.did, b.did))
   const text = query.trim().toLocaleLowerCase(locale)
   const shown = people.filter(({ did, name }) => !text || did.toLowerCase().includes(text) || name?.toLocaleLowerCase(locale).includes(text))
   // Keep invitees who lost their role in the signed list so they reappear if approved again.
@@ -235,7 +234,7 @@ export function GroupForm({ runtime, group }: { runtime: Runtime; group?: GroupV
           </div>
           {shown.length
             ? <ul class="member-options">
-                {shown.map(({ did, name }) => {
+                {shown.map(({ did, name, imageCid }) => {
                   const checked = selected.has(did)
                   const note = status(did)
                   return <li key={did}><label class="check-row">
@@ -245,7 +244,7 @@ export function GroupForm({ runtime, group }: { runtime: Runtime; group?: GroupV
                       else next.delete(did)
                       setSelected(next)
                     }} />
-                    <Avatar cid={runtime.avatarFor(did)} /><span class="member-option-name">{name
+                    <Avatar cid={imageCid} /><span class="member-option-name">{name
                       ? <bdi>{name}</bdi>
                       : <code>{did.slice(0, 15)}…{did.slice(-6)}</code>}</span>
                     {note && <span class="member-badge member-badge--muted">{note}</span>}

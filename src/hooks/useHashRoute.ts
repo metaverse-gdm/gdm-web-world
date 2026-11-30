@@ -3,7 +3,11 @@ import { bounded, LIMITS, validDid, validId } from '../lib/wires'
 import { tagText } from '../lib/tags'
 
 export function readRoute(hash: string) {
-  if (!hash || hash === '#/' || hash === '#') return { page: 'catalog' } as const
+  if (!hash || hash === '#/' || hash === '#') return { page: 'garden' } as const
+  if (hash === '#/works') return { page: 'catalog' } as const
+  // Keep query-bearing links to the former catalog home usable.
+  if (hash.startsWith('#/?') || hash.startsWith('#/works?')) return { page: 'catalog', search: hash.slice(hash.indexOf('?') + 1) } as const
+  if (hash === '#/people') return { page: 'people' } as const
   if (hash === '#/new') return { page: 'new' } as const
   if (hash === '#/admin') return { page: 'admin' } as const
   if (hash === '#/settings') return { page: 'settings' } as const
@@ -27,7 +31,7 @@ export function readRoute(hash: string) {
 }
 
 export function isCatalogRoute({ page }: ReturnType<typeof readRoute>) {
-  return page === 'catalog' || page === 'detail' || page === 'person' || page === 'group' || page === 'tag' || page === 'favorites'
+  return page === 'garden' || page === 'catalog' || page === 'detail' || page === 'person' || page === 'group' || page === 'tag' || page === 'favorites'
 }
 
 export const personHref = (did: string) => `#/u/${did}`
@@ -45,7 +49,7 @@ export function closeProjectRoute(projectId: string) {
   if (location.hash !== hash) return
   if (history.state?.catalogProject === hash) history.back()
   else {
-    history.replaceState(history.state, '', '#/')
+    history.replaceState(history.state, '', '#/works')
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   }
 }

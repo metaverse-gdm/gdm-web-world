@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
 import { profileLinkService } from '../lib/profileLinks'
-import { isHttpUrl, LIMITS, validProfileLinks } from '../lib/wires'
-import type { ProfileLink } from '../lib/wires'
+import { isHttpUrl } from '../lib/wires'
+import { profileLimits, validateProfileLinks } from '../lib/identity'
+import type { ProfileLink } from '../lib/identity'
 import { Icon } from './Icon'
 import { InfoHint } from './InfoHint'
 import { useInlineSave } from './InlineProfileEdit'
@@ -37,7 +38,7 @@ export function ProfileLinksEditor({ links = [], editable, onSave }: {
   const urlInput = useRef<HTMLInputElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
-  const atLimit = links.length >= LIMITS.profileLinks
+  const atLimit = links.length >= profileLimits.links
   const service = draft && isHttpUrl(draft.url.trim()) ? profileLinkService(draft.url.trim()) : undefined
   const draftOpen = draft !== undefined
   const draftIndex = draft?.index
@@ -55,7 +56,7 @@ export function ProfileLinksEditor({ links = [], editable, onSave }: {
     action.setError('')
   }
   function save(next: ProfileLink[], done = () => {}) {
-    if (!validProfileLinks(next, true)) { action.setError(t.invalidUrl); return }
+    if (!validateProfileLinks(next)) { action.setError(t.invalidUrl); return }
     void action.save(() => onSave(next), done)
   }
   function move(index: number, direction: number) {
@@ -97,17 +98,17 @@ export function ProfileLinksEditor({ links = [], editable, onSave }: {
       event.preventDefault()
       const url = draft.url.trim(), label = draft.label.trim()
       if (!isHttpUrl(url)) { action.setError(t.invalidUrl); return }
-      if (label.length > LIMITS.profileLinkLabel) { action.setError(t.profileTooLong(LIMITS.profileLinkLabel)); return }
+      if (label.length > profileLimits.linkLabel) { action.setError(t.profileTooLong(profileLimits.linkLabel)); return }
       const link = { url, ...(label ? { label } : {}) }
       const next = draft.index === undefined ? [...links, link] : links.map((old, index) => index === draft.index ? link : old)
       save(next, closeDraft)
     }} onKeyDown={event => {
       if (event.key === 'Escape' && !action.pending.current) { event.preventDefault(); event.stopPropagation(); closeDraft() }
     }}>
-      <label>URL<input ref={urlInput} type="url" inputMode="url" placeholder="https://" maxLength={LIMITS.url} value={draft.url} disabled={action.busy}
+      <label>URL<input ref={urlInput} type="url" inputMode="url" placeholder="https://" maxLength={profileLimits.linkUrl} value={draft.url} disabled={action.busy}
         onInput={event => { setDraft({ ...draft, url: event.currentTarget.value }); action.setError('') }} /></label>
       {service && <label>{labels.label}<span class="profile-link-label-input"><Icon name={service.icon} />
-        <input placeholder={service.label} maxLength={LIMITS.profileLinkLabel} value={draft.label} disabled={action.busy}
+        <input placeholder={service.label} maxLength={profileLimits.linkLabel} value={draft.label} disabled={action.busy}
           onInput={event => { setDraft({ ...draft, label: event.currentTarget.value }); action.setError('') }} />
       </span></label>}
       <div class="actions">

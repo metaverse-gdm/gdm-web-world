@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 import { useAction } from '../hooks/useAction'
 import { useMessages } from '../i18n'
 import { saveMediaImage } from '../lib/thumbnails'
+import { uploadProfileImage } from '../lib/identity'
 import { Avatar } from './Avatar'
 import { ErrorText } from './common'
 import { FilePicker } from './FilePicker'
@@ -24,7 +25,7 @@ export function AvatarEditor({ cid, group, disabled, onChange, onBusyChange }: {
     onBusyChange(true)
     void upload.run(async () => {
       try {
-        const next = await saveMediaImage(file)
+        const next = await (group ? saveMediaImage(file) : uploadProfileImage(file))
         if (active.current) onChange(next)
       } finally {
         uploading.current = false

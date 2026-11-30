@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'preact/hooks'
 import { ScopeVaultPanel } from '@tik-choco/mistvault/preact'
 import type { VaultLocale } from '@tik-choco/mistvault'
 import type { Runtime } from '../lib/runtime'
+import { getDisplayName, saveDisplayNamePreference } from '../lib/identity'
 import { CATALOG_SCOPE_ID } from '../config'
 import { LanguageContext, useMessages } from '../i18n'
 import type { Language } from '../i18n'
@@ -43,7 +44,7 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
   const lang = useContext(LanguageContext)
   const preferences = runtime.preferences.get()
   const self = runtime.getSelf().id
-  const displayName = preferences.displayName?.value ?? runtime.displayNameFor(self) ?? ''
+  const displayName = preferences.displayName?.value ?? getDisplayName(self, runtime) ?? ''
   const admin = runtime.getCatalog().roles.get(self) === 'admin'
   const [advancedOpen] = useState(() => {
     const open = revealAdvanced || !!runtime.getSelf().expiresSoon
@@ -61,7 +62,7 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
       <div class="profile-subheading">{t.displayName}<InfoHint>{t.displayNameHint}</InfoHint></div>
       <InlineTextEdit key={self} label={t.displayName} maxLength={LIMITS.displayName}
         value={displayName}
-        onSave={name => runtime.saveDisplayName(name)}>
+        onSave={name => saveDisplayNamePreference(name, runtime)}>
         {displayName || t.unnamedPerson}
       </InlineTextEdit>
     </section>

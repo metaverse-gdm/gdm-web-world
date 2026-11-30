@@ -46,6 +46,7 @@ export function draftToFields(draft: Draft, primary: Language, pendingTag = '', 
   const contact = recruitment?.contact?.trim()
   return {
     ...main.text, lang: main.language,
+    ...(value.kind ? { kind: value.kind } : {}),
     translations: others.length ? Object.fromEntries(others.map(({ language, text }) => [language, text])) : undefined,
     ...(url ? { url } : {}), ...(gameUrl ? { gameUrl } : {}), repoUrl: value.repoUrl.trim() || undefined,
     ...(bgmUrl ? { bgmUrl } : {}), ...(validHighlights(highlights) ? { highlights } : {}),

@@ -8,32 +8,35 @@ import { EmptyState } from './common'
 import { Icon } from './Icon'
 import { ProjectGrid } from './ProjectGrid'
 import { Select } from './Select'
+import { matchesKind, ProjectKindTabs } from './ProjectKindTabs'
+import type { KindFilter } from './ProjectKindTabs'
 
-export function CatalogPage({ projects, displayNameFor, avatarFor, groupFor, trackProject, impressionsActive, label, emptyMessage, runtime }: {
-  projects: ReadonlyMap<string, ProjectRecord>; displayNameFor(did: string): string | undefined
-  avatarFor?(did: string): string | undefined
+export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, runtime, initialSearch }: {
+  projects: ReadonlyMap<string, ProjectRecord>
   groupFor(project: ProjectRecord): GroupView | undefined
   trackProject(id: string, metric: StatsMetric): void; impressionsActive: boolean; label?: string; emptyMessage?: string
-  runtime: Runtime
+  runtime: Runtime; initialSearch?: string
 }) {
   const t = useMessages()
   const locale = documentLanguages[useContext(LanguageContext)]
-  const [query, setQuery] = useState('')
+  const params = new URLSearchParams(initialSearch)
+  const [query, setQuery] = useState(() => params.get('q') ?? params.get('query') ?? params.get('search') ?? '')
   const search = useRef<HTMLInputElement>(null)
-  const [tag, setTag] = useState('')
+  const [tag, setTag] = useState(() => params.get('tag') ?? '')
   const [recruitingOnly, setRecruitingOnly] = useState(false)
-  const [sort, setSort] = useState<'createdAt' | 'updatedAt'>('updatedAt')
+  const [sort, setSort] = useState<'createdAt' | 'updatedAt'>(() => params.get('sort') === 'createdAt' ? 'createdAt' : 'updatedAt')
+  const [kind, setKind] = useState<KindFilter>('all')
   const entries = useMemo(() => [...projects.values()], [projects])
   const tags = useMemo(() => [...new Set(entries.flatMap(project => project.tags))].sort((a, b) => a.localeCompare(b, locale)), [entries, locale])
   const tagOptions = useMemo(() => [{ value: '', label: t.allTags }, ...tags.map(value => ({ value, label: value }))], [tags, t.allTags])
   const activeTag = tags.includes(tag) ? tag : ''
-  const shown = useMemo(() => searchProjects(entries, { query, tag: activeTag, sort, locale, recruitingOnly }),
-    [entries, activeTag, query, sort, locale, recruitingOnly])
+  const shown = useMemo(() => searchProjects(entries.filter(project => matchesKind(project, kind)), { query, tag: activeTag, sort, locale, recruitingOnly }),
+    [entries, activeTag, query, sort, locale, recruitingOnly, kind])
   const order = useMemo(() => shown.map(project => project.projectId).join(','), [shown])
   const [expanded, setExpanded] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
   const filterId = useId()
-  const active = !!(query.trim() || activeTag || recruitingOnly || sort !== 'updatedAt')
+  const active = !!(query.trim() || activeTag || recruitingOnly || sort !== 'updatedAt' || kind !== 'all')
   const open = expanded
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
   useEffect(() => {
@@ -56,6 +59,7 @@ export function CatalogPage({ projects, displayNameFor, avatarFor, groupFor, tra
 
   return <>
     <div class="catalog-toolbar">
+      <ProjectKindTabs value={kind} onChange={setKind} />
       {active && <span class="muted">{t.results(shown.length)}</span>}
       <button ref={toggle} type="button" class="icon-button filter-toggle" aria-label={open ? t.hideFilters : t.showFilters}
         data-tooltip={open ? t.hideFilters : t.showFilters} aria-expanded={open} aria-controls={filterId}
@@ -85,12 +89,12 @@ export function CatalogPage({ projects, displayNameFor, avatarFor, groupFor, tra
       </div>
     </div>
     <span class="sr-only" role="status">{t.results(shown.length)}</span>
-    <ProjectGrid projects={shown} order={order} label={label ?? t.catalog} displayNameFor={displayNameFor} avatarFor={avatarFor} groupFor={groupFor}
+    <ProjectGrid projects={shown} order={order} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject} impressionsActive={impressionsActive} runtime={runtime} />
     {shown.length === 0 && (entries.length === 0
       ? <EmptyState message={emptyMessage ?? t.noProjects} />
       : <EmptyState message={t.noMatches}>
-          <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false); setSort('updatedAt') }}>{t.clearFilters}</button>
+          <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false); setSort('updatedAt'); setKind('all') }}>{t.clearFilters}</button>
         </EmptyState>)}
   </>
 }

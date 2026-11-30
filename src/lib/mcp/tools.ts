@@ -2,7 +2,9 @@ import { toolResult } from '@tik-choco/mistlib-mcp/mcp'
 import type { JsonObject, JsonSchema, Provider, ToolDefinition, ToolHandler } from '@tik-choco/mistlib-mcp'
 import { projectGroup } from '../catalogStore'
 import type { Catalog, GroupView } from '../catalogStore'
+import { getProfile } from '../identity'
 import { searchProjects } from '../projectSearch'
+import { explicitProjectKind } from '../projectKind'
 import { compareStrings } from '../wireSign'
 import { LIMITS, personId, validId } from '../wires'
 import type { ProjectRecord } from '../wires'
@@ -47,17 +49,19 @@ function page<T>(entries: readonly T[], args: JsonObject, project: (entry: T) =>
 
 function projectSummary(catalog: Catalog, project: ProjectRecord): JsonObject {
   const group = projectGroup(catalog, project)
+  const kind = explicitProjectKind(project)
   return {
     id: project.projectId, title: project.title, summary: project.summary, tags: project.tags,
     createdAt: project.createdAt, updatedAt: project.updatedAt, recruiting: !!project.recruitment,
     ...(project.lang ? { lang: project.lang } : {}),
+    ...(kind ? { kind } : {}),
     ...(group ? { groupId: group.record.groupId } : {}),
   }
 }
 
 function projectDetail(catalog: Catalog, project: ProjectRecord): JsonObject {
   const authorId = personId(project)
-  const authorName = catalog.profiles.get(authorId)?.displayName
+  const authorName = getProfile(authorId, catalog)?.displayName
   return {
     ...projectSummary(catalog, project), description: project.description,
     authorId, ...(authorName ? { authorName } : {}),
@@ -106,7 +110,7 @@ export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, g
       recruitingOnly: args.recruitingOnly as boolean | undefined, sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
     }), args, project => projectSummary(catalog, project))
   })
-  register('project.get', definition('Get a published project by ID, including its official page (url), playable game URL (gameUrl), and public recruitment information.', schema({
+  register('project.get', definition('Get a published project by ID, including its optional kind, official page (url), playable game URL (gameUrl), and public recruitment information.', schema({
     id: { type: 'string', minLength: 36, maxLength: 36 },
   }, ['id'])), args => {
     if (!validId(args.id)) return error('Invalid project ID')
@@ -138,12 +142,12 @@ export function registerWriteTools(provider: Pick<Provider, 'registerTool'>, get
     }
   }
   const removeCreate = provider.registerTool('project.create', {
-    description: 'Publish a new project after explicit browser confirmation. Title and summary are required; description and tags default to empty. Use url for the official website and gameUrl for the playable game. Media and thumbnail URLs must use HTTPS.',
+    description: 'Publish a new project after explicit browser confirmation. Title and summary are required; description and tags default to empty. Optional kind is game, tool, or art. Use url for the official website and gameUrl for the playable game. Media and thumbnail URLs must use HTTPS.',
     inputSchema: schema(createProperties, ['title', 'summary']), annotations,
   }, handler)
   try {
     const removeUpdate = provider.registerTool('project.update', {
-      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change; null clears an optional field, including url (official website), gameUrl (playable game), and recruitment. Nested objects and arrays replace the whole field.',
+      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change; null clears an optional field, including kind, url (official website), gameUrl (playable game), and recruitment. Nested objects and arrays replace the whole field.',
       inputSchema: { ...schema(updateProperties, ['projectId']), minProperties: 2 },
       annotations: { ...annotations, destructiveHint: true },
     }, handler)

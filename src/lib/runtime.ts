@@ -17,8 +17,11 @@ import { createStatsPublisher } from './statsPublisher'
 import { createStatsStore, parseStatsSnapshot, STATS_KEY } from './statsStore'
 import { createCatalogAdapter } from './vault/catalogAdapter'
 import { createSharedVault } from './vault/controllers'
-import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validCid, validGroupFields, validProfileLinks, validProjectFields } from './wires'
-import type { CatalogRecord, GroupFields, ProfileLink, ProjectFields, ProjectRecord, ReactionRecord, RequestRecord, Role, StatsMetric, StatsRecord, VerifiedRecord } from './wires'
+import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validCid, validGroupFields, validProfileLinks, validProjectFields, validStatusFields } from './wires'
+import type {
+  CatalogRecord, GroupFields, ProfileLink, ProjectFields, ProjectRecord, ReactionRecord, RequestRecord, Role, StatsMetric, StatsRecord,
+  StatusFields, VerifiedRecord,
+} from './wires'
 
 const transientIdentity = new Map<string, string>()
 const identityStorage = {
@@ -310,6 +313,30 @@ export async function createRuntime() {
         const wire = await makeWire(identity, {
           type: 'gdmw:reaction', projectId, emoji, active, updatedAt: Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1),
         })
+        requireSamePerson(wire, author)
+        if (check()?.signature !== previous?.signature) continue
+        publish(wire)
+        return
+      }
+    },
+    /** Signs the member's own status; empty fields clear it. Callers normalize text (see lib/status). */
+    async setStatus(fields: StatusFields) {
+      await mirror.ready
+      const author = requireMember()
+      for (;;) {
+        const check = () => {
+          if (requireMember() !== author) throw new Error('投稿には承認が必要です。')
+          return current().statuses.get(author)
+        }
+        const previous = check()
+        const setAt = Math.max(Date.now(), (previous?.setAt ?? 0) + 1)
+        const value: StatusFields = {
+          ...(fields.preset !== undefined && { preset: fields.preset }),
+          ...(fields.text !== undefined && { text: fields.text }),
+          ...(fields.expiresAt !== undefined && (fields.preset !== undefined || fields.text !== undefined) && { expiresAt: fields.expiresAt }),
+        }
+        if (!validStatusFields(value, setAt)) throw new Error('入力内容を確認してください。')
+        const wire = await makeWire(identity, { ...value, type: 'gdmw:status', setAt })
         requireSamePerson(wire, author)
         if (check()?.signature !== previous?.signature) continue
         publish(wire)

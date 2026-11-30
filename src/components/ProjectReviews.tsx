@@ -3,6 +3,7 @@ import { useAction } from '../hooks/useAction'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
+import { getDisplayName, getProfile } from '../lib/identity'
 import { LIMITS, personId } from '../lib/wires'
 import type { ReviewRecord } from '../lib/wires'
 import { AuthorLink, ConfirmDialog, DateText, ErrorText } from './common'
@@ -76,7 +77,7 @@ function ReviewItem({ runtime, review }: { runtime: Runtime; review: ReviewRecor
   }, [editing])
   return <li class="review-item">
     <div class="review-meta">
-      <AuthorLink did={author} name={runtime.displayNameFor(author)} avatarCid={runtime.avatarFor(author)} />
+      <AuthorLink did={author} name={getDisplayName(author, runtime)} imageCid={getProfile(author, runtime)?.imageCid} />
       <DateText at={review.createdAt} dateOnly />
       {(edit || remove) && <div class="actions review-controls">
         {edit && !editing && <button ref={editButton} type="button" class="icon-button" aria-label={t.editReview} data-tooltip={t.editReview}

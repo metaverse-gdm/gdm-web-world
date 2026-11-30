@@ -4,6 +4,10 @@ import '@tik-choco/mistvault/ui.css'
 import './styles/markdown.css'
 import './styles/app.css'
 import { App } from './app'
+import { initLastVisit } from './lib/lastVisit'
 
 const root = document.getElementById('app')
-if (root) render(<App />, root)
+if (root) {
+  initLastVisit()
+  render(<App />, root)
+}

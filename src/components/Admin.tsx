@@ -3,6 +3,7 @@ import { ROOT_ADMIN_DIDS } from '../config'
 import { messages, useMessages } from '../i18n'
 import { useAction } from '../hooks/useAction'
 import type { Runtime } from '../lib/runtime'
+import { getDisplayName, listMembers } from '../lib/identity'
 import { personId, validDid } from '../lib/wires'
 import type { Role } from '../lib/wires'
 import { BackLink, ConfirmDialog, DateText, ErrorText, PersonName } from './common'
@@ -16,9 +17,8 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
   const [revocation, setRevocation] = useState<{ did: string; opener: HTMLButtonElement }>()
   const requests = runtime.getRequests()
   const leaves = runtime.getKnownLeaves()
-  const approved = [...runtime.getCatalog().roles.entries()]
-    .filter((entry): entry is [string, Role] => entry[1] !== null)
-    .sort(([a], [b]) => Number(ROOT_ADMIN_DIDS.includes(b)) - Number(ROOT_ADMIN_DIDS.includes(a)) || a.localeCompare(b))
+  const approved = listMembers(runtime)
+    .sort(({ did: a }, { did: b }) => Number(ROOT_ADMIN_DIDS.includes(b)) - Number(ROOT_ADMIN_DIDS.includes(a)) || a.localeCompare(b))
 
   return <section class="screen-stack" aria-label={t.admin}>
     <BackLink />
@@ -31,7 +31,7 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
             const person = personId(request)
             return <li key={request.signature}>
               <div class="row-between">
-                <PersonName did={person} name={request.displayName.trim()} delegated={person !== request.fromId} />
+                <PersonName did={person} name={request.displayName.trim()} />
                 <DateText at={request.requestedAt} />
               </div>
               {person !== request.fromId && <div class="muted">{t.browserDid} <code>{request.fromId}</code></div>}
@@ -66,11 +66,11 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
     <section class="panel">
       <h2>{t.approved}</h2>
       {approved.length === 0 ? <p class="muted">{t.noApproved}</p>
-        : <ul class="admin-list">{approved.map(([did, role]) => {
+        : <ul class="admin-list">{approved.map(({ did, role, profile }) => {
           const root = ROOT_ADMIN_DIDS.includes(did)
           return <li class="row-between user-row" key={did}>
             <div><strong>{root ? t.rootAdmin : role === 'admin' ? t.administrator : t.member}</strong>
-          <PersonName did={did} name={runtime.displayNameFor(did)} avatarCid={runtime.avatarFor(did)} links={runtime.linksFor(did)} delegated={leaves.has(did)} />
+          <PersonName did={did} name={getDisplayName(did, runtime)} imageCid={profile?.imageCid} links={profile?.links} />
               {[...leaves.get(did) ?? []].sort().map(leaf => <div key={leaf} class="muted">{t.browserDid} <code>{leaf}</code></div>)}
             </div>
             {!root && <button class="danger" disabled={action.busy}

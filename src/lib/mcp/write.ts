@@ -1,7 +1,8 @@
 import type { ConfirmRequest, JsonObject, ToolContext } from '@tik-choco/mistlib-mcp'
 import type { Catalog } from '../catalogStore'
 import { languages } from '../languages'
-import { LIMITS, personId, validId, validProjectFields } from '../wires'
+import { LIMITS, personId, projectKinds, validId, validProjectFields } from '../wires'
+import { explicitProjectKind } from '../projectKind'
 import type { ProjectFields } from '../wires'
 
 // Provider 0.1.0 has a fixed 30-second call deadline. Deny before that deadline.
@@ -17,6 +18,7 @@ const text = {
 }
 const id = string(36, 36)
 const optional = {
+  kind: { type: 'string', enum: [...projectKinds], description: 'Optional category: game, tool, or art.' },
   lang: { type: 'string', enum: [...languages] },
   translations: { ...object(Object.fromEntries(languages.map(lang => [lang, object(text, Object.keys(text))]))), maxProperties: 2 },
   url: { ...string(LIMITS.url, 1), description: 'Official project website URL (HTTP or HTTPS); opens in a new tab.' },
@@ -38,7 +40,7 @@ export const updateProperties = { projectId: id, ...requiredFields,
 
 export const projectFieldKeys = [...Object.keys(createProperties), 'thumbnailCid'] as (keyof ProjectFields)[]
 export function projectFields(project: ProjectFields): ProjectFields {
-  return Object.fromEntries(projectFieldKeys.filter(key => project[key] !== undefined).map(key => [key, project[key]])) as ProjectFields
+  return Object.fromEntries(projectFieldKeys.filter(key => key === 'kind' ? explicitProjectKind(project) !== undefined : project[key] !== undefined).map(key => [key, project[key]])) as ProjectFields
 }
 
 export type ProjectApproval = {

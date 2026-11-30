@@ -1,6 +1,6 @@
 import { compareStrings, stableStringify } from './wireSign'
 import { MAX_RECENT_EMOJIS, validEmoji } from './emoji'
-import { bounded, hasOnly, isObject, LIMITS, validCid, validDate, validId, validMediaList, validProjectLanguages, validRecruitment } from './wires'
+import { bounded, hasOnly, isObject, LIMITS, validCid, validDate, validId, validMediaList, validProjectKind, validProjectLanguages, validRecruitment } from './wires'
 import type { ProjectFields, ProjectRecruitment, ProjectText } from './wires'
 
 const KEY = 'gdm-world:preferences:v1'
@@ -10,7 +10,7 @@ export type Theme = 'light' | 'dark'
 export type AmbientSize = 'compact' | 'wide' | 'extra-wide'
 export const DEFAULT_AMBIENT_SIZE: AmbientSize = 'wide'
 export type RecruitmentDraft = ProjectRecruitment & { enabled: boolean }
-export type Draft = ProjectText & Pick<ProjectFields, 'lang' | 'translations' | 'thumbnailCid' | 'thumbnailUrl' | 'media' | 'groupId'> & {
+export type Draft = ProjectText & Pick<ProjectFields, 'kind' | 'lang' | 'translations' | 'thumbnailCid' | 'thumbnailUrl' | 'media' | 'groupId'> & {
   url: string; gameUrl?: string; bgmUrl?: string; highlights?: string; repoUrl: string; tags: string
   recruitment?: RecruitmentDraft
 }
@@ -25,7 +25,8 @@ const validAmbientSize = (value: unknown): value is AmbientSize => value === 'co
 const validBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
 const validSlot = (slot: string) => slot === 'new' || validId(slot)
 const validDraft = (value: unknown): value is Draft => isObject(value)
-  && hasOnly(value, ['title', 'summary', 'description', 'lang', 'translations', 'url', 'gameUrl', 'bgmUrl', 'highlights', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment'])
+  && hasOnly(value, ['title', 'summary', 'description', 'kind', 'lang', 'translations', 'url', 'gameUrl', 'bgmUrl', 'highlights', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment'])
+  && (value.kind === undefined || validProjectKind(value.kind))
   && validProjectLanguages(value, true)
   && (value.media === undefined || validMediaList(value.media, true))
   && (value.groupId === undefined || validId(value.groupId))

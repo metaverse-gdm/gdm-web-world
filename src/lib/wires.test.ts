@@ -6,6 +6,7 @@ import type { DidIdentity } from '../crypto/didIdentity'
 import { identities, PROJECT_ID, projectFields, upsert } from '../test/fixtures'
 import { CLOCK_SKEW_MS, DAY_MS } from './delegation'
 import { localizedProject } from './localizedProject'
+import { explicitProjectKind, projectKind } from './projectKind'
 import { isCatalog, isHttpUrl, isRecord, LIMITS, makeWire, readRecord, readWire, recruitmentRoles, validRecruitment } from './wires'
 import { stableStringify, verifyWire } from './wireSign'
 
@@ -16,6 +17,35 @@ const chinese = { title: '列车应用', summary: '查看时刻表', description
 beforeAll(async () => {
   [alice, bob] = await identities()
   signed = await upsert(alice)
+})
+
+describe('project kinds', () => {
+  it('keeps the legacy canonical form and signatures when kind is absent', async () => {
+    expect(signed).not.toHaveProperty('kind')
+    expect(stableStringify({ ...signed, kind: undefined })).toBe(stableStringify(signed))
+    expect(verifyWire(signed)).toBe(true)
+    expect(readRecord(JSON.parse(JSON.stringify(signed)))).toEqual(signed)
+  })
+
+  it.each(['game', 'tool', 'art'] as const)('signs and verifies the explicit kind %s', async kind => {
+    const record = await upsert(alice, { kind })
+    expect(readRecord(JSON.parse(JSON.stringify(record)))).toEqual(record)
+    expect(verifyWire(record)).toBe(true)
+    expect(verifyWire({ ...record, kind: undefined })).toBe(false)
+    expect(projectKind(record)).toBe(kind)
+  })
+
+  it.each(['future-category', null, 100])('accepts but ignores an unknown signed category (%o)', async kind => {
+    const raw = await signWireWithDelegation({ ...signed, kind }, alice)
+    const record = readRecord(JSON.parse(JSON.stringify(raw)))
+    expect(record?.type).toBe('gdmw:project-upsert')
+    if (record?.type !== 'gdmw:project-upsert') throw new Error('Expected project')
+    expect(explicitProjectKind(record)).toBeUndefined()
+    expect(projectKind(record)).toBe('tool')
+    expect(verifyWire(record)).toBe(true)
+    expect(JSON.parse(JSON.stringify(record))).toEqual(raw)
+    expect(readRecord({ ...raw, kind: 'art' })).toBeUndefined()
+  })
 })
 
 describe('project recruitment', () => {

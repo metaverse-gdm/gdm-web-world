@@ -1,0 +1,45 @@
+import type { Catalog } from './catalogStore'
+import { compareStrings } from './wireSign'
+import { personId } from './wires'
+
+type EventBase = { at: number; actor: string; mine?: true }
+export type GardenEvent = EventBase & (
+  | { type: 'project.published' | 'project.updated'; projectId: string }
+  | { type: 'review.added'; projectId: string; reviewId: string }
+  | { type: 'reaction.added'; projectId: string; emoji: string }
+  | { type: 'member.joined' }
+)
+export type GardenFeedOptions = { since?: number; viewerDid?: string; limit?: number }
+
+const eventKey = (event: GardenEvent) => [
+  event.type, event.actor, 'projectId' in event ? event.projectId : '',
+  'reviewId' in event ? event.reviewId : 'emoji' in event ? event.emoji : '',
+].join(' ')
+
+/** Current visible actions, not a replay of superseded revisions or removals.
+ * The lower time bound is exclusive. */
+export function gardenEvents(catalog: Catalog, { since, viewerDid, limit }: GardenFeedOptions = {}): GardenEvent[] {
+  const events: GardenEvent[] = []
+  function add(event: GardenEvent) {
+    if (event.actor !== viewerDid && catalog.roles.get(event.actor) && (since === undefined || event.at > since)) events.push(event)
+  }
+  for (const project of catalog.projects.values()) {
+    const actor = personId(project)
+    if (!catalog.roles.get(actor)) continue
+    const { projectId, createdAt, updatedAt } = project
+    add({ type: 'project.published', at: createdAt, actor, projectId })
+    if (updatedAt > createdAt) add({ type: 'project.updated', at: updatedAt, actor, projectId })
+    const concern = actor === viewerDid ? { mine: true as const } : {}
+    for (const review of catalog.reviews.get(projectId) ?? []) {
+      add({ type: 'review.added', at: review.createdAt, actor: personId(review), projectId, reviewId: review.reviewId, ...concern })
+    }
+    for (const records of catalog.reactions.get(projectId)?.byAuthor.values() ?? []) {
+      for (const reaction of records.values()) {
+        if (reaction.active) add({ type: 'reaction.added', at: reaction.updatedAt, actor: personId(reaction), projectId, emoji: reaction.emoji, ...concern })
+      }
+    }
+  }
+  for (const [actor, at] of catalog.approvedAt) add({ type: 'member.joined', at, actor })
+  events.sort((a, b) => b.at - a.at || compareStrings(eventKey(a), eventKey(b)))
+  return limit === undefined ? events : events.slice(0, Math.max(0, limit))
+}

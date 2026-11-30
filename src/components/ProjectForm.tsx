@@ -2,18 +2,20 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 
 import { documentLanguages, LanguageContext, languageNames, languages, useMessages } from '../i18n'
 import type { Language } from '../i18n'
 import type { Runtime } from '../lib/runtime'
+import { getDisplayName, getProfile } from '../lib/identity'
 import { emptyDraft } from '../lib/localPreferences'
 import type { Draft } from '../lib/localPreferences'
 import { draftToFields, foldLegacyCover } from '../lib/draftMedia'
 import { previewUrlFor } from '../lib/cover'
-import { isHttpUrl, LIMITS, validHighlights } from '../lib/wires'
+import { isHttpUrl, LIMITS, projectKinds, validHighlights } from '../lib/wires'
+import { explicitProjectKind } from '../lib/projectKind'
 import { splitHighlights } from '../lib/highlights'
 import { MISTL_RELEASES_URL } from '../lib/mistlSite'
 import type { ProjectFields, ProjectRecord, ProjectText } from '../lib/wires'
 import { useAction } from '../hooks/useAction'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { aiConfigured, subscribeAiSettings } from '../lib/ai/settings'
-import { BackLink, CopyDid, ErrorText } from './common'
+import { BackLink, ErrorText } from './common'
 import { InfoHint } from './InfoHint'
 import { BgmPreview } from './BgmPreview'
 import { Icon } from './Icon'
@@ -37,7 +39,6 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
     <BackLink />
     <div class="panel">
       <p>{t.requestNotice}</p>
-      <CopyDid did={self.id} delegated={!!self.delegation} />
       {!self.delegation && <p class="muted"><a href="#/settings" onClick={showAdvancedSettings}>{t.shareApproval}</a></p>}
       <ValidatedForm class="form-stack section-divider" onSubmit={event => {
         event.preventDefault()
@@ -62,7 +63,7 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
 
 function fromProject(project: ProjectRecord): Draft {
   const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment } = project
-  return foldLegacyCover({ title, summary, description, lang, translations, url: url ?? '', gameUrl, bgmUrl, highlights: highlights?.join('\n'), repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
+  return foldLegacyCover({ title, summary, description, kind: explicitProjectKind(project), lang, translations, url: url ?? '', gameUrl, bgmUrl, highlights: highlights?.join('\n'), repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
     ...(recruitment ? { recruitment: { ...recruitment, enabled: true } } : {}) })
 }
 
@@ -371,6 +372,15 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
               </div>}
             </div>)}
           </div>
+          <div class="project-kind-field">
+            <span id={`${ids}-kind`}>{t.projectKind.label}</span>
+            <div class="language-switcher project-kind-switcher" role="group" aria-labelledby={`${ids}-kind`}>
+              <button type="button" aria-pressed={draft.kind === undefined} onClick={() => update({ kind: undefined })}>{t.projectKind.unset}</button>
+              {projectKinds.map(kind => <button key={kind} type="button" aria-pressed={draft.kind === kind} onClick={() => update({ kind })}>
+                <Icon name={kind === 'game' ? 'gamepad' : kind === 'tool' ? 'tool' : 'palette'} />{t.projectKind[kind]}
+              </button>)}
+            </div>
+          </div>
           <TagInput tags={mergeTags([], draft.tags)} pending={pendingTag} onPendingChange={setPendingTag}
             placeholder={t.projectForm.addTag} hint={t.projectForm.tagHint} labelIcon="tag"
             onChange={tags => update({ tags: tags.join(', ') })} />
@@ -453,7 +463,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
         <button type="submit" class="primary" disabled={form.busy || mediaBusy || translation.busy || generation.busy}><Icon name={project ? 'save' : 'send'} />{project ? t.projectForm.save : t.projectForm.publish}</button>
       </div>
       {previewing && <ProjectPreviewDialog fields={draftToFields({ ...draft, groupId }, primary, pendingTag, pendingRole)}
-        authorDid={self} authorName={runtime.displayNameFor(self)} authorAvatarCid={runtime.avatarFor(self)}
+        authorDid={self} authorName={getDisplayName(self, runtime)} authorImageCid={getProfile(self, runtime)?.imageCid}
         group={myGroups.find(group => group.record.groupId === groupId)} onClose={() => setPreviewing(false)} />}
     </ValidatedForm>
   </section>

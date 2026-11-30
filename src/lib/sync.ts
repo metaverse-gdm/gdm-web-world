@@ -6,10 +6,12 @@ import type { Verified, VerifiedRecord, WirePayload } from './wires'
 const encode = new TextEncoder()
 /** Optional keys added after legacy peers' strict field allowlists; such records are sent alone. */
 const NEWER_KEYS: Partial<Record<VerifiedRecord['type'], readonly string[]>> = {
-  'gdmw:project-upsert': ['gameUrl', 'highlights', 'bgmUrl'],
+  'gdmw:project-upsert': ['gameUrl', 'highlights', 'bgmUrl', 'kind'],
   'gdmw:profile': ['links'],
 }
-const sentAlone = (record: VerifiedRecord) => isReaction(record)
+/** Record types added after legacy peers' strict type allowlists; such records are sent alone, too. */
+const NEWER_TYPES: ReadonlySet<VerifiedRecord['type']> = new Set(['gdmw:status'])
+const sentAlone = (record: VerifiedRecord) => isReaction(record) || NEWER_TYPES.has(record.type)
   || (NEWER_KEYS[record.type]?.some(key => key in record) ?? false)
 export function encodeFrame(value: unknown) {
   return encode.encode(JSON.stringify(value))

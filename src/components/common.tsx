@@ -8,7 +8,7 @@ import { Avatar } from './Avatar'
 import { InfoHint } from './InfoHint'
 import { ToastContext } from './Toast'
 import { ProfileLinks } from './ProfileLinks'
-import type { ProfileLink } from '../lib/wires'
+import type { ProfileLink } from '../lib/identity'
 import { splitCardTags } from '../lib/cardTags'
 
 export function DateText({ at, dateOnly = false }: { at: number; dateOnly?: boolean }) {
@@ -42,7 +42,7 @@ export function CopyDid({ did, delegated = false, compact = false }: { did: stri
   </button>
 }
 
-export function PersonName({ did, name, avatarCid, links, delegated = false }: { did: string; name?: string; avatarCid?: string; links?: ProfileLink[]; delegated?: boolean }) {
+export function PersonName({ did, name, imageCid, links }: { did: string; name?: string; imageCid?: string; links?: ProfileLink[] }) {
   const t = useMessages()
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -96,10 +96,9 @@ export function PersonName({ did, name, avatarCid, links, delegated = false }: {
         trigger.current?.focus({ preventScroll: true })
         setOpen(!open)
       }}>
-      <Avatar cid={avatarCid} />{name ? <bdi class="person-name-label">{name}</bdi> : <PersonDid did={did} short delegated={false} />}
+      <Avatar cid={imageCid} />{name ? <bdi class="person-name-label">{name}</bdi> : <PersonDid did={did} short delegated={false} />}
     </button>
     <span ref={popup} id={id} class="person-name-popup" aria-hidden={!open} inert={!open} data-open={open}>
-      <CopyDid did={did} delegated={delegated} />
       <ProfileLinks links={links} compact />
       <a class="person-page-link" href={personHref(did)} onClick={() => setOpen(false)}>
         <Icon name="user" />{t.personPage}
@@ -109,13 +108,13 @@ export function PersonName({ did, name, avatarCid, links, delegated = false }: {
 }
 
 /** A person's name that opens their page, for places where browsing their work is the likely intent. */
-export function AuthorLink({ did, name, avatarCid, link = true }: { did: string; name?: string; avatarCid?: string; link?: boolean }) {
+export function AuthorLink({ did, name, imageCid, link = true }: { did: string; name?: string; imageCid?: string; link?: boolean }) {
   const t = useMessages()
   const Element = link ? 'a' : 'span'
   return <span class="person-name">
     <Element class="person-name-trigger author-link" href={link ? personHref(did) : undefined}
       aria-label={link ? t.viewPerson(name ?? `${did.slice(0, 15)}…${did.slice(-6)}`) : undefined}>
-      <Avatar cid={avatarCid} />{name ? <bdi class="person-name-label">{name}</bdi> : <PersonDid did={did} short delegated={false} />}
+      <Avatar cid={imageCid} />{name ? <bdi class="person-name-label">{name}</bdi> : <PersonDid did={did} short delegated={false} />}
     </Element>
   </span>
 }

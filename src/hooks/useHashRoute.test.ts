@@ -2,6 +2,15 @@ import { expect, it } from 'vitest'
 import { isCatalogRoute, readRoute, tagHref } from './useHashRoute'
 import { LIMITS } from '../lib/wires'
 
+it.each([['', 'garden'], ['#/', 'garden'], ['#/works', 'catalog'], ['#/people', 'people'], ['#/groups', 'groups']])('routes %s to %s', (hash, page) => {
+  expect(readRoute(hash)).toEqual({ page })
+})
+
+it('keeps bookmarked catalog search hashes usable', () => {
+  expect(readRoute('#/?q=game&tag=RPG')).toEqual({ page: 'catalog', search: 'q=game&tag=RPG' })
+  expect(readRoute('#/works?q=game')).toEqual({ page: 'catalog', search: 'q=game' })
+})
+
 it('treats favorites as a catalog route', () => {
   expect(readRoute('#/favorites')).toEqual({ page: 'favorites' })
   expect(isCatalogRoute(readRoute('#/favorites'))).toBe(true)

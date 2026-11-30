@@ -10,6 +10,13 @@ export function policyTime(record: PolicyRecord): number {
 export function computeAuthorizations(
   records: readonly PolicyRecord[], roots: readonly string[], now: number,
 ): Map<string, Role | null> {
+  return computeAuthorizationState(records, roots, now).roles
+}
+
+/** The current rooted grants, including their signed approval timestamps. */
+export function computeAuthorizationState(
+  records: readonly PolicyRecord[], roots: readonly string[], now: number,
+) {
   const rootSet = new Set(roots)
   const candidates = new Map<string, PolicyRecord[]>()
   const roles = new Map<string, Role | null>(roots.map(did => [did, 'admin']))
@@ -34,27 +41,29 @@ export function computeAuthorizations(
   let states: Set<string>[] = []
 
   for (;;) {
-    const grants = new Map<string, { subject: string; role: Role }[]>()
+    const grants = new Map<string, { subject: string; role: Role; issuedAt: number }[]>()
     for (const [subject, list] of candidates) {
       const winner = list.find(record => eligible.has(personId(record)))
       if (!winner || winner.type !== 'gdmw:approval' || (winner.expiresAt !== undefined && winner.expiresAt <= now)) continue
       const issuer = personId(winner)
       const children = grants.get(issuer) ?? []
-      children.push({ subject, role: winner.role })
+      children.push({ subject, role: winner.role, issuedAt: winner.issuedAt })
       grants.set(issuer, children)
     }
     const next = new Set(roots)
+    const approvedAt = new Map<string, number>()
     for (const did of roles.keys()) roles.set(did, rootSet.has(did) ? 'admin' : null)
     // Set iteration visits appended admins, so only rooted winning edges can confer roles.
     for (const admin of next) {
-      for (const { subject, role } of grants.get(admin) ?? []) {
+      for (const { subject, role, issuedAt } of grants.get(admin) ?? []) {
         if (blocked.has(subject)) continue
         roles.set(subject, role)
+        approvedAt.set(subject, issuedAt)
         if (role === 'admin') next.add(subject)
       }
     }
 
-    if (next.size === eligible.size && Array.from(next).every(did => eligible.has(did))) return roles
+    if (next.size === eligible.size && Array.from(next).every(did => eligible.has(did))) return { roles, approvedAt }
 
     const key = [...next].sort(compareStrings).join(',')
     const repeated = seen.get(key)

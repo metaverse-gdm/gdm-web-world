@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import type { DidIdentity } from '../crypto/didIdentity'
 import { approve, identities, PROJECT_ID, remove, revoke, upsert } from '../test/fixtures'
 import { createRecordStore, deriveCatalog, editOrder, mergeRecords, projectGroup } from './catalogStore'
+import { projectKind } from './projectKind'
 import { makeWire, readRecord } from './wires'
 import type { CatalogPayload, CatalogRecord, PolicyRecord } from './wires'
 
@@ -26,6 +27,17 @@ const membership = (from: DidIdentity, joined: boolean, updatedAt: number, group
   makeWire(from, { type: 'gdmw:group-membership', groupId, joined, updatedAt })
 
 describe('catalog projection and signed union', () => {
+  it('retains an explicit kind on the latest revision and falls back to tags when cleared', async () => {
+    const records = await Promise.all([
+      upsert(owner, { kind: 'game' }),
+      upsert(owner, { kind: 'art', updatedAt: 25, rev: 2 }),
+      upsert(owner, { updatedAt: 30, rev: 3 }),
+    ])
+    expect(projectKind(view(records.slice(0, 2)).projects.get(PROJECT_ID)!)).toBe('art')
+    const cleared = view(records).projects.get(PROJECT_ID)!
+    expect(cleared.kind).toBeUndefined()
+    expect(projectKind(cleared)).toBe('tool')
+  })
   it('restores optional avatar CIDs from signed records and clears them with newer records', async () => {
     const avatarCid = 'A'.repeat(32)
     const [profile, group, clearedProfile, clearedGroup] = await Promise.all([

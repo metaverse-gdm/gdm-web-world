@@ -37,6 +37,7 @@ const call = (name: string, args: object) => {
 beforeEach(async () => {
   const self = await createDidIdentity()
   const catalog = deriveCatalog([await upsert(self, {
+    kind: 'game',
     recruitment: { roles: ['tester'], description: 'Help' }, gameUrl: 'https://example.com/game',
     highlights: ['魔法を作る'], bgmUrl: 'https://example.com/song.ogg',
     media: [{ cid: 'a'.repeat(32) }], lang: 'ja',
@@ -77,6 +78,9 @@ it('rejects invalid create/update JSON Schema arguments before asking for approv
     ['project.create', { ...fields, highlights: Array(9).fill('caption') }],
     ['project.create', { ...fields, highlights: [7] }],
     ['project.create', { ...fields, lang: 'fr' }],
+    ['project.create', { ...fields, kind: 'unknown' }],
+    ['project.create', { ...fields, kind: null }],
+    ['project.update', { projectId: PROJECT_ID, kind: 'unknown' }],
     ['project.create', { ...fields, translations: { en: { title: 'Only title' } } }],
     ['project.create', { ...fields, media: [{ cid: 'a'.repeat(32) }] }],
     ['project.create', { ...fields, recruitment: { roles: [], description: '', extra: true } }],
@@ -113,32 +117,46 @@ it('rejects input that passes schema but fails the wire validator or group/owner
 
 it('creates only after approval and returns the published detail', async () => {
   const urls = { url: 'https://example.com/about', gameUrl: 'https://example.com/game', bgmUrl: 'https://example.com/music.mp3', highlights: ['👩🏽‍🚀'.repeat(40)] }
-  const result = call('project.create', { ...fields, ...urls, media: [{ url: 'https://example.com/image.png' }] })
-  await vi.waitFor(() => expect(writer.getApproval()?.fields).toMatchObject({ ...fields, tags: [], description: '' }))
+  const result = call('project.create', { ...fields, ...urls, kind: 'game', media: [{ url: 'https://example.com/image.png' }] })
+  await vi.waitFor(() => expect(writer.getApproval()?.fields).toMatchObject({ ...fields, kind: 'game', tags: [], description: '' }))
   expect(access.saveProject).not.toHaveBeenCalled()
   expect(writer.getApproval()?.fingerprint).toBe(fingerprint)
   writer.decide(writer.getApproval()!, true)
   expect(await result).toMatchObject({ result: { structuredContent: {
-    projectId: expect.any(String), id: expect.any(String), ...fields, ...urls, recruitment: null,
+    projectId: expect.any(String), id: expect.any(String), ...fields, ...urls, kind: 'game', recruitment: null,
     media: [{ url: 'https://example.com/image.png' }],
   } } })
   expect(writer.getApproval()).toBeUndefined()
 })
 
-it('applies only supplied fields and clears recruitment with null', async () => {
+it('applies only supplied fields and clears recruitment and kind with null', async () => {
   const before = access.getCatalog().projects.get(PROJECT_ID)!
-  const result = call('project.update', { projectId: PROJECT_ID, title: 'Edited', recruitment: null, gameUrl: null, bgmUrl: null, highlights: null })
+  const result = call('project.update', { projectId: PROJECT_ID, title: 'Edited', kind: null, recruitment: null, gameUrl: null, bgmUrl: null, highlights: null })
   await vi.waitFor(() => expect(writer.getApproval()?.before?.title).toBe(before.title))
   expect(writer.getApproval()?.fields).toMatchObject({
     title: 'Edited', summary: before.summary, description: before.description, tags: before.tags, url: before.url,
     media: before.media, lang: 'ja',
   })
   expect(writer.getApproval()?.fields).not.toHaveProperty('recruitment')
+  expect(writer.getApproval()?.fields).not.toHaveProperty('kind')
   expect(writer.getApproval()?.fields).not.toHaveProperty('gameUrl')
   expect(writer.getApproval()?.fields).not.toHaveProperty('bgmUrl')
   expect(writer.getApproval()?.fields).not.toHaveProperty('highlights')
   writer.decide(writer.getApproval()!, true)
-  expect(await result).toMatchObject({ result: { structuredContent: { projectId: PROJECT_ID, title: 'Edited', recruitment: null } } })
+  const response = await result
+  expect(response).toMatchObject({ result: { structuredContent: { projectId: PROJECT_ID, title: 'Edited', recruitment: null } } })
+  expect(response).not.toHaveProperty('result.structuredContent.kind')
+})
+
+it('changes kind independently and preserves it on unrelated updates', async () => {
+  const change = call('project.update', { projectId: PROJECT_ID, kind: 'tool' })
+  await vi.waitFor(() => expect(writer.getApproval()?.fields.kind).toBe('tool'))
+  writer.decide(writer.getApproval()!, true)
+  expect(await change).toHaveProperty('result.structuredContent.kind', 'tool')
+  const edit = call('project.update', { projectId: PROJECT_ID, title: 'New title' })
+  await vi.waitFor(() => expect(writer.getApproval()?.fields.kind).toBe('tool'))
+  writer.decide(writer.getApproval()!, true)
+  expect(await edit).toHaveProperty('result.structuredContent.kind', 'tool')
 })
 
 it('returns a confirmation denial from the SDK on rejection', async () => {

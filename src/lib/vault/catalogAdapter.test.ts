@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest'
+import { signWireWithDelegation } from '@tik-choco/mistai/identity'
 import { identities, upsert } from '../../test/fixtures'
 import { createRecordStore } from '../catalogStore'
+import { explicitProjectKind } from '../projectKind'
+import { verifyWire } from '../wireSign'
 import { makeWire } from '../wires'
 import type { CatalogRecord } from '../wires'
 import { createCatalogAdapter, parseCatalogSnapshot } from './catalogAdapter'
@@ -36,12 +39,23 @@ it('unions with edits received between the vault snapshot and apply', async () =
   expect(source.get()).toContain(newer)
 })
 
-it('restores signed recruiting projects alongside legacy records', async () => {
+it('restores signed categorized recruiting projects alongside legacy records', async () => {
   const [author] = await identities()
   const old = await upsert(author)
-  const recruiting = await upsert(author, { rev: 2, updatedAt: 50, recruitment: { roles: ['graphics'], description: 'Join us' } })
+  const recruiting = await upsert(author, { rev: 2, updatedAt: 50, kind: 'art', recruitment: { roles: ['graphics'], description: 'Join us' } })
   const records = parseCatalogSnapshot(JSON.parse(JSON.stringify({ v: 1, records: [old, recruiting] }))).records
   expect(records).toHaveLength(2)
   expect(records).toContainEqual(old)
   expect(records).toContainEqual(recruiting)
+})
+
+it('retains future signed category values in vault snapshots without interpreting them', async () => {
+  const [author] = await identities()
+  const project = await upsert(author)
+  const future = await signWireWithDelegation({ ...project, kind: 'future-category' }, author)
+  const [record] = parseCatalogSnapshot(JSON.parse(JSON.stringify({ v: 1, records: [future] }))).records
+  expect(record).toEqual(future)
+  expect(verifyWire(record)).toBe(true)
+  if (record.type !== 'gdmw:project-upsert') throw new Error('Expected project')
+  expect(explicitProjectKind(record)).toBeUndefined()
 })

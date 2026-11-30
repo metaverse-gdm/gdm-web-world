@@ -1,15 +1,21 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
+import { getDisplayName, getProfile, subscribeProfiles } from './lib/identity'
 import type { NetworkView } from './lib/network'
 import { createLocalPreferences } from './lib/localPreferences'
 import { createBgmController } from './lib/bgm'
 import type { ProjectRecord } from './lib/wires'
 import { isHttpUrl, personId } from './lib/wires'
-import { isCatalogRoute, useHashRoute } from './hooks/useHashRoute'
-import { BackLink, CopyDid, EmptyState, ErrorText, PersonName } from './components/common'
+import { isCatalogRoute, personHref, useHashRoute } from './hooks/useHashRoute'
+import { BackLink, EmptyState, ErrorText } from './components/common'
+import { Avatar } from './components/Avatar'
+import { ProfileLinks } from './components/ProfileLinks'
+import { StatusDialog, StatusMenuButton } from './components/MemberStatus'
 import { CatalogPage } from './components/Catalog'
+import { GardenPage } from './components/GardenPage'
+import { PeoplePage, PeopleDirectoryNav } from './components/PeoplePage'
 import { PersonPage } from './components/PersonPage'
 import { TagPage } from './components/TagPage'
 import { GroupForm, GroupPage, GroupsPage } from './components/Groups'
@@ -28,6 +34,17 @@ import { getInitialLanguage, LanguageContext, persistLanguage, useMessages } fro
 import type { Language } from './i18n'
 import { getTheme, setTheme, subscribeTheme } from './theme'
 
+function PrimaryNav({ page, mobile = false }: { page: string; mobile?: boolean }) {
+  const t = useMessages()
+  const people = page === 'people' || page === 'person' || page.startsWith('group')
+  const works = page === 'catalog' || page === 'tag' || page === 'detail' || page === 'favorites' || page === 'new' || page === 'edit'
+  return <nav class={`primary-nav${mobile ? ' primary-nav--mobile' : ''}`} aria-label={t.navigation}>
+    <a href="#/" aria-current={page === 'garden' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}</a>
+    <a href="#/works" aria-current={works ? 'page' : undefined}><Icon name="gamepad" />{t.garden.nav.works}</a>
+    <a href="#/people" aria-current={people ? 'page' : undefined}><Icon name="users" />{t.garden.nav.people}</a>
+  </nav>
+}
+
 function Header({ runtime, page, lang, setLang, sound }: {
   runtime?: Runtime; page: string; lang: Language; setLang(language: Language): void; sound: SoundControl
 }) {
@@ -41,45 +58,109 @@ function Header({ runtime, page, lang, setLang, sound }: {
   const statusLabel = `${t[network.status]} · ${t.peers(network.peers)}`
   const self = runtime?.getSelf()
   const role = self && runtime?.getCatalog().roles.get(self.id)
-  const name = self && runtime?.displayNameFor(self.id)
+  const profile = self && runtime && getProfile(self.id, runtime)
+  const name = self && runtime && getDisplayName(self.id, runtime)
   const groups = runtime?.getCatalog().groups
   const invitations = self && groups ? [...groups.values()].filter(group => group.invited.includes(self.id)).length : 0
   const groupsLabel = invitations ? `${t.groups.title} · ${t.groups.invitations} ${invitations}` : t.groups.title
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [statusOpen, setStatusOpen] = useState(false)
+  const menuId = useId()
+  const menuRoot = useRef<HTMLDivElement>(null)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const menuPanel = useRef<HTMLDivElement>(null)
+  const menuLabel = invitations ? `${t.accountMenu} · ${t.groups.invitations} ${invitations}` : t.accountMenu
+  useLayoutEffect(() => {
+    if (!menuOpen) return
+    menuPanel.current?.querySelector<HTMLElement>('a, button')?.focus({ preventScroll: true })
+    function dismissOutside(event: MouseEvent) {
+      if (!(event.target instanceof Node) || menuRoot.current?.contains(event.target)) return
+      if (menuPanel.current?.contains(document.activeElement) || document.activeElement === document.body) {
+        menuTrigger.current?.focus({ preventScroll: true })
+      }
+      setMenuOpen(false)
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      menuTrigger.current?.focus({ preventScroll: true })
+      setMenuOpen(false)
+    }
+    const dismissOnRoute = () => setMenuOpen(false)
+    document.addEventListener('click', dismissOutside, true)
+    document.addEventListener('keydown', dismissOnEscape)
+    window.addEventListener('hashchange', dismissOnRoute)
+    return () => {
+      document.removeEventListener('click', dismissOutside, true)
+      document.removeEventListener('keydown', dismissOnEscape)
+      window.removeEventListener('hashchange', dismissOnRoute)
+    }
+  }, [menuOpen])
+  const closeForNavigation = () => {
+    menuTrigger.current?.focus({ preventScroll: true })
+    setMenuOpen(false)
+  }
 
   return <header class="site-header">
     <div class="site-shell header-inner">
-      <a class="site-brand" href="#/" aria-current={page === 'catalog' ? 'page' : undefined}>
+      <a class="site-brand" href="#/" aria-current={page === 'garden' ? 'page' : undefined}>
         <img src={`${import.meta.env.BASE_URL}brand-icon-32.png`} width="32" height="32" alt="" />GDM World
       </a>
-      <div class="header-controls">
-        <LanguageSwitcher value={lang} label={t.language} onChange={setLang} />
-        <div class="header-icon-controls">
-          <button class="icon-button theme-toggle" type="button" aria-label={themeLabel} data-tooltip={themeLabel}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
-          <SoundToggle {...sound} />
+      <PrimaryNav page={page} />
+      <div class="app-controls">
+        {role && <a class="icon-button" href="#/new" aria-current={page === 'new' ? 'page' : undefined}
+          aria-label={t.newProject} data-tooltip={t.newProject}><Icon name="plus" /></a>}
+        <a class="icon-button header-favorites" href="#/favorites" aria-current={page === 'favorites' ? 'page' : undefined}
+            aria-label={t.favorites} data-tooltip={t.favorites}><Icon name="bookmark" /></a>
+        <div class="header-account" ref={menuRoot} onFocusOut={event => {
+          if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+        }}>
+          <button ref={menuTrigger} class="icon-button header-avatar" type="button" aria-label={menuLabel}
+            aria-expanded={menuOpen} aria-controls={menuId} data-pulse={sound.pulse && !menuOpen}
+            onClick={() => {
+              menuTrigger.current?.focus({ preventScroll: true })
+              setMenuOpen(!menuOpen)
+            }}>
+            <Avatar cid={profile?.imageCid} />{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}
+          </button>
+          <div ref={menuPanel} id={menuId} class="header-menu" hidden={!menuOpen}>
+            {self && <div class="header-menu-profile">
+              <a class="header-menu-action header-profile-link" href={personHref(self.id)} onClick={closeForNavigation}>
+                <Avatar cid={profile?.imageCid} large /><span><bdi>{name ?? t.personPage}</bdi>{name && <small>{t.personPage}</small>}</span>
+              </a>
+              {(name || role) && <ProfileLinks links={profile?.links} compact />}
+              {role && runtime && <StatusMenuButton did={self.id} runtime={runtime} onOpen={() => {
+                setMenuOpen(false)
+                setStatusOpen(true)
+              }} />}
+            </div>}
+            <div class="header-menu-preferences">
+              <LanguageSwitcher value={lang} label={t.language} onChange={setLang} />
+              <button class="header-menu-action theme-toggle" type="button" aria-label={themeLabel}
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+                <Icon name={theme === 'dark' ? 'sun' : 'moon'} />{themeLabel}
+              </button>
+              <SoundToggle {...sound} showLabel />
+            </div>
+            <nav class="header-menu-links" aria-label={t.navigation}>
+              <a class="header-menu-action menu-favorites" href="#/favorites" aria-current={page === 'favorites' ? 'page' : undefined}
+                onClick={closeForNavigation}><Icon name="bookmark" />{t.favorites}</a>
+              <a class="header-menu-action nav-groups" href="#/groups" aria-current={page.startsWith('group') ? 'page' : undefined}
+                aria-label={groupsLabel} onClick={closeForNavigation}><Icon name="users" />{t.groups.title}{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}</a>
+              {role === 'admin' && <a class="header-menu-action" href="#/admin" aria-current={page === 'admin' ? 'page' : undefined}
+                onClick={closeForNavigation}><Icon name="shield" />{t.admin}</a>}
+              <a class="header-menu-action" href="#/settings" aria-current={page === 'settings' ? 'page' : undefined}
+                onClick={closeForNavigation}><Icon name="settings" />{t.settings}</a>
+            </nav>
+            {showConnectionStatus && <span class="network" role="status" data-status={network.status}>
+              <span class="status-dot" aria-hidden="true" />{statusLabel}
+            </span>}
+          </div>
         </div>
       </div>
-      <div class="app-controls">
-        {showConnectionStatus && <span class="network" role="status" data-status={network.status} data-tooltip={statusLabel}>
-          <span class="status-dot" aria-hidden="true" /><span aria-hidden="true">{network.peers}</span><span class="sr-only">{statusLabel}</span>
-        </span>}
-        {self && (name || role
-        ? <PersonName did={self.id} name={name} avatarCid={runtime?.avatarFor(self.id)} links={runtime?.linksFor(self.id)} delegated={!!self.delegation} />
-          : <CopyDid did={self.id} delegated={!!self.delegation} compact />)}
-        <nav class="app-nav" aria-label={t.navigation}>
-          <a class="icon-button" href="#/favorites" aria-current={page === 'favorites' ? 'page' : undefined}
-            aria-label={t.favorites} data-tooltip={t.favorites}><Icon name="bookmark" /></a>
-          <a class="icon-button nav-groups" href="#/groups" aria-current={page.startsWith('group') ? 'page' : undefined}
-            aria-label={groupsLabel} data-tooltip={groupsLabel}><Icon name="users" />{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}</a>
-          {role && <a class="icon-button" href="#/new" aria-current={page === 'new' ? 'page' : undefined}
-            aria-label={t.newProject} data-tooltip={t.newProject}><Icon name="plus" /></a>}
-          {role === 'admin' && <a class="icon-button" href="#/admin" aria-current={page === 'admin' ? 'page' : undefined}
-            aria-label={t.admin} data-tooltip={t.admin}><Icon name="shield" /></a>}
-          <a class="icon-button" href="#/settings" aria-current={page === 'settings' ? 'page' : undefined}
-            aria-label={t.settings} data-tooltip={t.settings}><Icon name="settings" /></a>
-        </nav>
-      </div>
     </div>
+    {statusOpen && role && runtime && <StatusDialog runtime={runtime} opener={menuTrigger.current ?? undefined}
+      onClose={() => setStatusOpen(false)} />}
   </header>
 }
 
@@ -104,15 +185,18 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
     return () => { off(); unwatch(); clearTimeout(timer); controller.dispose(); bgm.current = undefined }
   }, [soundPreferences])
   const catalogRoute = isCatalogRoute(route)
-  // A project opened from a person, group or tag page keeps that page behind the dialog.
-  const ownBackground = route.page === 'favorites' ? 'favorites:' : route.page === 'person' || route.page === 'group' || route.page === 'tag' ? `${route.page}:${route.id}` : undefined
+  // Keep the originating project grid mounted behind the dialog, including the garden.
+  const ownBackground = route.page === 'garden' || route.page === 'favorites' ? `${route.page}:`
+    : route.page === 'catalog' ? `catalog:${'search' in route ? route.search : ''}`
+      : route.page === 'person' || route.page === 'group' || route.page === 'tag' ? `${route.page}:${route.id}` : undefined
   const [savedBackground, setSavedBackground] = useState(ownBackground)
   const background = ownBackground ?? (route.page === 'detail' ? savedBackground : undefined)
   if (background !== savedBackground) setSavedBackground(background)
   const separator = background?.indexOf(':') ?? -1
   const backgroundPage = background?.slice(0, separator)
   const backgroundId = background?.slice(separator + 1) ?? ''
-  const routeKey = catalogRoute ? background ?? 'catalog' : `${route.page}:${route.id ?? ''}`
+  const routeKey = catalogRoute ? background ?? 'catalog:' : `${route.page}:${route.id ?? ''}`
+  const navPage = route.page === 'detail' ? backgroundPage ?? 'catalog' : route.page
   const detailId = route.page === 'detail' ? route.id : undefined
   const [modalId, setModalId] = useState(detailId)
   // Keep the dialog mounted when Back reveals the catalog, until its exit animation finishes.
@@ -146,6 +230,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
       case 'group':
       case 'tag':
       case 'favorites':
+      case 'garden':
       case 'catalog':
       case 'detail': content = backgroundPage === 'person'
         ? <PersonPage did={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
@@ -155,11 +240,14 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
             ? <TagPage tag={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
             : backgroundPage === 'favorites'
               ? <CatalogPage runtime={runtime} projects={new Map([...catalog.projects].filter(([id]) => runtime.preferences.getFavorites().has(id)))}
-                displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor}
+                groupFor={runtime.groupFor}
                 trackProject={runtime.trackProject} impressionsActive={!nextModalId} label={t.favorites} emptyMessage={t.noFavorites} />
-              : <CatalogPage runtime={runtime} projects={catalog.projects} displayNameFor={runtime.displayNameFor} avatarFor={runtime.avatarFor} groupFor={runtime.groupFor}
-                trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
-      case 'groups': content = <GroupsPage runtime={runtime} />; break
+              : backgroundPage === 'garden' ? <GardenPage runtime={runtime} impressionsActive={!nextModalId} />
+                : <CatalogPage runtime={runtime} projects={catalog.projects} groupFor={runtime.groupFor}
+                  initialSearch={backgroundPage === 'catalog' ? backgroundId : undefined}
+                  trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
+      case 'people': content = <PeoplePage runtime={runtime} />; break
+      case 'groups': content = <><PeopleDirectoryNav groups /><GroupsPage runtime={runtime} /></>; break
       case 'group-new': content = role ? <GroupForm runtime={runtime} />
         : <EmptyState message={t.groups.needsMember}><BackLink href="#/groups" label={t.groups.all} /></EmptyState>; break
       case 'group-edit': {
@@ -190,7 +278,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
       main.current?.focus({ preventScroll: true })
       main.current?.scrollIntoView({ block: 'start' })
     }}>{t.skip}</a>
-    <Header runtime={runtime} page={route.page} lang={lang} setLang={setLang} sound={sound} />
+    <Header runtime={runtime} page={navPage} lang={lang} setLang={setLang} sound={sound} />
     <main id="main-content" tabIndex={-1} class="site-shell" ref={main}>
       <div class="route-view" key={routeKey}>{content}</div>
     </main>
@@ -205,6 +293,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
         <li><a href="https://github.com/metaverse-gdm/gdm-web-world" target="_blank" rel="noopener noreferrer">GitHub<span class="sr-only">{t.opensInNewTab}</span></a></li>
       </ul>
     </footer>
+    <PrimaryNav page={navPage} mobile />
   </ToastProvider>
 }
 
@@ -224,8 +313,12 @@ export function App() {
     let stop: (() => void) | undefined
     void createRuntime().then(next => {
       if (!active) { next.dispose(); return }
-      const unsubscribe = next.subscribe(() => refresh(value => value + 1))
-      stop = () => { unsubscribe(); next.dispose() }
+      const update = () => refresh(value => value + 1)
+      const unsubscribe = next.subscribe(update)
+      // GDM shares the runtime's listener set; a future profile backend can
+      // notify independently without changing the app's render path.
+      const unsubscribeProfiles = subscribeProfiles(update, next)
+      stop = () => { unsubscribeProfiles(); unsubscribe(); next.dispose() }
       setRuntime(next)
     }).catch(reason => {
       console.error('app startup', reason)

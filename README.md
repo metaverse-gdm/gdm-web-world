@@ -56,10 +56,10 @@ tc-game と同じ方式で、`dist/` のうち前回から変わったファイ�
 | --- | --- |
 | `gdm-world__project.list` | `offset`, `limit`, `sort`（`updatedAt` / `createdAt`） |
 | `gdm-world__project.search` | 一覧の入力に加えて `query`（タイトル・概要・翻訳・タグ）、`tag`（完全一致）、`recruitingOnly`（募集中のみ） |
-| `gdm-world__project.get` | 必須の `id`（一覧の作品 ID）。詳細・募集情報を取得 |
+| `gdm-world__project.get` | 必須の `id`（一覧の作品 ID）。詳細・作品の種類（`kind`、設定時のみ）・募集情報を取得 |
 | `gdm-world__group.list` | `offset`, `limit` |
-| `gdm-world__project.create` | 必須: `title`, `summary`。任意: `description`（既定は空文字）, `tags`（既定は空配列）, `lang`, `translations`, `url`（公式ページURL）, `gameUrl`（ゲームURL）, `repoUrl`, `thumbnailUrl`, `media`, `groupId`, `recruitment` |
-| `gdm-world__project.update` | 必須: `projectId` と変更するフィールド。上記投稿フィールドの指定分のみ更新（配列・オブジェクトはフィールド単位の置換）。任意フィールドの `null` は解除、`recruitment: null` は募集終了 |
+| `gdm-world__project.create` | 必須: `title`, `summary`。任意: `description`（既定は空文字）, `tags`（既定は空配列）, `kind`（`game` / `tool` / `art`）, `lang`, `translations`, `url`（公式ページURL）, `gameUrl`（ゲームURL）, `repoUrl`, `thumbnailUrl`, `media`, `groupId`, `recruitment` |
+| `gdm-world__project.update` | 必須: `projectId` と変更するフィールド。上記投稿フィールドの指定分のみ更新（配列・オブジェクトはフィールド単位の置換）。任意フィールドの `null` は解除、`kind: null` は種類を未設定に、`recruitment: null` は募集終了 |
 
 一覧は `offset` 既定 0、`limit` 既定 20・最大 50 件です。結果の JSON は最大 64 KiB で、一覧は `nextOffset` が `null` になるまで続けられます。現在表示対象の署名・承認検証済みカタログのみを読み取ります。削除、下書き、承認申請、非公開の統計は提供しません。
 
