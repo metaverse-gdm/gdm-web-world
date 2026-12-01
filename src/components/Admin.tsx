@@ -70,7 +70,7 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
           const root = ROOT_ADMIN_DIDS.includes(did)
           return <li class="row-between user-row" key={did}>
             <div><strong>{root ? t.rootAdmin : role === 'admin' ? t.administrator : t.member}</strong>
-          <PersonName did={did} name={getDisplayName(did, runtime)} imageCid={profile?.imageCid} links={profile?.links} />
+                <PersonName did={did} name={getDisplayName(did, runtime)} imageCid={profile?.imageCid} legacyImage={profile?.legacyImage} links={profile?.links} />
               {[...leaves.get(did) ?? []].sort().map(leaf => <div key={leaf} class="muted">{t.browserDid} <code>{leaf}</code></div>)}
             </div>
             {!root && <button class="danger" disabled={action.busy}

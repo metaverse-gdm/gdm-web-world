@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { buildProfileEnvelope } from '@tik-choco/mistseed/profile'
 import { computePairingMac, pairingMacKey, pairingRoomId, requestDelegation, signDelegation } from '@tik-choco/mistai/identity'
 import { GLOBAL_ROOM_ID } from '../config'
 import { identities, upsert } from '../test/fixtures'
@@ -38,10 +39,13 @@ it('joins one room and verifies replayed records without trusting their forwarde
   const remote = await upsert(author, { title: 'Replay' })
   const received = vi.fn()
   const receiveConfig = vi.fn()
+  const receivePresence = vi.fn()
+  const announcePresence = vi.fn()
+  const peerDisconnected = vi.fn()
   const changed = vi.fn()
   const network = createNetwork({
     identity: self, snapshot: () => [local], has: key => key === local.signature,
-    receive: received, receiveConfig, broadcastConfig: vi.fn(), changed,
+    receive: received, receiveConfig, broadcastConfig: vi.fn(), changed, receivePresence, announcePresence, peerDisconnected,
   })
   try {
     network.start()
@@ -57,6 +61,7 @@ it('joins one room and verifies replayed records without trusting their forwarde
       expect(packet?.slice(2)).toEqual([0, GLOBAL_ROOM_ID])
       expect(readWire(decodeFrame(packet?.[1]))).toMatchObject({ type: 'gdmw:sync-digest', keys: [local.signature] })
     })
+    expect(announcePresence).toHaveBeenCalledWith('test-peer')
     const digest = await makeWire(forwarder, { type: 'gdmw:sync-digest', keys: [remote.signature, local.signature] })
     emit(0, encodeFrame(digest))
     await vi.waitFor(() => expect(mist.send.mock.calls.some(([, data]) => {
@@ -82,7 +87,14 @@ it('joins one room and verifies replayed records without trusting their forwarde
     expect(receiveConfig).not.toHaveBeenCalled()
     emit(0, encodeFrame(config))
     expect(receiveConfig).toHaveBeenCalledWith(config)
+    const now = Date.now()
+    const presence = await makeWire(author, { type: 'gdmw:presence', activity: 'playing', projectId: remote.projectId, since: now, sentAt: now })
+    const calls = received.mock.calls.length
+    emit(0, encodeFrame(presence))
+    expect(receivePresence).toHaveBeenCalledWith('test-peer', presence)
+    expect(received).toHaveBeenCalledTimes(calls)
     emit(3, 'left')
+    expect(peerDisconnected).toHaveBeenCalledWith('test-peer')
     expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 0 })
   } finally { network.dispose() }
   await vi.waitFor(() => expect(mist.leave).toHaveBeenCalledWith(GLOBAL_ROOM_ID))
@@ -104,6 +116,37 @@ it('bounds sync frames by UTF-8 byte size', async () => {
     expect(readWire(decodeFrame(encodeFrame(wire)))).toEqual(wire)
   }
   expect(decodeFrame(new Uint8Array(LIMITS.wireBytes + 1))).toBeUndefined()
+})
+
+it('routes shared profile envelopes as standalone original bytes without affecting v1 digest sync', async () => {
+  const [self, author] = await identities()
+  const legacy = await makeWire(author, { type: 'gdmw:profile', displayName: 'Legacy', updatedAt: 10 })
+  const profile = await buildProfileEnvelope(author, { body: { displayName: 'Shared' }, now: 20 })
+  const raw = JSON.stringify(profile, null, 2)
+  const bytes = new TextEncoder().encode(raw)
+  const receive = vi.fn()
+  const receiveProfile = vi.fn()
+  const changed = vi.fn()
+  const network = createNetwork({ identity: self, snapshot: () => [legacy], has: () => false, receive,
+    receiveConfig: vi.fn(), broadcastConfig: vi.fn(), receivePresence: vi.fn(), announcePresence: vi.fn(), peerDisconnected: vi.fn(), changed,
+    profileSnapshot: () => [raw], receiveProfile })
+  try {
+    network.start()
+    await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 0 }))
+    mist.listener?.(EVENT_RAW, 'shared-peer', bytes, 'foreign-room')
+    expect(receiveProfile).not.toHaveBeenCalled()
+    mist.listener?.(2, 'shared-peer', null, GLOBAL_ROOM_ID)
+    mist.listener?.(EVENT_RAW, 'shared-peer', bytes, GLOBAL_ROOM_ID)
+    expect(receiveProfile).toHaveBeenCalledExactlyOnceWith(bytes)
+    expect(receive).not.toHaveBeenCalled()
+    mist.listener?.(EVENT_RAW, 'shared-peer', encodeFrame(legacy), GLOBAL_ROOM_ID)
+    expect(receive).toHaveBeenCalledWith([legacy], true)
+    await vi.waitFor(() => {
+      const packets = mist.send.mock.calls.filter(([to]) => to === 'shared-peer')
+      expect(packets.some(([, data]) => new TextDecoder().decode(data) === raw)).toBe(true)
+      expect(packets.some(([, data]) => readWire(decodeFrame(data))?.type === 'gdmw:sync-digest')).toBe(true)
+    })
+  } finally { network.dispose() }
 })
 
 it('shares the engine and leases pairing rooms independently of the global room', async () => {

@@ -13,8 +13,8 @@ import '../styles/project-preview.css'
 
 const views = ['detail', 'card'] as const
 
-export function ProjectPreviewDialog({ fields, updatedAt, authorDid, authorName, authorImageCid, group, onClose }: {
-  fields: ProjectFields; updatedAt?: number; authorDid: string; authorName?: string; authorImageCid?: string; group?: GroupView; onClose(): void
+export function ProjectPreviewDialog({ fields, updatedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, onClose }: {
+  fields: ProjectFields; updatedAt?: number; authorDid: string; authorName?: string; authorImageCid?: string; authorLegacyImage?: boolean; group?: GroupView; onClose(): void
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
@@ -29,7 +29,7 @@ export function ProjectPreviewDialog({ fields, updatedAt, authorDid, authorName,
   const backdropPressed = useRef(false)
   const [tab, setTab] = useState<typeof views[number]>('detail')
   const [openedAt] = useState(Date.now)
-  const data = { fields, updatedAt: updatedAt ?? openedAt, authorDid, authorName, authorImageCid, group, preview: true }
+  const data = { fields, updatedAt: updatedAt ?? openedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, preview: true }
   const highlights = cardHighlights(fields, language).map((text, index) => ({ key: `highlight:${index}:${text}`, text, kind: 'highlight' as const }))
 
   useLayoutEffect(() => {

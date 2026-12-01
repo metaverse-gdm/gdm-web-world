@@ -30,3 +30,7 @@ Thumbs.db
 desktop.ini
 .claude/settings.local.json
 CLAUDE.md
+AGENTS.md
+
+# internal planning notes (never public)
+.internal/

@@ -5,7 +5,7 @@ import type { DidIdentity } from '../../crypto/didIdentity'
 import { addBlob, createVaultRoomHandle, getBlob } from '../mistClient'
 import { makeWire, personId, readWire } from '../wires'
 import type { Verified } from '../wires'
-import type { CatalogSnapshot } from './catalogAdapter'
+import type { VaultCatalogSnapshot } from './catalogAdapter'
 
 const CONFIG_KEY = 'gdm-world:scope-config-signature:v1'
 type ConfigWire = Extract<Verified, { type: 'gdmw:vault-config' }>
@@ -15,7 +15,7 @@ const transport = () => createMistVaultTransport({
 
 export function createSharedVault(options: {
   identity: DidIdentity
-  adapter: VaultAdapter<CatalogSnapshot>
+  adapter: VaultAdapter<VaultCatalogSnapshot>
   isWriter: () => boolean
   isAdmin: (did: string) => boolean
   selfId: () => string

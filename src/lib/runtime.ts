@@ -5,21 +5,25 @@ import { createRecordStore, deriveCatalog, projectGroup, projectReactions, react
 import { createLocalPerson } from './didPairing'
 import { DAY_MS } from './delegation'
 import { MAX_PROJECT_REACTIONS, validEmoji } from './emoji'
+import { getProfile } from './identity/gdmBackend'
+import { createProfileRuntime } from './identity/profileRuntime'
+import type { ProfilePatch } from './identity/types'
 import { catalogReplica, identityBackend, opfsReplica } from './mistClient'
 import { attachMirror, attachReplicaMirror } from './mirror'
 import { createNetwork } from './network'
 import type { NetworkView } from './network'
 import { createLocalPreferences } from './localPreferences'
 import { createMcpController } from './mcp/provider'
+import { createPresenceRuntime } from './presenceRuntime'
 import { createRequestStore, pendingRequests } from './requests'
 import { utcDay, utcDayStart } from './statsDays'
 import { createStatsPublisher } from './statsPublisher'
 import { createStatsStore, parseStatsSnapshot, STATS_KEY } from './statsStore'
 import { createCatalogAdapter } from './vault/catalogAdapter'
 import { createSharedVault } from './vault/controllers'
-import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validCid, validGroupFields, validProfileLinks, validProjectFields, validStatusFields } from './wires'
+import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validGroupFields, validProjectFields, validStatusFields } from './wires'
 import type {
-  CatalogRecord, GroupFields, ProfileLink, ProjectFields, ProjectRecord, ReactionRecord, RequestRecord, Role, StatsMetric, StatsRecord,
+  CatalogRecord, GroupFields, ProjectFields, ProjectRecord, ReactionRecord, RequestRecord, Role, StatsMetric, StatsRecord,
   StatusFields, VerifiedRecord,
 } from './wires'
 
@@ -48,18 +52,20 @@ export async function createRuntime() {
   let nextPolicy = Infinity
   let policyTimer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
-  let profileOwner: string | undefined
-  let profileWrites = Promise.resolve()
 
   const emit = () => { for (const cb of listeners) cb() }
   const localPerson = createLocalPerson(identity.did, () => {
-    bootstrapProfile()
+    profiles.identityChanged()
+    presence.refresh()
     emit()
   })
+  const profiles = createProfileRuntime({ identity, self: localPerson.get, catalog: () => current(),
+    legacyReady: mirror.ready, preferredName: () => preferences.get().displayName?.value,
+    publishLegacy: wire => publish(wire), sendProfile: raw => network.sendProfile(null, raw), changed: updateCatalog })
   function updateCatalog() {
     const now = Date.now()
     const records = store.get()
-    catalog = deriveCatalog(records, ROOT_ADMIN_DIDS, now)
+    catalog = deriveCatalog(records, ROOT_ADMIN_DIDS, now, profiles.bodies())
     nextPolicy = Infinity
     for (const record of records) {
       if (record.type !== 'gdmw:approval' && record.type !== 'gdmw:revocation') continue
@@ -71,7 +77,8 @@ export async function createRuntime() {
     }
     clearTimeout(policyTimer)
     if (Number.isFinite(nextPolicy)) policyTimer = setTimeout(updateCatalog, Math.min(nextPolicy - now, 2_147_483_647))
-    bootstrapProfile()
+    profiles.bootstrap()
+    presence.refresh()
     emit()
   }
   const current = () => {
@@ -117,8 +124,14 @@ export async function createRuntime() {
     receive,
     receiveConfig: wire => sharedVault.receive(wire),
     broadcastConfig: to => sharedVault.announce(to),
+    receivePresence: (from, wire) => presence.receive(from, wire),
+    announcePresence: to => presence.announce(to),
+    peerDisconnected: from => presence.disconnect(from),
+    profileSnapshot: profiles.snapshot,
+    receiveProfile: raw => { void profiles.receive(raw) },
     changed(view) {
       networkView = view
+      presence.refresh()
       const writer = network.isWriter()
       if (writer && !previouslyWriter && store.get().length) sharedVault.panel.changed()
       previouslyWriter = writer
@@ -126,75 +139,38 @@ export async function createRuntime() {
     },
   })
   const sharedVault = createSharedVault({
-    identity, adapter: createCatalogAdapter(store, mirror.ready),
+    identity, adapter: createCatalogAdapter(store, mirror.ready, profiles),
     isWriter: () => network.isWriter() && store.get().length > 0,
     isAdmin,
     selfId: () => localPerson.get().id,
     send: network.send,
   })
+  const presence = createPresenceRuntime({ identity, selfId: () => localPerson.get().id,
+    isMember: did => !!current().roles.get(did), joined: () => networkView.status === 'joined',
+    send: network.send, changed: emit })
   network.start()
   const publish = (wire: VerifiedRecord) => {
     receive([wire], false)
     network.send(null, wire)
   }
   const statsPublisher = createStatsPublisher({ identity, selfId: () => localPerson.get().id, store: stats, ready: statsMirror.ready, publish })
-  /** Undefined keeps the current signed field; empty bio or null avatar clears it. */
-  function writeProfile(did: string, name: string, onlyIfMissing = false, bio?: string, avatarCid?: string | null, links?: ProfileLink[]) {
-    const operation = profileWrites.then(async () => {
-      await mirror.ready
-      const eligible = () => !disposed && localPerson.get().id === did && !!current().roles.get(did)
-        && (!onlyIfMissing || preferences.get().displayName?.value.trim() === name)
-      while (eligible()) {
-        const previous = catalog.profiles.get(did)
-        const nextBio = bio ?? previous?.bio ?? ''
-        const nextAvatar = avatarCid === undefined ? previous?.avatarCid : avatarCid ?? undefined
-        const nextLinks = links ?? previous?.links ?? []
-        if (previous && (onlyIfMissing || previous.displayName === name && (previous.bio ?? '') === nextBio
-          && previous.avatarCid === nextAvatar && (previous.links?.length ?? 0) === nextLinks.length
-          && nextLinks.every((link, index) => link.url === previous.links?.[index]?.url && link.label === previous.links?.[index]?.label))) return
-        const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
-        const wire = await makeWire(identity, {
-          type: 'gdmw:profile', displayName: name, ...(nextBio ? { bio: nextBio } : {}),
-          ...(nextAvatar ? { avatarCid: nextAvatar } : {}), ...(nextLinks.length ? { links: nextLinks } : {}), updatedAt,
-        })
-        if (!eligible() || personId(wire) !== did) return
-        // A peer may have updated the same profile while this leaf was signing.
-        if (catalog.profiles.get(did)?.signature !== previous?.signature) continue
-        publish(wire)
-        return
-      }
-    })
-    profileWrites = operation.catch(() => {})
-    return operation
-  }
-  function bootstrapProfile() {
-    const did = localPerson.get().id
-    const approved = catalog.roles.get(did) ? did : undefined
-    if (approved === profileOwner) return
-    profileOwner = approved
-    const name = preferences.get().displayName?.value.trim()
-    if (approved && name && !catalog.profiles.has(approved)) {
-      void writeProfile(approved, name, true).catch(reason => console.error('profile publish', reason))
-    }
-  }
   async function saveDisplayName(value: string) {
     const name = value.trim()
     if (!bounded(name, LIMITS.displayName, true)) throw new Error('入力内容を確認してください。')
     const did = localPerson.get().id
     if (name !== preferences.get().displayName?.value) preferences.setName(name)
-    if (name) await writeProfile(did, name)
+    if (name) await profiles.write(did, { displayName: name })
   }
-  async function saveProfile(value: { displayName: string; bio: string; avatarCid?: string | null; links?: ProfileLink[] }) {
-    const name = value.displayName.trim()
-    const bio = value.bio.trim()
-    if (!bounded(name, LIMITS.displayName) || !bounded(bio, LIMITS.bio, true)
-      || value.avatarCid != null && !validCid(value.avatarCid)
-      || value.links !== undefined && !validProfileLinks(value.links, true)) throw new Error('入力内容を確認してください。')
+  async function saveProfile(value: ProfilePatch) {
+    const name = value.displayName?.trim()
+    const bio = value.bio?.trim()
+    if (name === '') throw new Error('入力内容を確認してください。')
     const did = requireMember()
-    if (name !== preferences.get().displayName?.value) preferences.setName(name)
-    await writeProfile(did, name, false, bio, value.avatarCid, value.links)
+    await profiles.write(did, { ...value, displayName: name, bio })
+    if (!disposed && localPerson.get().id === did && current().roles.get(did) && bounded(name, LIMITS.displayName)
+      && name !== preferences.get().displayName?.value) preferences.setName(name)
   }
-  bootstrapProfile()
+  profiles.bootstrap()
   const mcp = createMcpController(preferences, current, emit, { selfId: () => localPerson.get().id, saveProject })
   const requireAdmin = () => {
     const id = localPerson.get().id
@@ -243,6 +219,9 @@ export async function createRuntime() {
     getCatalog: current,
     getProjectReactions: (projectId: string) => projectReactions(current(), projectId, localPerson.get().id),
     getNetwork: () => networkView,
+    getPresence: presence.get,
+    onlineMembers: presence.onlineMembers,
+    presence: { setPlaying: presence.setPlaying, startDeveloping: presence.startDeveloping },
     trackProject(projectId: string, metric: StatsMetric) {
       const project = current().projects.get(projectId)
       if (project) statsPublisher.track(projectId, personId(project), metric)
@@ -255,20 +234,19 @@ export async function createRuntime() {
       if (self === author || isAdmin(self)) return stats.summary(projectId, author)
     },
     displayNameFor(did: string) {
-      const { roles, profiles } = current()
-      if (roles.get(did)) return profiles.get(did)?.displayName ?? requests.latest(did)?.displayName.trim()
+      const view = current()
+      if (view.roles.get(did)) return getProfile(did, view)?.displayName ?? requests.latest(did)?.displayName.trim()
     },
     groupFor: (project: ProjectRecord) => projectGroup(current(), project),
     /** The signed self-introduction of a current member, if any. */
     bioFor(did: string) {
-      const { roles, profiles } = current()
-      if (roles.get(did)) return profiles.get(did)?.bio
+      return getProfile(did, current())?.bio
     },
     avatarFor(did: string) {
-      return current().profiles.get(did)?.avatarCid
+      return getProfile(did, current())?.imageCid
     },
     linksFor(did: string) {
-      return current().profiles.get(did)?.links
+      return getProfile(did, current())?.links
     },
     saveDisplayName,
     saveProfile,
@@ -515,6 +493,8 @@ export async function createRuntime() {
       disposed = true
       void mcp.dispose()
       sharedVault.dispose()
+      presence.dispose()
+      profiles.dispose()
       network.dispose()
       mirror.dispose()
       statsPublisher.dispose()

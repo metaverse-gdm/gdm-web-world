@@ -7,8 +7,8 @@ import { Avatar } from './Avatar'
 import { ErrorText } from './common'
 import { FilePicker } from './FilePicker'
 
-export function AvatarEditor({ cid, group, disabled, onChange, onBusyChange }: {
-  cid?: string; group?: boolean; disabled?: boolean; onChange(cid?: string): void; onBusyChange(busy: boolean): void
+export function AvatarEditor({ cid, group, disabled, onChange, onBusyChange, legacyImage }: {
+  cid?: string; group?: boolean; disabled?: boolean; onChange(cid?: string): void; onBusyChange(busy: boolean): void; legacyImage?: boolean
 }) {
   const t = useMessages()
   const upload = useAction()
@@ -36,7 +36,7 @@ export function AvatarEditor({ cid, group, disabled, onChange, onBusyChange }: {
   return <fieldset class="avatar-editor" disabled={locked}>
     <legend>{t.avatar}</legend>
     <div class="avatar-editor-controls">
-      <Avatar cid={cid} group={group} large />
+      <Avatar cid={cid} group={group} large legacyImage={legacyImage} />
       <FilePicker choose={cid ? t.changeAvatar : t.chooseAvatar} hint={t.avatarHint}
         accept="image/jpeg,image/png,image/webp" disabled={locked} onPick={pick} />
       {cid && <button type="button" disabled={locked} onClick={() => onChange(undefined)}>{t.removeAvatar}</button>}

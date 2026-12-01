@@ -77,7 +77,7 @@ function ReviewItem({ runtime, review }: { runtime: Runtime; review: ReviewRecor
   }, [editing])
   return <li class="review-item">
     <div class="review-meta">
-      <AuthorLink did={author} name={getDisplayName(author, runtime)} imageCid={getProfile(author, runtime)?.imageCid} />
+      <AuthorLink did={author} name={getDisplayName(author, runtime)} imageCid={getProfile(author, runtime)?.imageCid} legacyImage={getProfile(author, runtime)?.legacyImage} />
       <DateText at={review.createdAt} dateOnly />
       {(edit || remove) && <div class="actions review-controls">
         {edit && !editing && <button ref={editButton} type="button" class="icon-button" aria-label={t.editReview} data-tooltip={t.editReview}

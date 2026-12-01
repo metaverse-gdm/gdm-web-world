@@ -23,11 +23,11 @@ export function ProjectCard({ project, group, onOpen, runtime, caption }: {
 }) {
   const author = personId(project)
   return <ProjectCardView fields={project} projectId={project.projectId} updatedAt={project.updatedAt}
-    authorDid={author} authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} group={group} onOpen={onOpen} runtime={runtime} caption={caption} />
+    authorDid={author} authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} authorLegacyImage={getProfile(author, runtime)?.legacyImage} group={group} onOpen={onOpen} runtime={runtime} caption={caption} />
 }
 
-export function ProjectCardView({ fields, projectId, updatedAt, authorDid, authorName, authorImageCid, group, onOpen, runtime, preview = false, caption }: {
-  fields: ProjectFields; projectId?: string; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; group?: GroupView
+export function ProjectCardView({ fields, projectId, updatedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, onOpen, runtime, preview = false, caption }: {
+  fields: ProjectFields; projectId?: string; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; authorLegacyImage?: boolean; group?: GroupView
   onOpen?(): void; preview?: boolean; runtime?: Runtime; caption?: ComponentChildren
 }) {
   const t = useMessages()
@@ -41,12 +41,16 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
   const url = isHttpUrl(fields.url) ? fields.url : undefined
   const gameUrl = isHttpUrl(fields.gameUrl) ? fields.gameUrl : undefined
   const playable = isPlayableUrl(gameUrl)
+  const onPlay = () => {
+    if (projectId) runtime?.presence.setPlaying(projectId)
+    onOpen?.()
+  }
   const repoUrl = preview && !isHttpUrl(fields.repoUrl) ? undefined : fields.repoUrl
   return <article class="work-card work-card--games" aria-labelledby={titleId}>
     <div class="work-visual">
       <Thumbnail {...coverFor(fields)} title={displayTitle} decorative />
       {caption}
-      {playable && !preview && <ExternalLink href={gameUrl} className="work-play" externalIcon={false} onOpen={onOpen}>
+      {playable && !preview && <ExternalLink href={gameUrl} className="work-play" externalIcon={false} onOpen={onPlay}>
         <Icon name="play" /><span class="sr-only">{t.play}</span>
       </ExternalLink>}
     </div>
@@ -62,7 +66,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
       <p class="work-meta">
         <DateText at={updatedAt} dateOnly />
         <span class="sr-only">{t.author} </span>
-        <AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} link={!preview} />
+        <AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} legacyImage={authorLegacyImage} link={!preview} />
         {group && <><span class="sr-only">{t.group} </span><GroupLink group={group} link={!preview} /></>}
         {fields.recruitment && <span class="recruitment-badge" title={t.recruitment.active}>{t.recruitment.active}</span>}
         <MistlNote url={gameUrl ?? url} compact />
@@ -71,7 +75,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
       <p class="work-description" lang={locale}>{summary}</p>
       {(url || gameUrl || repoUrl || runtime && projectId) && <div class="work-actions">
         {(url || gameUrl || repoUrl) && <div class="work-action-links">
-          {playable && <ExternalLink href={gameUrl} className="button primary project-play-link" externalIcon={false} inert={preview} onOpen={preview ? undefined : onOpen}>
+          {playable && <ExternalLink href={gameUrl} className="button primary project-play-link" externalIcon={false} inert={preview} onOpen={preview ? undefined : onPlay}>
             <Icon name="play" />{t.play}
           </ExternalLink>}
           {gameUrl && !playable && <ExternalLink href={gameUrl} primary externalIcon={false} onOpen={preview ? undefined : onOpen}>{isMistlSite(gameUrl) ? t.playWithMistl : t.open}</ExternalLink>}

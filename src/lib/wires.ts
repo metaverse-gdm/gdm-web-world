@@ -18,6 +18,9 @@ export const LIMITS = {
   highlights: 8, highlight: 40, profileLinks: 8, profileLinkLabel: 32, statusText: 24, statusPreset: 32,
 } as const
 export const REQUEST_INTERVAL_MS = 60_000
+// Background browser timers can run only once per minute; leave room for jitter.
+export const PRESENCE_TTL_MS = 90_000
+export const PRESENCE_MAX_BYTES = 2048
 export type Role = 'member' | 'admin'
 export type VaultConfig = { mode: 'off' | 'auto' | 'custom'; room: string; rev: number; by: string }
 
@@ -87,11 +90,14 @@ type Digest = { type: 'gdmw:sync-digest'; keys: string[]; statsDays?: string[] }
 type Want = { type: 'gdmw:sync-want'; keys: string[] }
 type SyncRecords = { type: 'gdmw:sync-records'; records: SignedRecord[] }
 type Config = { type: 'gdmw:vault-config'; config: VaultConfig; configuredAt?: number }
+export type PresenceActivity = 'online' | 'playing' | 'developing'
+/** Ephemeral signed message, never a catalog or sync record. */
+export type PresencePayload = { type: 'gdmw:presence'; activity: string; since: number; sentAt: number; projectId?: string }
 
 export type CatalogPayload = ProjectUpsert | ProjectDelete | Approval | Revocation | Profile
   | GroupUpsert | GroupDelete | GroupMembership | Reaction | Review | ReviewDelete | Status
 export type RequestPayload = ApprovalRequest | RequestReject
-export type WirePayload = CatalogPayload | RequestPayload | Stats | Digest | Want | SyncRecords | Config
+export type WirePayload = CatalogPayload | RequestPayload | Stats | Digest | Want | SyncRecords | Config | PresencePayload
 
 type Envelope = { v: 1; roomId: typeof GLOBAL_ROOM_ID; fromId: string; signature: string; delegation?: unknown }
 export type Wire = WirePayload & Envelope
@@ -113,6 +119,7 @@ export type ReactionRecord = Verified<Reaction & Envelope>
 export type ReviewRecord = Verified<Review & Envelope>
 export type ReviewDeleteRecord = Verified<ReviewDelete & Envelope>
 export type StatusRecord = Verified<Status & Envelope>
+export type PresenceWire = Verified<PresencePayload & Envelope>
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -285,6 +292,12 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
         && validId(value.projectId) && validId(value.reviewId) && validDid(value.author) && validDate(value.deletedAt)
     case 'gdmw:status':
       return fields('preset', 'text', 'setAt', 'expiresAt') && validDate(value.setAt) && validStatusFields(value, value.setAt, true)
+    case 'gdmw:presence':
+      // Preserve bounded future activity tokens for signature verification; the store displays them as online.
+      return !recordsOnly && fields('activity', 'since', 'sentAt', 'projectId')
+        && typeof value.activity === 'string' && value.activity.length <= 32 && /^[a-z][a-z-]*$/.test(value.activity)
+        && validDate(value.since) && validDate(value.sentAt) && value.since <= value.sentAt
+        && (value.projectId === undefined || value.activity !== 'online' && validId(value.projectId))
     case 'gdmw:approval-request':
       return fields('displayName', 'message', 'requestedAt') && bounded(value.displayName, LIMITS.displayName)
         && bounded(value.message, LIMITS.request, true) && validDate(value.requestedAt)
@@ -338,6 +351,7 @@ function signedTime(wire: Wire): number | undefined {
     case 'gdmw:group-delete': return wire.deletedAt
     case 'gdmw:approval': return wire.issuedAt
     case 'gdmw:status': return wire.setAt
+    case 'gdmw:presence': return wire.sentAt
     case 'gdmw:revocation': return wire.revokedAt
     case 'gdmw:approval-request': return wire.requestedAt
     case 'gdmw:request-reject': return wire.rejectedAt
@@ -353,6 +367,8 @@ function readVerified(value: unknown, recordsOnly: boolean, now: number): Verifi
   try {
     if (!validate(value, recordsOnly)) return undefined
     if (value.type === 'gdmw:stats' && !retainedStatsDay(value.day, now)) return undefined
+    if (value.type === 'gdmw:presence' && (value.sentAt <= now - PRESENCE_TTL_MS
+      || encoder.encode(JSON.stringify(value)).byteLength > PRESENCE_MAX_BYTES)) return undefined
     const at = signedTime(value)
     if (at !== undefined) {
       if (at > now + CLOCK_SKEW_MS) return undefined

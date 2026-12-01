@@ -13,6 +13,8 @@ import { MESSAGE_HOVER_MS } from './components/ProjectGrid'
 import { MESSAGE_FADE_MS } from './components/FlowingReviews'
 import { CENTER_IDLE_MS } from './lib/centeredCards'
 import * as thumbnails from './lib/thumbnails'
+import * as identity from './lib/identity'
+import * as profileBackend from './lib/identity/gdmBackend'
 import * as highlights from './lib/highlights'
 import { tagHref } from './hooks/useHashRoute'
 import { projectGroup } from './lib/catalogStore'
@@ -77,14 +79,15 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   const id = viewer === 'author' ? project.fromId : viewerIdentity.did
   const roles = new Map<string, Role>(viewer === 'public' ? [] : [[id, viewer === 'admin' ? 'admin' : 'member']])
   const trackProject = vi.fn()
+  const setPlaying = vi.fn()
   const getProjectStats = vi.fn(() => createStatsStore().summary(PROJECT_ID, project.fromId))
   let profileName = 'Team Sakura'
   let profileBio = 'We make **games**.'
   let profileLinks = initialLinks
   const saveProfile = vi.fn(async (fields: Parameters<Runtime['saveProfile']>[0]) => {
-    profileName = fields.displayName
-    profileBio = fields.bio
-    if (fields.avatarCid !== undefined) avatarCid = fields.avatarCid ?? undefined
+    if (fields.displayName !== undefined) profileName = fields.displayName
+    if (fields.bio !== undefined) profileBio = fields.bio
+    if (fields.imageCid !== undefined) avatarCid = fields.imageCid ?? undefined
     if (fields.links !== undefined) profileLinks = fields.links
     refresh()
   })
@@ -124,6 +127,8 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   vi.mocked(createRuntime).mockResolvedValue({
     identity: { did: id },
     getSelf: () => ({ id }),
+    getPresence: () => undefined,
+    presence: { setPlaying, startDeveloping: vi.fn(() => () => {}) },
     getCatalog: () => ({ projects, roles, groups, reviews, approvedAt: new Map(), groupMemberships: new Map(), reactions: new Map(), statuses: new Map(), profiles: new Map([[project.fromId, {
       displayName: profileName, bio: profileBio, avatarCid, links: profileLinks, updatedAt: 20,
     }]]) }),
@@ -157,6 +162,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     saveGroup,
     setGroupMembership,
     trackProject,
+    setPlaying,
     getProjectStats,
     setReaction,
     setReactions(next: ProjectReaction[]) {
@@ -981,7 +987,7 @@ it.each(['author', 'admin', 'member', 'public'] as const)('gates dialog stats fo
 it.each(['https://example.com/game', 'http://example.com/game'])('opens Play links in a new tab and tracks Play and external Open activation (%s)', async gameUrl => {
   project = { ...project, gameUrl }
   projects = new Map([[PROJECT_ID, project]])
-  const { trackProject } = await setup()
+  const { trackProject, setPlaying } = await setup()
   const cardPlay = host.querySelector<HTMLAnchorElement>('.work-actions a.primary')!
   const overlayPlay = host.querySelector<HTMLAnchorElement>('a.work-play')!
   const cardLink = host.querySelector<HTMLAnchorElement>('.work-actions a.button:not(.primary)')!
@@ -1005,6 +1011,7 @@ it.each(['https://example.com/game', 'http://example.com/game'])('opens Play lin
   expect(dialog().open).toBe(true)
   expect(host.querySelectorAll('dialog')).toHaveLength(1)
   expect(trackProject.mock.calls).toEqual([[PROJECT_ID, 'click'], [PROJECT_ID, 'click'], [PROJECT_ID, 'click'], [PROJECT_ID, 'detail'], [PROJECT_ID, 'click'], [PROJECT_ID, 'click']])
+  expect(setPlaying.mock.calls).toEqual([[PROJECT_ID], [PROJECT_ID], [PROJECT_ID]])
 })
 
 it('prepares each local glow before hover and retains the cached layers through pointer, focus and dialog changes', async () => {
@@ -1102,7 +1109,7 @@ it('opens each profile text field inline, saves on Enter and blur, and restores 
   expect(name.maxLength).toBe(LIMITS.displayName)
   editValue(name, 'New name')
   await act(async () => editKey(name, 'Enter'))
-  expect(saveProfile).toHaveBeenCalledWith({ displayName: 'New name', bio: 'We make **games**.' })
+  expect(saveProfile).toHaveBeenCalledWith({ displayName: 'New name' })
   await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Edit display name'))
   expect(host.querySelector('.profile-panel h1')?.textContent).toBe('New name')
   profileEdit('Edit about')
@@ -1112,7 +1119,7 @@ it('opens each profile text field inline, saves on Enter and blur, and restores 
   expect(saveProfile).toHaveBeenCalledTimes(1)
   await act(async () => bio.blur())
   await vi.waitFor(() => expect(host.querySelector('.profile-bio textarea')).toBeNull())
-  expect(saveProfile).toHaveBeenCalledWith({ displayName: 'New name', bio: 'Hello' })
+  expect(saveProfile).toHaveBeenCalledWith({ bio: 'Hello' })
   expect(host.querySelector('.toast')?.textContent).toBe('Saved')
 })
 
@@ -1133,7 +1140,7 @@ it('adds, labels, reorders and removes profile links inline without changing the
   editValue(url(), 'https://github.com/sakura')
   expect(form().querySelector('input:not([type="url"])')?.getAttribute('placeholder')).toBe('GitHub')
   await act(async () => submit())
-  expect(saveProfile).toHaveBeenLastCalledWith({ displayName: 'Team Sakura', bio: 'We make **games**.', links: [{ url: 'https://github.com/sakura' }] })
+  expect(saveProfile).toHaveBeenLastCalledWith({ links: [{ url: 'https://github.com/sakura' }] })
   expect(section.querySelector('.profile-link-chip')?.textContent).toBe('GitHub')
   await vi.waitFor(() => expect(form()).toBeNull())
   act(() => click('Add link'))
@@ -1141,7 +1148,7 @@ it('adds, labels, reorders and removes profile links inline without changing the
   editValue(form().querySelector<HTMLInputElement>('input:not([type="url"])')!, 'Portfolio')
   await act(async () => submit())
   await vi.waitFor(() => expect(form()).toBeNull())
-  expect(saveProfile).toHaveBeenLastCalledWith({ displayName: 'Team Sakura', bio: 'We make **games**.', links: [{ url: 'https://github.com/sakura' }, { url: 'https://example.com', label: 'Portfolio' }] })
+  expect(saveProfile).toHaveBeenLastCalledWith({ links: [{ url: 'https://github.com/sakura' }, { url: 'https://example.com', label: 'Portfolio' }] })
   act(() => click('Edit links'))
   const chips = () => [...section.querySelectorAll<HTMLAnchorElement>('.profile-link-chip')].map(link => link.textContent)
   expect(chips()).toEqual(['GitHub', 'Portfolio'])
@@ -1160,7 +1167,7 @@ it('adds, labels, reorders and removes profile links inline without changing the
   await vi.waitFor(() => expect(chips()).toEqual(['My work']))
   await vi.waitFor(() => expect(remove('My work').disabled).toBe(false))
   await act(async () => remove('My work').click())
-  expect(saveProfile).toHaveBeenLastCalledWith({ displayName: 'Team Sakura', bio: 'We make **games**.', links: [] })
+  expect(saveProfile).toHaveBeenLastCalledWith({ links: [] })
   await vi.waitFor(() => expect(chips()).toEqual([]))
 })
 
@@ -1193,7 +1200,7 @@ it('validates required and length limits, cancels with Escape, and supports Ctrl
   const bio = host.querySelector<HTMLTextAreaElement>('.profile-bio textarea')!
   bio.value = 'Updated'
   await act(async () => editKey(bio, 'Enter', { ctrlKey: true }))
-  expect(saveProfile).toHaveBeenCalledExactlyOnceWith({ displayName: 'Team Sakura', bio: 'Updated' })
+  expect(saveProfile).toHaveBeenCalledExactlyOnceWith({ bio: 'Updated' })
 })
 
 it('retains the inline draft and displays a nearby error when saving fails', async () => {
@@ -1234,17 +1241,18 @@ it('queues overlapping inline saves without reverting the first saved field', as
   await act(async () => editKey(bio, 'Enter', { ctrlKey: true }))
   expect(saveProfile).toHaveBeenCalledTimes(1)
   await act(async () => release())
-  await vi.waitFor(() => expect(saveProfile).toHaveBeenLastCalledWith({ displayName: 'New name', bio: 'New bio' }))
+  await vi.waitFor(() => expect(saveProfile).toHaveBeenLastCalledWith({ bio: 'New bio' }))
   await vi.waitFor(() => expect(host.querySelector('.profile-bio textarea')).toBeNull())
   expect(host.querySelector('.profile-panel h1')?.textContent).toBe('New name')
   expect(host.querySelector('.profile-bio')?.textContent).toBe('New bio')
 })
 
-it('uploads a profile image with the gallery uploader and includes it when saving', async () => {
+it('uploads a profile image with the profile uploader and includes it when saving', async () => {
   history.replaceState(null, '', `#/u/${project.fromId}`)
   const cid = 'A'.repeat(32)
-  const upload = vi.spyOn(thumbnails, 'saveMediaImage').mockResolvedValue(cid)
-  vi.spyOn(thumbnails, 'loadMediaImage').mockResolvedValue('blob:avatar')
+  const upload = vi.spyOn(identity, 'uploadProfileImage').mockResolvedValue(cid)
+  vi.spyOn(profileBackend, 'loadProfileImage').mockResolvedValue('blob:avatar')
+  vi.spyOn(profileBackend, 'loadLegacyProfileImage').mockResolvedValue('blob:avatar')
   const { saveProfile } = await setup('author')
   profileEdit('Edit profile image')
   const form = host.querySelector<HTMLFormElement>('.profile-avatar-edit')!
@@ -1257,13 +1265,13 @@ it('uploads a profile image with the gallery uploader and includes it when savin
   expect(upload).toHaveBeenCalledExactlyOnceWith(file)
   await vi.waitFor(() => expect(form.querySelector('.avatar-editor img')?.getAttribute('src')).toBe('blob:avatar'))
   await act(async () => form.requestSubmit())
-  expect(saveProfile).toHaveBeenCalledWith({ displayName: 'Team Sakura', bio: 'We make **games**.', avatarCid: cid })
+  expect(saveProfile).toHaveBeenCalledWith({ imageCid: cid })
 })
 
 it('displays and removes an existing profile image', async () => {
   history.replaceState(null, '', `#/u/${project.fromId}`)
   const cid = 'A'.repeat(32)
-  vi.spyOn(thumbnails, 'loadMediaImage').mockResolvedValue('blob:avatar')
+  vi.spyOn(profileBackend, 'loadLegacyProfileImage').mockResolvedValue('blob:avatar')
   const { saveProfile } = await setup('author', undefined, cid)
   await vi.waitFor(() => expect(host.querySelector('.profile-panel h1 .avatar img')).not.toBeNull())
   expect(host.querySelector('.app-controls .avatar img')).not.toBeNull()
@@ -1273,7 +1281,7 @@ it('displays and removes an existing profile image', async () => {
   act(() => [...form.querySelectorAll('button')].find(button => button.textContent === 'Remove image')!.click())
   expect(form.querySelector('.avatar-editor .avatar svg')).not.toBeNull()
   await act(async () => form.requestSubmit())
-  expect(saveProfile).toHaveBeenCalledWith({ displayName: 'Team Sakura', bio: 'We make **games**.', avatarCid: null })
+  expect(saveProfile).toHaveBeenCalledWith({ imageCid: null })
 })
 
 it('opens a tag page from a card, shows exact and related games, and preserves it behind the project dialog', async () => {

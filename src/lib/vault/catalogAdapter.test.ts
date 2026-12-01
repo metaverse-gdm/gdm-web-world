@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { signWireWithDelegation } from '@tik-choco/mistai/identity'
+import { buildProfileEnvelope } from '@tik-choco/mistseed/profile'
 import { identities, upsert } from '../../test/fixtures'
 import { createRecordStore } from '../catalogStore'
 import { explicitProjectKind } from '../projectKind'
@@ -7,6 +8,7 @@ import { verifyWire } from '../wireSign'
 import { makeWire } from '../wires'
 import type { CatalogRecord } from '../wires'
 import { createCatalogAdapter, parseCatalogSnapshot } from './catalogAdapter'
+import { acceptSharedProfile, createSharedProfileStore } from '../identity/sharedProfiles'
 
 it('rejects malformed checkpoint envelopes', () => {
   for (const raw of [null, { v: 2, records: [] }, { v: 1, records: {} }, { v: 1, records: [], extra: 1 }]) {
@@ -58,4 +60,31 @@ it('retains future signed category values in vault snapshots without interpretin
   expect(verifyWire(record)).toBe(true)
   if (record.type !== 'gdmw:project-upsert') throw new Error('Expected project')
   expect(explicitProjectKind(record)).toBeUndefined()
+})
+
+it('keeps v1 checkpoints readable by old peers and restores only verified v2 profile candidates', async () => {
+  const [author] = await identities()
+  const legacy = await makeWire(author, { type: 'gdmw:profile', displayName: 'Legacy', updatedAt: 10 })
+  const profile = await buildProfileEnvelope(author, { body: { displayName: 'Shared', color: '#112233' }, now: 20 })
+  const raw = JSON.stringify(profile, null, 2)
+  const forged = JSON.stringify({ ...profile, body: { displayName: 'Forged', updatedAt: 20 } })
+  const catalog = createRecordStore<CatalogRecord>()
+  const shared = createSharedProfileStore()
+  const adapter = createCatalogAdapter(catalog, Promise.resolve(), {
+    ready: Promise.resolve(), snapshot: () => shared.get().map(record => record.raw), subscribe: shared.subscribe,
+    async receiveMany(raws) {
+      for (const raw of raws) {
+        const record = await acceptSharedProfile(raw)
+        if (record) shared.merge([record])
+      }
+    },
+  })
+  const mixed = { v: 1, records: [legacy, raw, forged, 'x'.repeat(7801)] }
+  // The old parser skipped unrecognized individual entries rather than rejecting the whole backup.
+  expect(parseCatalogSnapshot(mixed).records).toEqual([legacy])
+  const restored = adapter.parse(mixed)
+  await adapter.apply(adapter.merge(await adapter.snapshot(), restored))
+  expect(catalog.get()).toEqual([legacy])
+  expect(shared.winner(author.did)?.record.body).toEqual({ displayName: 'Shared', color: '#112233', updatedAt: 20 })
+  expect((await adapter.snapshot()).records).toEqual([legacy, raw])
 })

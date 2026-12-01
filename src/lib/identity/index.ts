@@ -1,5 +1,4 @@
-/** Personal profile boundary for a future mistseed backend: GDM avatarCid
- * maps to ProfileBody.imageCid; approval and group profiles remain GDM-specific. */
+/** Personal profiles use mistseed's shared body; approvals and groups remain GDM-specific. */
 import { useEffect, useState } from 'preact/hooks'
 import { useImageUrl } from '../../hooks/useImageUrl'
 import type { Runtime } from '../runtime'
@@ -35,6 +34,6 @@ export function useMembers(runtime: Runtime) {
 }
 
 /** Takes an image CID, not a DID; the returned URL is owned by the hook. */
-export function useProfileImageUrl(cid?: string) {
-  return useImageUrl(cid, backend.loadProfileImage)
+export function useProfileImageUrl(cid?: string, legacyImage = false) {
+  return useImageUrl(cid, legacyImage ? backend.loadLegacyProfileImage : backend.loadProfileImage)
 }

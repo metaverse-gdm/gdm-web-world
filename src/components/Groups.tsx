@@ -99,7 +99,7 @@ function GroupCard({ runtime, group }: { runtime: Runtime; group: GroupView }) {
     <p class="work-meta">
       <span>{t.groups.count(group.members.length, projects)}</span>
       <span class="sr-only">{t.groups.owner} </span>
-      <AuthorLink did={group.owner} name={getDisplayName(group.owner, runtime)} imageCid={getProfile(group.owner, runtime)?.imageCid} />
+      <AuthorLink did={group.owner} name={getDisplayName(group.owner, runtime)} imageCid={getProfile(group.owner, runtime)?.imageCid} legacyImage={getProfile(group.owner, runtime)?.legacyImage} />
     </p>
     {group.record.bio && <div class="group-card-bio"><MarkdownView text={group.record.bio} /></div>}
   </article>
@@ -116,11 +116,11 @@ function MemberList({ runtime, group }: { runtime: Runtime; group: GroupView }) 
   ]
   return <ul class="member-list" aria-label={t.groups.members}>
     {group.members.map(did => <li key={did}>
-      <AuthorLink did={did} name={getDisplayName(did, runtime)} imageCid={getProfile(did, runtime)?.imageCid} />
+        <AuthorLink did={did} name={getDisplayName(did, runtime)} imageCid={getProfile(did, runtime)?.imageCid} legacyImage={getProfile(did, runtime)?.legacyImage} />
       {did === group.owner && <span class="member-badge">{t.groups.owner}</span>}
     </li>)}
     {pending.map(([did, label]) => <li key={did} data-pending>
-      <AuthorLink did={did} name={getDisplayName(did, runtime)} imageCid={getProfile(did, runtime)?.imageCid} /><span class="member-badge member-badge--muted">{label}</span>
+        <AuthorLink did={did} name={getDisplayName(did, runtime)} imageCid={getProfile(did, runtime)?.imageCid} legacyImage={getProfile(did, runtime)?.legacyImage} /><span class="member-badge member-badge--muted">{label}</span>
     </li>)}
   </ul>
 }
@@ -187,7 +187,7 @@ export function GroupForm({ runtime, group }: { runtime: Runtime; group?: GroupV
   const self = runtime.getSelf().id
   const people = listMembers(runtime)
     .filter(({ did }) => did !== self)
-    .map(({ did, profile }) => ({ did, name: profile?.displayName ?? getDisplayName(did, runtime), imageCid: profile?.imageCid }))
+    .map(({ did, profile }) => ({ did, name: profile?.displayName ?? getDisplayName(did, runtime), imageCid: profile?.imageCid, legacyImage: profile?.legacyImage }))
     .sort((a, b) => (a.name ?? '￿').localeCompare(b.name ?? '￿', locale) || compareStrings(a.did, b.did))
   const text = query.trim().toLocaleLowerCase(locale)
   const shown = people.filter(({ did, name }) => !text || did.toLowerCase().includes(text) || name?.toLocaleLowerCase(locale).includes(text))
@@ -234,7 +234,7 @@ export function GroupForm({ runtime, group }: { runtime: Runtime; group?: GroupV
           </div>
           {shown.length
             ? <ul class="member-options">
-                {shown.map(({ did, name, imageCid }) => {
+                {shown.map(({ did, name, imageCid, legacyImage }) => {
                   const checked = selected.has(did)
                   const note = status(did)
                   return <li key={did}><label class="check-row">
@@ -244,7 +244,7 @@ export function GroupForm({ runtime, group }: { runtime: Runtime; group?: GroupV
                       else next.delete(did)
                       setSelected(next)
                     }} />
-                    <Avatar cid={imageCid} /><span class="member-option-name">{name
+                    <Avatar cid={imageCid} legacyImage={legacyImage} /><span class="member-option-name">{name
                       ? <bdi>{name}</bdi>
                       : <code>{did.slice(0, 15)}…{did.slice(-6)}</code>}</span>
                     {note && <span class="member-badge member-badge--muted">{note}</span>}

@@ -30,12 +30,13 @@ export function PersonPage({ did, runtime, impressionsActive }: { did: string; r
     <section class="person-profile" aria-labelledby={headingId}>
       <BackLink label={t.allProjects} />
       <div class="panel profile-panel">
-        <ProfileFields key={did} headingId={headingId} name={name} bio={bio} imageCid={profile?.imageCid} links={profile?.links} editable={canEdit}
+        <ProfileFields key={did} headingId={headingId} name={name} bio={bio} imageCid={profile?.imageCid} legacyImage={profile?.legacyImage} links={profile?.links} editable={canEdit}
+          presence={runtime.getPresence(did)?.activity}
           onSave={patch => write(async () => {
             if (runtime.getSelf().id !== did || !runtime.getCatalog().roles.get(did)) throw new Error(t.denied)
             const displayName = patch.displayName ?? getDisplayName(did, runtime)
             if (!displayName) throw new Error(t.profileNameFirst)
-            await updateMyProfile({ ...patch, displayName }, runtime)
+            await updateMyProfile(patch, runtime)
           })}>
           <CopyDid did={did} delegated={delegated} />
           <PersonStatus did={did} runtime={runtime} editable={canEdit} />

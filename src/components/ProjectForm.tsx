@@ -102,6 +102,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const uiLanguage = useContext(LanguageContext)
   const ids = useId()
   const slot = project?.projectId ?? 'new'
+  useEffect(() => runtime.presence.startDeveloping(project?.projectId), [runtime, project?.projectId])
   const baseline = project ? fromProject(project) : emptyDraft()
   const stored = runtime.preferences.get().drafts[slot]?.value
   const load = () => foldLegacyCover(runtime.preferences.get().drafts[slot]?.value ?? baseline)
@@ -463,7 +464,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
         <button type="submit" class="primary" disabled={form.busy || mediaBusy || translation.busy || generation.busy}><Icon name={project ? 'save' : 'send'} />{project ? t.projectForm.save : t.projectForm.publish}</button>
       </div>
       {previewing && <ProjectPreviewDialog fields={draftToFields({ ...draft, groupId }, primary, pendingTag, pendingRole)}
-        authorDid={self} authorName={getDisplayName(self, runtime)} authorImageCid={getProfile(self, runtime)?.imageCid}
+      authorDid={self} authorName={getDisplayName(self, runtime)} authorImageCid={getProfile(self, runtime)?.imageCid} authorLegacyImage={getProfile(self, runtime)?.legacyImage}
         group={myGroups.find(group => group.record.groupId === groupId)} onClose={() => setPreviewing(false)} />}
     </ValidatedForm>
   </section>

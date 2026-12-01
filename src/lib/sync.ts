@@ -9,8 +9,9 @@ const NEWER_KEYS: Partial<Record<VerifiedRecord['type'], readonly string[]>> = {
   'gdmw:project-upsert': ['gameUrl', 'highlights', 'bgmUrl', 'kind'],
   'gdmw:profile': ['links'],
 }
-/** Record types added after legacy peers' strict type allowlists; such records are sent alone, too. */
-const NEWER_TYPES: ReadonlySet<VerifiedRecord['type']> = new Set(['gdmw:status'])
+/** Types added after legacy peers' strict type allowlists; records are sent alone.
+ * Presence is also new, but is never a record and travels only as a standalone wire. */
+const NEWER_TYPES: ReadonlySet<WirePayload['type']> = new Set(['gdmw:status', 'gdmw:presence'])
 const sentAlone = (record: VerifiedRecord) => isReaction(record) || NEWER_TYPES.has(record.type)
   || (NEWER_KEYS[record.type]?.some(key => key in record) ?? false)
 export function encodeFrame(value: unknown) {

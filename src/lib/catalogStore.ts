@@ -2,6 +2,7 @@ import { computeAuthorizations, computeAuthorizationState } from './authz'
 import { MAX_PROJECT_REACTIONS } from './emoji'
 import { compareStrings } from './wireSign'
 import { personId } from './wires'
+import type { SharedProfileBodies } from './identity/sharedProfiles'
 import type {
   CatalogRecord, DeleteRecord, GroupDeleteRecord, GroupRecord, MembershipRecord, PolicyRecord, ProfileRecord, ProjectRecord, Role,
   ReactionRecord, ReviewRecord, ReviewDeleteRecord, StatusRecord,
@@ -39,6 +40,8 @@ export type Catalog = {
   owners: Map<string, ProjectRecord>
   tombstones: Map<string, DeleteRecord>
   profiles: Map<string, ProfileRecord>
+  /** Verified tc:profile projections, restricted to current members like legacy profiles. */
+  sharedProfiles?: SharedProfileBodies
   groups: Map<string, GroupView>
   groupMemberships: Map<string, MembershipRecord>
   reactions: Map<string, ProjectReactionHistory>
@@ -126,7 +129,7 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
   else map.set(key, [value])
 }
 
-export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly string[], now: number): Catalog {
+export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly string[], now: number, sharedProfiles?: SharedProfileBodies): Catalog {
   const policy: PolicyRecord[] = []
   const upserts = new Map<string, ProjectRecord[]>()
   const deletes: DeleteRecord[] = []
@@ -247,7 +250,8 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
   for (const record of [...latestReviews.values()].sort((a, b) => b.createdAt - a.createdAt || compareStrings(a.signature, b.signature))) {
     push(reviews, record.projectId, record)
   }
-  return { roles, approvedAt, projects, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses }
+  return { roles, approvedAt, projects, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses,
+    ...(sharedProfiles && { sharedProfiles: new Map([...sharedProfiles].filter(([did]) => roles.get(did))) }) }
 }
 
 /** The group a project is shown under, while its author is a current member. */

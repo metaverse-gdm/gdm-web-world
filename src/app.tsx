@@ -121,12 +121,12 @@ function Header({ runtime, page, lang, setLang, sound }: {
               menuTrigger.current?.focus({ preventScroll: true })
               setMenuOpen(!menuOpen)
             }}>
-            <Avatar cid={profile?.imageCid} />{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}
+            <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} />{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}
           </button>
           <div ref={menuPanel} id={menuId} class="header-menu" hidden={!menuOpen}>
             {self && <div class="header-menu-profile">
               <a class="header-menu-action header-profile-link" href={personHref(self.id)} onClick={closeForNavigation}>
-                <Avatar cid={profile?.imageCid} large /><span><bdi>{name ?? t.personPage}</bdi>{name && <small>{t.personPage}</small>}</span>
+                <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} large /><span><bdi>{name ?? t.personPage}</bdi>{name && <small>{t.personPage}</small>}</span>
               </a>
               {(name || role) && <ProfileLinks links={profile?.links} compact />}
               {role && runtime && <StatusMenuButton did={self.id} runtime={runtime} onOpen={() => {

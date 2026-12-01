@@ -1,17 +1,15 @@
-export type ProfileLink = { url: string; label?: string }
+import type { ProfileBody } from '@tik-choco/mistseed/profile'
+export type { ProfileLink } from '@tik-choco/mistseed/profile'
 
-export type ProfileView = {
+export type ProfileView = ProfileBody & {
   did: string
-  displayName: string
-  bio?: string
-  imageCid?: string
-  links?: ProfileLink[]
-  color?: string
-  emoji?: string
-  updatedAt: number
+  /** A matching signed GDM legacy CID may refer to a larger, non-square image. */
+  legacyImage?: boolean
 }
 
 /** Omit fields to keep them; empty bio/links or a null image clear them. */
-export type ProfilePatch = Partial<Omit<ProfileView, 'did' | 'updatedAt' | 'imageCid'>> & { imageCid?: string | null }
+export type ProfilePatch = Partial<Omit<ProfileBody, 'updatedAt' | 'imageCid' | 'color' | 'emoji'>> & {
+  imageCid?: string | null; color?: string | null; emoji?: string | null
+}
 
 export type MemberView = { did: string; role: 'member' | 'admin'; profile?: ProfileView }

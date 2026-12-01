@@ -43,6 +43,7 @@ async function setup(statuses: (now: number) => [number, StatusFields & { setAt:
   const setStatus = vi.fn<(fields: StatusFields) => Promise<void>>(async () => {})
   const runtime = {
     getCatalog: () => catalog, getSelf: () => ({ id: viewer.did }), setStatus,
+    getPresence: () => undefined,
     displayNameFor: () => undefined, subscribe: () => () => {}, preferences: createLocalPreferences(),
     groupFor: (project: Parameters<typeof projectGroup>[1]) => projectGroup(catalog, project),
     trackProject: vi.fn(), getProjectReactions: (id: string) => projectReactions(catalog, id, viewer.did),

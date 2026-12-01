@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { approve, identities } from '../../test/fixtures'
 import { deriveCatalog } from '../catalogStore'
 import type { Runtime } from '../runtime'
-import * as thumbnails from '../thumbnails'
+import * as backend from './gdmBackend'
 import { makeWire } from '../wires'
 import { useMembers, useProfile, useProfileImageUrl } from './index'
 
@@ -47,11 +47,11 @@ it('reads the current profile and members, refreshes on notification and unsubsc
 
 it('loads image URLs, revokes them on CID changes, and ignores stale loads', async () => {
   const pending = new Map<string, (url: string) => void>()
-  const load = vi.spyOn(thumbnails, 'loadMediaImage').mockImplementation(cid => new Promise(resolve => pending.set(cid, resolve)))
+  const load = vi.spyOn(backend, 'loadLegacyProfileImage').mockImplementation(cid => new Promise(resolve => pending.set(cid, resolve)))
   const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
   const host = document.body.appendChild(document.createElement('div'))
   function Image({ cid }: { cid?: string }) {
-    return <div>{useProfileImageUrl(cid) ?? 'Fallback'}</div>
+    return <div>{useProfileImageUrl(cid, true) ?? 'Fallback'}</div>
   }
   try {
     act(() => render(<Image />, host))

@@ -25,9 +25,10 @@ export function attachMirror(source: MirrorSource<CatalogRecord>, primary: Repli
 }
 
 export function attachReplicaMirror<T>(source: MirrorSource<T>, primary: Replica, {
-  key, parse, fallback = browserReplica(key), cacheEpoch = () => '',
+  key, parse, fallback = browserReplica(key), cacheEpoch = () => '', serialize = records => JSON.stringify({ v: 1, records }),
 }: {
-  key: string; parse(value: unknown): { records: T[]; pruned?: boolean }; fallback?: Replica; cacheEpoch?(): string
+  key: string; parse(value: unknown): { records: T[]; pruned?: boolean } | Promise<{ records: T[]; pruned?: boolean }>
+  fallback?: Replica; cacheEpoch?(): string; serialize?(records: T[]): string
 }) {
   let applying = false
   let pending = false
@@ -47,10 +48,10 @@ export function attachReplicaMirror<T>(source: MirrorSource<T>, primary: Replica
       const epoch = cacheEpoch()
       const cached = lastRead.get(replica)
       if (raw !== null && (raw !== cached?.raw || epoch !== cached.epoch)) {
-        const { records, pruned } = parse(JSON.parse(raw))
+        const { records, pruned } = await parse(JSON.parse(raw))
         merge(records)
         if (pruned) {
-          const cleaned = JSON.stringify({ v: 1, records })
+          const cleaned = serialize(records)
           try { await replica.write(cleaned); raw = cleaned }
           catch { lastRead.delete(replica); return true }
         }
@@ -74,7 +75,7 @@ export function attachReplicaMirror<T>(source: MirrorSource<T>, primary: Replica
     const epoch = cacheEpoch()
     const records = source.get()
     if (!records.length) return
-    const payload = JSON.stringify({ v: 1, records })
+    const payload = serialize(records)
     for (const replica of [primaryReadable ? primary : null, fallbackReadable ? fallback : null]) {
       if (!replica) continue
       try {

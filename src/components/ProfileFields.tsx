@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
 import { LIMITS } from '../lib/wires'
+import type { PresenceActivity } from '../lib/wires'
 import { profileLimits } from '../lib/identity'
 import type { ProfileLink, ProfilePatch } from '../lib/identity'
 import { Avatar } from './Avatar'
@@ -10,9 +11,9 @@ import { EditTrigger, InlineTextEdit, useInlineSave } from './InlineProfileEdit'
 import { MarkdownView } from './MarkdownView'
 import { ProfileLinksEditor } from './ProfileLinks'
 
-export function ProfileFields({ headingId, name, bio, imageCid, links, editable, group = false, onSave, actions, children }: {
-  headingId: string; name?: string; bio?: string; imageCid?: string; links?: ProfileLink[]; editable: boolean; group?: boolean
-  onSave(patch: ProfilePatch): Promise<void>; actions?: ComponentChildren; children?: ComponentChildren
+export function ProfileFields({ headingId, name, bio, imageCid, links, editable, group = false, presence, onSave, actions, children, legacyImage }: {
+  headingId: string; name?: string; bio?: string; imageCid?: string; links?: ProfileLink[]; editable: boolean; group?: boolean; presence?: PresenceActivity
+  onSave(patch: ProfilePatch): Promise<void>; actions?: ComponentChildren; children?: ComponentChildren; legacyImage?: boolean
 }) {
   const t = useMessages()
   const [avatarOpen, setAvatarOpen] = useState(false)
@@ -24,7 +25,7 @@ export function ProfileFields({ headingId, name, bio, imageCid, links, editable,
   const restoreFocus = useRef(false)
   const nameLabel = group ? t.groups.name : t.displayName
   const bioLabel = group ? t.groups.bio : t.bio
-  const avatar = <Avatar cid={imageCid} group={group} large />
+  const avatar = <Avatar cid={imageCid} group={group} large presence={presence} legacyImage={legacyImage} />
   const nameContent = <bdi>{name ?? t.unnamedPerson}</bdi>
   useLayoutEffect(() => {
     if (avatarOpen) editor.current?.querySelector<HTMLElement>('input[type="file"]')?.focus()
@@ -64,7 +65,7 @@ export function ProfileFields({ headingId, name, bio, imageCid, links, editable,
         close()
       }
     }}>
-      <AvatarEditor cid={draft} group={group} disabled={avatarAction.busy} onChange={setDraft} onBusyChange={setUploading} />
+      <AvatarEditor cid={draft} group={group} legacyImage={draft === imageCid && legacyImage} disabled={avatarAction.busy} onChange={setDraft} onBusyChange={setUploading} />
       {avatarAction.error && <p class="inline-edit-error" role="alert">{avatarAction.error}</p>}
       <div class="actions">
         <button type="button" disabled={avatarAction.busy || uploading} onClick={close}>{t.cancel}</button>

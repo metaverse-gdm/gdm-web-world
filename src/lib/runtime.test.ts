@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { acceptProfileRecord, buildProfileEnvelope, publishSharedProfile, readSharedProfile } from '@tik-choco/mistseed/profile'
 import { ROOT_ADMIN_DIDS } from '../config'
 import { ensureDidIdentity } from '../crypto/didIdentity'
 import { approve, identities, PROJECT_ID, revoke, upsert } from '../test/fixtures'
 import { createLocalPreferences } from './localPreferences'
-import { catalogReplica } from './mistClient'
+import { catalogReplica, getBlob, pinBlob } from './mistClient'
 import { createNetwork } from './network'
 import { createRuntime } from './runtime'
 import { utcDay } from './statsDays'
@@ -11,6 +12,7 @@ import { makeWire, readRecord } from './wires'
 import type { Runtime } from './runtime'
 import type { ConfirmRequest, JsonObject } from '@tik-choco/mistlib-mcp'
 import { createProjectWriter } from './mcp/write'
+import { getProfile } from './identity'
 
 vi.mock('../config', async importOriginal => ({
   ...await importOriginal<typeof import('../config')>(), ROOT_ADMIN_DIDS: [],
@@ -19,26 +21,36 @@ vi.mock('./mistClient', () => ({
   identityBackend: undefined,
   catalogReplica: { read: vi.fn(), write: vi.fn() },
   opfsReplica: () => ({ read: async () => null, write: async () => {} }),
+  getBlob: vi.fn(), pinBlob: vi.fn(),
 }))
 vi.mock('./network', () => ({
-  createNetwork: vi.fn(() => ({ start: vi.fn(), send: vi.fn(), isWriter: () => false, dispose: vi.fn() })),
+  createNetwork: vi.fn(() => ({ start: vi.fn(), send: vi.fn(), sendProfile: vi.fn(), isWriter: () => false, dispose: vi.fn() })),
 }))
 vi.mock('./vault/controllers', () => ({
   createSharedVault: () => ({ panel: {}, dispose: vi.fn() }),
 }))
 
 let runtime: Runtime | undefined
+const blobs = new Map<string, Uint8Array>()
 beforeEach(() => {
   localStorage.clear()
   ROOT_ADMIN_DIDS.length = 0
   vi.clearAllMocks()
   vi.mocked(catalogReplica.read).mockResolvedValue(null)
+  blobs.clear()
+  vi.mocked(getBlob).mockImplementation(async cid => blobs.get(cid) ?? new Uint8Array())
+  vi.mocked(pinBlob).mockImplementation(async (_name, bytes) => {
+    const cid = `test-cid-${blobs.size}`
+    blobs.set(cid, bytes)
+    return cid
+  })
 })
 afterEach(() => { runtime?.dispose(); runtime = undefined })
 
 const network = () => vi.mocked(createNetwork)
 const receive = () => network().mock.calls.at(-1)![0].receive
 const sent = () => vi.mocked(network().mock.results.at(-1)!.value.send)
+const sentProfiles = () => vi.mocked(network().mock.results.at(-1)!.value.sendProfile)
 
 it('publishes member emoji reactions, reviews, edits and deletion through signed catalog history', async () => {
   const [root, other] = await identities()
@@ -198,6 +210,22 @@ it('waits for mirror restore before bootstrapping a profile on startup', async (
   await vi.waitFor(() => expect(app.displayNameFor(identity.did)).toBe('Current name'))
   await app.saveDisplayName('Current name')
   expect(sent()).not.toHaveBeenCalled()
+  const migrated = await acceptProfileRecord(sentProfiles().mock.calls.at(-1)![1])
+  expect(migrated).toMatchObject({ ok: true, person: identity.did, envelope: { rev: 1 }, body: { displayName: 'Current name' } })
+})
+
+it('preserves legacy data and does not overwrite an unresolved shared pointer during automatic migration', async () => {
+  const self = await ensureDidIdentity()
+  ROOT_ADMIN_DIDS.push(self.did)
+  const imageCid = 'A'.repeat(32)
+  const legacy = await makeWire(self, { type: 'gdmw:profile', displayName: 'Saved', bio: 'About', avatarCid: imageCid, updatedAt: 10 })
+  vi.mocked(catalogReplica.read).mockResolvedValue(JSON.stringify({ v: 1, records: [legacy] }))
+  publishSharedProfile('unavailable', { app: 'other-app' })
+  const app = runtime = await createRuntime()
+  await vi.waitFor(() => expect(getProfile(self.did, app)).toMatchObject({ displayName: 'Saved', bio: 'About', imageCid }))
+  await vi.waitFor(() => expect(getBlob).toHaveBeenCalledWith('unavailable'))
+  expect(readSharedProfile()?.cid).toBe('unavailable')
+  expect(sentProfiles()).not.toHaveBeenCalled()
 })
 
 it('publishes stats for a public viewer and exposes totals after they become an admin', async () => {
@@ -269,12 +297,12 @@ it('keeps the signed bio and avatar when only the display name changes, and allo
   const app = runtime = await createRuntime()
   receive()([await approve(root, app.identity, 'member', Date.now())], false)
   const avatarCid = 'A'.repeat(32)
-  await app.saveProfile({ displayName: ' Sakura ', bio: ' About us ', avatarCid })
+  await app.saveProfile({ displayName: ' Sakura ', bio: ' About us ', imageCid: avatarCid })
   expect(app.bioFor(app.identity.did)).toBe('About us')
   expect(app.avatarFor(app.identity.did)).toBe(avatarCid)
   await app.saveDisplayName('Sakura Studio')
   expect(app.getCatalog().profiles.get(app.identity.did)).toMatchObject({ displayName: 'Sakura Studio', bio: 'About us', avatarCid })
-  await app.saveProfile({ displayName: 'Sakura Studio', bio: '', avatarCid: null })
+  await app.saveProfile({ displayName: 'Sakura Studio', bio: '', imageCid: null })
   expect(app.bioFor(app.identity.did)).toBeUndefined()
   expect(app.avatarFor(app.identity.did)).toBeUndefined()
 })
@@ -296,4 +324,92 @@ it('publishes profile links in order, preserves them in other edits, and omits t
   expect(app.linksFor(app.identity.did)).toEqual([...links].reverse())
   await app.saveProfile({ displayName: 'Circle Studio', bio: 'Games', links: [] })
   expect(app.getCatalog().profiles.get(app.identity.did)).not.toHaveProperty('links')
+})
+
+it('dual-publishes the signed tc:profile and the unchanged legacy wire, and announces its stored CID', async () => {
+  const self = await ensureDidIdentity()
+  ROOT_ADMIN_DIDS.push(self.did)
+  const app = runtime = await createRuntime()
+  const imageCid = 'A'.repeat(32)
+  const fields = { displayName: 'Sakura', bio: 'About', imageCid, color: '#123456', emoji: '🌸', links: [{ url: 'https://example.com' }] }
+  await app.saveProfile(fields)
+  const raw = sentProfiles().mock.calls.at(-1)![1]
+  const accepted = await acceptProfileRecord(raw)
+  expect(accepted).toMatchObject({ ok: true, person: self.did, envelope: { rev: 1 }, body: fields })
+  expect(getProfile(self.did, app)).toMatchObject(fields)
+  const legacy = sent().mock.calls.find((call: Parameters<ReturnType<typeof createNetwork>['send']>) => call[1].type === 'gdmw:profile')![1]
+  expect(readRecord(legacy)).toMatchObject({ type: 'gdmw:profile', displayName: 'Sakura', avatarCid: imageCid })
+  expect(legacy).not.toHaveProperty('imageCid')
+  expect(legacy).not.toHaveProperty('color')
+  expect(legacy).not.toHaveProperty('emoji')
+  const pointer = readSharedProfile()!
+  expect(pointer).toMatchObject({ from: 'gdm-world', meta: {} })
+  expect(new TextDecoder().decode(blobs.get(pointer.cid))).toBe(raw)
+  await app.saveProfile({ bio: 'Another bio' })
+  const next = await acceptProfileRecord(sentProfiles().mock.calls.at(-1)![1])
+  expect(next).toMatchObject({ ok: true, envelope: { rev: 2 }, body: { ...fields, bio: 'Another bio' } })
+  expect(next.ok && accepted.ok && next.body.updatedAt > accepted.body.updatedAt).toBe(true)
+  await app.saveProfile({ imageCid: null, color: null, emoji: null, links: [], bio: '' })
+  const cleared = await acceptProfileRecord(sentProfiles().mock.calls.at(-1)![1])
+  expect(cleared).toMatchObject({ ok: true, envelope: { rev: 3 }, body: { displayName: 'Sakura' } })
+  if (!cleared.ok) throw new Error('Invalid profile')
+  expect(Object.keys(cleared.body).sort()).toEqual(['displayName', 'updatedAt'])
+  expect(app.getCatalog().profiles.get(self.did)).not.toHaveProperty('avatarCid')
+})
+
+it('prefers verified peer v2 snapshots over legacy records, ignores invalid and stale records, and gates visibility by approval', async () => {
+  const [root, other, outsider] = await identities()
+  ROOT_ADMIN_DIDS.push(root.did)
+  const app = runtime = await createRuntime()
+  const first = await buildProfileEnvelope(other, { body: { displayName: 'Shared', color: '#112233' }, now: 100 })
+  const latest = await buildProfileEnvelope(other, { body: { displayName: 'Shared latest' }, now: 200,
+    previous: { rev: first.rev, body: { displayName: 'Shared', color: '#112233', updatedAt: 100 } } })
+  const receiveProfile = (wire: unknown) => network().mock.calls.at(-1)![0].receiveProfile!(new TextEncoder().encode(JSON.stringify(wire)))
+  receiveProfile({ ...latest, body: { displayName: 'Forged', updatedAt: 200 } })
+  receiveProfile(latest)
+  receiveProfile(first)
+  receiveProfile(await buildProfileEnvelope(outsider, { body: { displayName: 'Outsider' }, now: 200 }))
+  receive()([await approve(root, other, 'member', 10), await makeWire(other, {
+    type: 'gdmw:profile', displayName: 'Legacy newer timestamp', avatarCid: 'A'.repeat(32), updatedAt: 300,
+  })], false)
+  await vi.waitFor(() => expect(getProfile(other.did, app)).toMatchObject({ displayName: 'Shared latest', updatedAt: 200 }))
+  expect(app.avatarFor(other.did)).toBeUndefined()
+  expect(getProfile(other.did, app)?.color).toBeUndefined()
+  expect(getProfile(outsider.did, app)).toBeUndefined()
+  const snapshot = network().mock.calls.at(-1)![0].profileSnapshot!()
+  expect(snapshot).toContain(JSON.stringify(latest))
+  expect(snapshot).not.toContain(JSON.stringify(first))
+  expect(snapshot).toHaveLength(1)
+  receive()([await revoke(root, other, 400)], false)
+  expect(getProfile(other.did, app)).toBeUndefined()
+  expect(network().mock.calls.at(-1)![0].profileSnapshot!()).toEqual([])
+})
+
+it('reads the same-origin signed profile before bootstrap, subscribes to changes and rejects foreign or stale pointers', async () => {
+  const self = await ensureDidIdentity()
+  ROOT_ADMIN_DIDS.push(self.did)
+  createLocalPreferences().setName('Old local preference')
+  const first = await buildProfileEnvelope(self, { body: { displayName: 'Other app', bio: '  Keep spacing  ', color: '#112233' }, now: 100 })
+  const storePointer = (cid: string, envelope: unknown) => {
+    blobs.set(cid, new TextEncoder().encode(JSON.stringify(envelope)))
+    publishSharedProfile(cid, { app: 'other-app' })
+  }
+  storePointer('first', first)
+  const app = runtime = await createRuntime()
+  await vi.waitFor(() => expect(app.displayNameFor(self.did)).toBe('Other app'))
+  await vi.waitFor(() => expect(app.getCatalog().profiles.get(self.did)?.displayName).toBe('Other app'))
+  expect(readSharedProfile()?.cid).toBe('first')
+  const [other] = await identities()
+  const second = await buildProfileEnvelope(self, { body: { displayName: 'Other app edit', bio: '  Keep spacing  ', emoji: '🌸' }, now: 200,
+    previous: { rev: first.rev, body: { displayName: 'Other app', bio: '  Keep spacing  ', color: '#112233', updatedAt: 100 } } })
+  storePointer('second', second)
+  await vi.waitFor(() => expect(getProfile(self.did, app)).toMatchObject({ displayName: 'Other app edit', emoji: '🌸' }))
+  expect(getProfile(self.did, app)?.color).toBeUndefined()
+  storePointer('old', first)
+  storePointer('foreign', await buildProfileEnvelope(other, { body: { displayName: 'Foreign' }, now: 300 }))
+  await vi.waitFor(() => expect(getBlob).toHaveBeenCalledWith('foreign'))
+  expect(app.displayNameFor(self.did)).toBe('Other app edit')
+  await app.saveProfile({ emoji: '🌷' })
+  const changed = await acceptProfileRecord(sentProfiles().mock.calls.at(-1)![1])
+  expect(changed).toMatchObject({ ok: true, envelope: { rev: 3 }, body: { displayName: 'Other app edit', bio: '  Keep spacing  ', emoji: '🌷' } })
 })

@@ -26,10 +26,10 @@ type Props = { project: ProjectRecord; runtime: Runtime } & (
   { variant?: 'page' } | { variant: 'modal'; titleId: string; onDeleted(): void }
 )
 
-export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, authorImageCid, group, titleId,
-  headingActions, afterActions, afterDescription, onOpenProject, preview = false }: {
-  fields: ProjectFields; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; group?: GroupView
-  titleId?: string; headingActions?: ComponentChildren; afterActions?: ComponentChildren; afterDescription?: ComponentChildren; onOpenProject?(): void; preview?: boolean
+export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, titleId,
+  headingActions, afterActions, afterDescription, onOpenProject, onPlay, preview = false }: {
+  fields: ProjectFields; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; authorLegacyImage?: boolean; group?: GroupView
+  titleId?: string; headingActions?: ComponentChildren; afterActions?: ComponentChildren; afterDescription?: ComponentChildren; onOpenProject?(): void; onPlay?(): void; preview?: boolean
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
@@ -50,7 +50,7 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
     <p class="lead" lang={locale}>{summary}</p>
     <Tags tags={fields.tags} link={!preview} />
     <dl class="project-meta">
-      <div><dt>{t.author}</dt><dd><AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} link={!preview} /></dd></div>
+      <div><dt>{t.author}</dt><dd><AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} legacyImage={authorLegacyImage} link={!preview} /></dd></div>
       {group && <div><dt>{t.group}</dt><dd><GroupLink group={group} link={!preview} /></dd></div>}
       <div><dt>{t.updated}</dt><dd><DateText at={updatedAt} dateOnly /></dd></div>
     </dl>
@@ -58,7 +58,7 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
       ? <MediaGallery items={galleryItemsFor(fields)} title={displayTitle} lang={locale} />
       : (fields.thumbnailCid || fields.thumbnailUrl || previewUrl) && <Thumbnail cid={fields.thumbnailCid} url={fields.thumbnailUrl} projectUrl={previewUrl} title={displayTitle} />}
     {(url || gameUrl || repoUrl) && <div class="actions">
-      {playable && <ExternalLink href={gameUrl} className="button primary project-play-link" inert={preview} onOpen={preview ? undefined : onOpenProject}>
+      {playable && <ExternalLink href={gameUrl} className="button primary project-play-link" inert={preview} onOpen={preview ? undefined : () => { onPlay?.(); onOpenProject?.() }}>
         <Icon name="play" />{t.play}
       </ExternalLink>}
       {gameUrl && !playable && <ExternalLink href={gameUrl} primary onOpen={preview ? undefined : onOpenProject}>{isMistlSite(gameUrl) ? t.playWithMistl : t.open}</ExternalLink>}
@@ -88,8 +88,9 @@ export function ProjectDetail(props: Props) {
   return <article class={variant === 'modal' ? 'detail' : 'detail content-width'}>
     {variant !== 'modal' && <BackLink />}
     <ProjectDetailBody key={project.projectId} fields={project} updatedAt={project.updatedAt} authorDid={author}
-      authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} group={group} titleId={variant === 'modal' ? props.titleId : undefined}
+    authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} authorLegacyImage={getProfile(author, runtime)?.legacyImage} group={group} titleId={variant === 'modal' ? props.titleId : undefined}
       onOpenProject={() => runtime.trackProject(project.projectId, 'click')}
+      onPlay={() => runtime.presence.setPlaying(project.projectId)}
       headingActions={(edit || remove) && <div class="actions">
         {edit && <a class="icon-button" href={`#/edit/${project.projectId}`} aria-label={t.edit} data-tooltip={t.edit}><Icon name="edit" /></a>}
         {remove && <button type="button" class="icon-button danger" aria-label={t.remove} data-tooltip={t.remove}

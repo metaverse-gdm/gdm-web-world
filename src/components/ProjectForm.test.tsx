@@ -41,8 +41,11 @@ function setup(project?: ProjectRecord, draft?: Draft) {
   const preferences = createLocalPreferences()
   if (draft) preferences.setDraft(project?.projectId ?? 'new', draft)
   const saveProject = vi.fn<Runtime['saveProject']>(async () => PROJECT_ID)
+  const stopDeveloping = vi.fn()
+  const startDeveloping = vi.fn(() => stopDeveloping)
   const runtime = {
     preferences, saveProject, getSelf: () => ({ id: 'did:key:self' }), getCatalog: () => ({ groups: new Map(), profiles: new Map() }), displayNameFor: () => 'Me',
+    presence: { startDeveloping },
   } as unknown as Runtime
   function Harness() {
     const [, refresh] = useState(0)
@@ -50,8 +53,16 @@ function setup(project?: ProjectRecord, draft?: Draft) {
     return <LanguageContext.Provider value="en"><ProjectForm runtime={runtime} project={project} /></LanguageContext.Provider>
   }
   act(() => render(<Harness />, host))
-  return { preferences, saveProject }
+  return { preferences, saveProject, startDeveloping, stopDeveloping }
 }
+
+it('marks the local member as developing for the lifetime of the form', () => {
+  const { startDeveloping, stopDeveloping } = setup()
+  expect(startDeveloping).toHaveBeenCalledWith(undefined)
+  expect(stopDeveloping).not.toHaveBeenCalled()
+  act(() => render(null, host))
+  expect(stopDeveloping).toHaveBeenCalledOnce()
+})
 
 const sectionTab = (section: string) => host.querySelector<HTMLButtonElement>(`.project-form-tabs [id$="-${section}"]`)!
 const sectionPanel = (section: string) => host.querySelector<HTMLElement>(`.project-form-panel[id$="-${section}"]`)!

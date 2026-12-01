@@ -351,6 +351,13 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .avatar svg { width: 60%; height: 60%; }
 .avatar--large { width: 64px; height: 64px; }
+.presence-avatar { position: relative; display: inline-flex; flex: 0 0 auto; vertical-align: middle; }
+.presence-dot {
+  position: absolute; inset-inline-end: 0; bottom: 0; width: 10px; height: 10px; box-sizing: content-box;
+  border: 2px solid var(--surface); border-radius: 50%; background: var(--connected);
+}
+/* The editable profile avatar already has a pencil on its bottom-right corner. */
+.profile-heading .inline-edit-trigger .presence-dot { inset-inline-end: auto; inset-inline-start: 0; }
 .avatar-editor { display: grid; gap: 8px; min-width: 0; }
 .avatar-editor legend { padding: 0; margin-bottom: 6px; font-weight: 650; }
 .avatar-editor-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
@@ -1273,6 +1280,8 @@ main:has(.garden-page) { width: min(100% - 32px, 1360px); }
   .garden-member-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 4px 12px; margin-inline: -4px; }
   .garden-member-row > li { flex: 0 0 200px; scroll-snap-align: start; }
   .people-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .people-grid .garden-member-card { gap: 8px; padding-inline: 8px; }
+  .people-grid .garden-member-card .avatar--large { width: 44px; height: 44px; }
   .garden-works-toolbar .kind-tabs { max-width: 100%; }
   .kind-tabs button { padding-inline: 8px; min-height: 40px; }
   .garden-works-toolbar .select-field { margin-inline-start: auto; }

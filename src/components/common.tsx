@@ -42,7 +42,7 @@ export function CopyDid({ did, delegated = false, compact = false }: { did: stri
   </button>
 }
 
-export function PersonName({ did, name, imageCid, links }: { did: string; name?: string; imageCid?: string; links?: ProfileLink[] }) {
+export function PersonName({ did, name, imageCid, links, legacyImage }: { did: string; name?: string; imageCid?: string; links?: ProfileLink[]; legacyImage?: boolean }) {
   const t = useMessages()
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -96,7 +96,7 @@ export function PersonName({ did, name, imageCid, links }: { did: string; name?:
         trigger.current?.focus({ preventScroll: true })
         setOpen(!open)
       }}>
-      <Avatar cid={imageCid} />{name ? <bdi class="person-name-label">{name}</bdi> : <PersonDid did={did} short delegated={false} />}
+      <Avatar cid={imageCid} legacyImage={legacyImage} />{name ? <bdi class="person-name-label">{name}</bdi> : <PersonDid did={did} short delegated={false} />}
     </button>
     <span ref={popup} id={id} class="person-name-popup" aria-hidden={!open} inert={!open} data-open={open}>
       <ProfileLinks links={links} compact />
@@ -108,13 +108,13 @@ export function PersonName({ did, name, imageCid, links }: { did: string; name?:
 }
 
 /** A person's name that opens their page, for places where browsing their work is the likely intent. */
-export function AuthorLink({ did, name, imageCid, link = true }: { did: string; name?: string; imageCid?: string; link?: boolean }) {
+export function AuthorLink({ did, name, imageCid, link = true, legacyImage }: { did: string; name?: string; imageCid?: string; link?: boolean; legacyImage?: boolean }) {
   const t = useMessages()
   const Element = link ? 'a' : 'span'
   return <span class="person-name">
     <Element class="person-name-trigger author-link" href={link ? personHref(did) : undefined}
       aria-label={link ? t.viewPerson(name ?? `${did.slice(0, 15)}…${did.slice(-6)}`) : undefined}>
-      <Avatar cid={imageCid} />{name ? <bdi class="person-name-label">{name}</bdi> : <PersonDid did={did} short delegated={false} />}
+      <Avatar cid={imageCid} legacyImage={legacyImage} />{name ? <bdi class="person-name-label">{name}</bdi> : <PersonDid did={did} short delegated={false} />}
     </Element>
   </span>
 }

@@ -1,4 +1,5 @@
 import { GLOBAL_ROOM_ID } from '../config'
+import { PROFILE_ENVELOPE_MAX_BYTES } from '@tik-choco/mistseed/profile'
 import type { DidIdentity } from '../crypto/didIdentity'
 import {
   acquireRoom, DELIVERY_RELIABLE, EVENT_ALL_CONNECTIONS_LOST, EVENT_PEER_CONNECTED,
@@ -6,8 +7,8 @@ import {
   localNodeId, subscribeEvent,
 } from './mistClient'
 import { createHistorySync, decodeFrame, encodeFrame } from './sync'
-import { isRecord, LIMITS, readWire } from './wires'
-import type { Verified, VerifiedRecord } from './wires'
+import { isObject, isRecord, LIMITS, readWire } from './wires'
+import type { PresenceWire, Verified, VerifiedRecord } from './wires'
 
 export type NetworkView = { status: 'joining' | 'joined' | 'offline'; peers: number }
 type ConfigWire = Extract<Verified, { type: 'gdmw:vault-config' }>
@@ -18,6 +19,11 @@ type Options = {
   receive: (records: readonly VerifiedRecord[], live: boolean) => void
   receiveConfig: (wire: ConfigWire) => void
   broadcastConfig: (to: string | null) => void
+  receivePresence: (from: string, wire: PresenceWire) => void
+  announcePresence: (to: string) => void
+  peerDisconnected: (from: string) => void
+  profileSnapshot?: () => readonly string[]
+  receiveProfile?: (raw: Uint8Array) => void
   changed: (view: NetworkView) => void
 }
 
@@ -40,11 +46,21 @@ export function createNetwork(options: Options) {
       if (bytes.byteLength <= LIMITS.wireBytes) node.sendMessage(to, bytes, DELIVERY_RELIABLE, GLOBAL_ROOM_ID)
     } catch (error) { report(error) }
   }
+  // v2 profiles travel as their original standalone envelopes. Old v1 peers
+  // ignore these frames without losing any legacy history batch.
+  function sendProfile(to: string | null, raw: string) {
+    if (!node || status !== 'joined') return
+    try {
+      const bytes = new TextEncoder().encode(raw)
+      if (bytes.byteLength <= PROFILE_ENVELOPE_MAX_BYTES) node.sendMessage(to, bytes, DELIVERY_RELIABLE, GLOBAL_ROOM_ID)
+    } catch (error) { report(error) }
+  }
   const sync = createHistorySync({ ...options, send, isPeer })
   function announce(to: string | null) {
     if (status !== 'joined' || (to === null ? !peers.size : !isPeer(to))) return
     void sync.announce(to).catch(report)
     options.broadcastConfig(to)
+    for (const raw of options.profileSnapshot?.() ?? []) sendProfile(to, raw)
   }
   function connect() {
     if (lease || stopped) return
@@ -71,6 +87,7 @@ export function createNetwork(options: Options) {
     node = undefined
     for (const timer of peerTimers.values()) clearTimeout(timer)
     peerTimers.clear()
+    for (const peer of peers) options.peerDisconnected(peer)
     peers.clear()
     status = 'offline'
     changed()
@@ -86,22 +103,37 @@ export function createNetwork(options: Options) {
       peerTimers.set(from, setTimeout(() => {
         peerTimers.delete(from)
         announce(from)
+        if (status === 'joined' && isPeer(from)) options.announcePresence(from)
       }, 200))
     } else if (type === EVENT_PEER_DISCONNECTED) {
-      if (peers.delete(from)) changed()
+      if (peers.delete(from)) { options.peerDisconnected(from); changed() }
       clearTimeout(peerTimers.get(from))
       peerTimers.delete(from)
     } else if (type === EVENT_ALL_CONNECTIONS_LOST) {
+      for (const peer of peers) options.peerDisconnected(peer)
+      for (const timer of peerTimers.values()) clearTimeout(timer)
+      peerTimers.clear()
       peers.clear()
       changed()
     } else if (type === EVENT_ROOM_LEFT || type === EVENT_ROOM_JOIN_FAILED) {
       if (lease) disconnect()
     } else if (type === EVENT_RAW) {
-      const wire = readWire(decodeFrame(payload))
+      const decoded = decodeFrame(payload)
+      if (isObject(decoded) && decoded.type === 'tc:profile') {
+        // Verify the original UTF-8 bytes (strict JSON, including duplicate keys).
+        if (payload instanceof Uint8Array || payload instanceof ArrayBuffer) {
+          const bytes = new Uint8Array(payload)
+          if (bytes.byteLength <= PROFILE_ENVELOPE_MAX_BYTES) options.receiveProfile?.(bytes)
+        }
+        return
+      }
+      const wire = readWire(decoded)
       if (!wire) return
       if (isRecord(wire)) options.receive([wire], true)
       else if (wire.type === 'gdmw:vault-config') options.receiveConfig(wire)
-      else if (isPeer(from)) void sync.handle(from, wire).catch(report)
+      else if (wire.type === 'gdmw:presence') {
+        if (status === 'joined' && isPeer(from)) options.receivePresence(from, wire)
+      } else if (isPeer(from)) void sync.handle(from, wire).catch(report)
     }
   })
   const periodic = setInterval(() => announce(null), 30_000)
@@ -109,6 +141,7 @@ export function createNetwork(options: Options) {
   return {
     start: connect,
     send,
+    sendProfile,
     isWriter: () => status === 'joined' && [...peers].every(id => localNodeId() < id),
     dispose() {
       stopped = true

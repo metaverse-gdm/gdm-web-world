@@ -41,6 +41,7 @@ async function setup(compact = false) {
   const catalog = deriveCatalog(records, [viewer.did], now)
   const runtime = {
     getCatalog: () => catalog, getSelf: () => ({ id: viewer.did }),
+    getPresence: () => undefined,
     displayNameFor: () => undefined, subscribe: () => () => {}, preferences: createLocalPreferences(),
     groupFor: (project: Parameters<typeof projectGroup>[1]) => projectGroup(catalog, project),
     trackProject: vi.fn(), getProjectReactions: (id: string) => projectReactions(catalog, id, viewer.did),
@@ -110,6 +111,21 @@ it('shares category filters between garden and catalog and keeps unclassified wo
   const input = host.querySelector<HTMLInputElement>('input[type="search"]')!
   act(() => { input.value = 'game 0'; input.dispatchEvent(new InputEvent('input', { bubbles: true })) })
   expect(titles()).toEqual(['game 0'])
+})
+
+it('puts online members first in both garden member views without losing their activity label', async () => {
+  const { host, runtime, catalog } = await setup()
+  const dormant = [...catalog.roles.keys()].find(did => !catalog.profiles.has(did))!
+  vi.spyOn(runtime, 'getPresence').mockImplementation(did => did === dormant
+    ? { activity: 'playing', since: 1, lastSeen: Date.now(), nodes: new Set(['node']) } : undefined)
+  act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  for (const selector of ['.garden-presence-chip', '.garden-member-card']) {
+    const first = host.querySelector(selector)!
+    expect(first.getAttribute('href')).toBe(`#/u/${dormant}`)
+    expect(first.querySelector('.presence-dot')?.getAttribute('aria-label')).toBe('Playing')
+    expect(first.querySelector('.member-status')?.textContent).toBe('Playing')
+    expect(first.textContent).not.toContain(dormant.slice(0, 15))
+  }
 })
 
 it('keeps the garden welcoming when there are no members, works or notices', async () => {

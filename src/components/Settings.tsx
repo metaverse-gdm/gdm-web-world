@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from 'preact/hooks'
 import { ScopeVaultPanel } from '@tik-choco/mistvault/preact'
 import type { VaultLocale } from '@tik-choco/mistvault'
 import type { Runtime } from '../lib/runtime'
-import { getDisplayName, saveDisplayNamePreference } from '../lib/identity'
+import { getDisplayName, getProfile, saveDisplayNamePreference } from '../lib/identity'
 import { CATALOG_SCOPE_ID } from '../config'
 import { LanguageContext, useMessages } from '../i18n'
 import type { Language } from '../i18n'
@@ -44,8 +44,13 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
   const lang = useContext(LanguageContext)
   const preferences = runtime.preferences.get()
   const self = runtime.getSelf().id
-  const displayName = preferences.displayName?.value ?? getDisplayName(self, runtime) ?? ''
-  const admin = runtime.getCatalog().roles.get(self) === 'admin'
+  const role = runtime.getCatalog().roles.get(self)
+  const preference = preferences.displayName?.value
+  // A signed profile, including changes from another same-origin app, is the
+  // member's canonical name. Keep the explicitly blank local preference.
+  const displayName = preference === '' ? '' : (role ? getProfile(self, runtime)?.displayName : undefined)
+    ?? preference ?? getDisplayName(self, runtime) ?? ''
+  const admin = role === 'admin'
   const [advancedOpen] = useState(() => {
     const open = revealAdvanced || !!runtime.getSelf().expiresSoon
     revealAdvanced = false

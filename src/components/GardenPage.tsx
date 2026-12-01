@@ -30,8 +30,8 @@ function GardenHero({ members }: { members: GardenMember[] }) {
     </div>
     <div class="garden-scene-members">
       {members.slice(0, 5).map(member => <a key={member.did} class="garden-presence-chip" href={personHref(member.did)}>
-        <Avatar cid={member.profile?.imageCid} />
-        <span class="garden-presence-details"><bdi class="garden-member-name" title={member.name}>{member.name}</bdi><ActivityBadge activity={member.activity} status={member.status} /></span>
+      <Avatar cid={member.profile?.imageCid} legacyImage={member.profile?.legacyImage} presence={member.presence?.activity} />
+        <span class="garden-presence-details"><bdi class="garden-member-name" title={member.name}>{member.name}</bdi><ActivityBadge activity={member.activity} status={member.status} presence={member.presence} /></span>
       </a>)}
     </div>
   </section>
@@ -123,7 +123,7 @@ function GardenNews({ runtime }: { runtime: Runtime }) {
   return <aside class="garden-news" aria-labelledby="garden-news-title">
     <h2 id="garden-news-title"><Icon name="mail" />{t.garden.news}</h2>
     <div class="garden-narration">
-      <Avatar cid={profile?.imageCid} large />
+          <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} large />
       <p>{narrate(events, t, { firstVisit: getPreviousVisit() === undefined })}</p>
     </div>
     {visible.length > 0 && <ul class="garden-feed" id={feedId}>
@@ -137,7 +137,7 @@ function GardenNews({ runtime }: { runtime: Runtime }) {
 
 export function GardenPage({ runtime, impressionsActive = true }: { runtime: Runtime; impressionsActive?: boolean }) {
   const t = useMessages()
-  const members = useGardenMembers(runtime)
+  const members = useGardenMembers(runtime, true)
   return <div class="garden-page">
     <GardenHero members={members} />
     <div class="garden-columns">

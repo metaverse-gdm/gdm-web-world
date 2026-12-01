@@ -1,6 +1,8 @@
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { actionError, LanguageContext, useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
+import { activityStatus } from '../lib/presence'
+import type { ActivityState } from '../lib/presence'
 import {
   clearMyStatus, memberStatus, setMyStatus, STATUS_TEXT_MAX, statusExpiries, statusExpiryChoice, statusPresets, statusTextLength,
   useMemberStatus,
@@ -23,10 +25,11 @@ export function useStatusLabel() {
 }
 
 /** Shown in place of the derived activity while an explicit status is active. */
-export function StatusBadge({ status }: { status: MemberStatus }) {
+export function StatusBadge({ status, label: override }: { status: MemberStatus; label?: string }) {
   const t = useMessages()
   const preset = status.preset && t.status.presets[status.preset]
-  const label = useStatusLabel()(status)
+  const statusLabel = useStatusLabel()
+  const label = override ?? statusLabel(status)
   return <span class="garden-activity member-status" data-status={status.preset ?? 'custom'}
     title={preset && status.text ? `${preset} · ${status.text}` : label}>
     <Icon name={statusIcon(status)} />
@@ -34,16 +37,24 @@ export function StatusBadge({ status }: { status: MemberStatus }) {
   </span>
 }
 
+export function PresenceStatusBadge({ status, presence }: { status?: MemberStatus; presence?: ActivityState }) {
+  const t = useMessages()
+  const shown = activityStatus(status, presence)
+  return shown ? <StatusBadge status={shown} label={!status && presence ? t.presence[presence.activity] : undefined} /> : null
+}
+
 /** The signed-in member's status on their own page, editable via the pencil. */
 export function PersonStatus({ did, runtime, editable }: { did: string; runtime: Runtime; editable: boolean }) {
   const t = useMessages()
   const status = useMemberStatus(did, runtime)
+  const presence = runtime.getPresence(did)
+  const shown = activityStatus(status, presence)
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
-  if (!editable) return status ? <div class="person-status"><StatusBadge status={status} /></div> : null
+  if (!editable) return shown ? <div class="person-status"><PresenceStatusBadge status={status} presence={presence} /></div> : null
   return <div class="person-status">
     <EditTrigger label={t.status.edit} buttonRef={trigger} onClick={() => setOpen(true)}>
-      {status ? <StatusBadge status={status} /> : <span class="muted">{t.status.set}</span>}
+      {shown ? <PresenceStatusBadge status={status} presence={presence} /> : <span class="muted">{t.status.set}</span>}
     </EditTrigger>
     {open && <StatusDialog runtime={runtime} opener={trigger.current ?? undefined} onClose={() => setOpen(false)} />}
   </div>

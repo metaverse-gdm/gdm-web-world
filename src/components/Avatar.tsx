@@ -1,18 +1,26 @@
 import { useState } from 'preact/hooks'
 import { useImageUrl } from '../hooks/useImageUrl'
 import { useProfileImageUrl } from '../lib/identity'
+import { useMessages } from '../i18n'
+import type { PresenceActivity } from '../lib/wires'
 import { loadMediaImage } from '../lib/thumbnails'
 import { Icon } from './Icon'
 
 /** Decorative beside a person's or group's visible name. */
-export function Avatar({ cid, group = false, large = false }: { cid?: string; group?: boolean; large?: boolean }) {
-  return <span class={`avatar${large ? ' avatar--large' : ''}`} aria-hidden="true">
-    {group ? <GroupAvatarContent key={cid} cid={cid} /> : <PersonAvatarContent key={cid} cid={cid} />}
+export function Avatar({ cid, group = false, large = false, presence, legacyImage }: { cid?: string; group?: boolean; large?: boolean; presence?: PresenceActivity; legacyImage?: boolean }) {
+  const avatar = <span class={`avatar${large ? ' avatar--large' : ''}`} aria-hidden="true">
+    {group ? <GroupAvatarContent key={cid} cid={cid} /> : <PersonAvatarContent key={cid} cid={cid} legacyImage={legacyImage} />}
   </span>
+  return presence && !group ? <span class="presence-avatar">{avatar}<PresenceDot activity={presence} /></span> : avatar
 }
 
-function PersonAvatarContent({ cid }: { cid?: string }) {
-  return <AvatarContent src={useProfileImageUrl(cid)} />
+export function PresenceDot({ activity }: { activity: PresenceActivity }) {
+  const t = useMessages()
+  return <span class="presence-dot" role="img" aria-label={t.presence[activity]} title={t.presence[activity]} />
+}
+
+function PersonAvatarContent({ cid, legacyImage }: { cid?: string; legacyImage?: boolean }) {
+  return <AvatarContent src={useProfileImageUrl(cid, legacyImage)} />
 }
 
 function GroupAvatarContent({ cid }: { cid?: string }) {
