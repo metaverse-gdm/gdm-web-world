@@ -23,7 +23,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: node node_modules/typescript/bin/tsc -b
-      - run: node node_modules/eslint/bin/eslint.js .
-      - run: node node_modules/vitest/vitest.mjs run
-      - run: node node_modules/vite/bin/vite.js build
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
