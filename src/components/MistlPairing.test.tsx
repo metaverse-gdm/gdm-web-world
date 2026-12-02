@@ -32,10 +32,10 @@ it('formats mistai pairing and browser storage errors in Simplified Chinese', ()
 })
 
 it.each([
-  ['ja', 'mistl を入手', 'mistl を起動', 'ネットワークをオン', '表示されたコードを入力'],
-  ['en', 'Get mistl', 'start mistl', 'Turn on networking', 'enter the code'],
-  ['zh', '获取 mistl', '启动 mistl', '启用网络', '输入显示的配对码'],
-] as const)('shows ordered setup instructions and the official download for %s', async (language, download, start, network, code) => {
+  ['ja', 'mistl を入手', 'mistl を起動', 'ネットワークをオン', '表示されたコードを入力', '展開したフォルダー'],
+  ['en', 'Get mistl', 'start mistl', 'Turn on networking', 'Enter the code', 'extracted folder'],
+  ['zh', '获取 mistl', '启动 mistl', '启用网络', '输入显示的配对码', '解压后的文件夹'],
+] as const)('shows ordered setup instructions and the official download for %s', async (language, download, start, network, code, folder) => {
   const [leaf] = await identities()
   const host = document.body.appendChild(document.createElement('div'))
   try {
@@ -53,8 +53,16 @@ it.each([
     expect(link?.href).toBe(MISTL_RELEASES_URL)
     expect(steps[0].textContent).toContain(start)
     expect(steps[1].textContent).toContain(network)
-    expect(steps[1].textContent).toContain('mistl network on')
-    expect(steps[2].textContent).toContain('mistl key pair')
+    expect(steps[1].textContent).toContain(' mistl network on')
+    expect(steps[1].textContent).toContain('PATH')
+    expect(steps[1].textContent).toContain(folder)
+    expect(steps[1].textContent).toContain('.\\mistl.exe network on')
+    expect(steps[1].textContent).toContain('./mistl network on')
+    expect(steps[2].textContent).toContain(' mistl key pair')
+    expect(steps[2].textContent).toContain('PATH')
+    expect(steps[2].textContent).toContain(folder)
+    expect(steps[2].textContent).toContain('.\\mistl.exe key pair')
+    expect(steps[2].textContent).toContain('./mistl key pair')
     expect(steps[2].textContent).toContain(code)
     expect(host.querySelector('input')?.getAttribute('aria-describedby')).toBe(steps[2].id)
     expect(host.querySelector('.pairing-status')).toBeNull()
