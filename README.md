@@ -7,20 +7,23 @@
 Node.js 24 と npm を使用します。HTTPS または `localhost` で開いてください。
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
 Windows PowerShell で npm のスクリプト実行が制限されている場合は `npm.cmd` を使用できます。
 
-```sh
-node node_modules/typescript/bin/tsc -b
-node node_modules/eslint/bin/eslint.js .
-node node_modules/vitest/vitest.mjs run
-node node_modules/vite/bin/vite.js build
-```
-
 ビルドとローカル起動時の既定のベースパスは `/worlds/` です（`VITE_BASE_PATH` で変更可）。
+
+### 検査
+
+```sh
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
 
 ### デプロイ（FTPS）
 
@@ -118,7 +121,7 @@ mistl escrow rooms add <room>
 
 ## English
 
-GDM World is a static, browser-only catalog for games, tools, and creative work. Approved Ed25519 DIDs can publish signed records. One shared distributed vault on mistl escrow holds the full signed catalog history. Run `npm install` and `npm run dev` with Node.js 24, then open `/worlds/`. Set `VITE_ROOT_ADMIN_DIDS` to bootstrap trusted administrators. Copy the mistl room from **Settings → Advanced → Distributed vault** and register it with `mistl escrow rooms add <room>`.
+GDM World is a static, browser-only catalog for games, tools, and creative work. Approved Ed25519 DIDs can publish signed records. One shared distributed vault on mistl escrow holds the full signed catalog history. Run `npm ci` and `npm run dev` with Node.js 24, then open `/worlds/`. Set `VITE_ROOT_ADMIN_DIDS` to bootstrap trusted administrators. Copy the mistl room from **Settings → Advanced → Distributed vault** and register it with `mistl escrow rooms add <room>`.
 
 Authors and admins can see 7- and 30-day engagement in the project dialog. Signed `gdmw:stats` records count each viewer DID once per project, metric, and UTC day, excluding the author. Stats are kept locally and synced in the public P2P room for 90 UTC days. New DIDs can inflate counts.
 
