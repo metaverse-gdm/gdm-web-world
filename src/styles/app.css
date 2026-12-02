@@ -869,6 +869,8 @@ time { font-variant-numeric: tabular-nums; }
 .request-message { white-space: pre-wrap; }
 .settings-identity { display: grid; gap: 5px; min-width: 0; }
 .settings-identity > span:first-child { font-size: 13px; font-weight: 650; }
+.pairing-steps { margin: 0; padding-inline-start: 1.5em; }
+.pairing-steps li + li { margin-block-start: 6px; }
 .pairing-status { padding: 12px; border-radius: var(--radius-m); background-color: var(--surface-muted); }
 .pairing-manual { border-top: 1px solid var(--line); }
 .pairing-manual summary {
@@ -931,6 +933,7 @@ time { font-variant-numeric: tabular-nums; }
       content-visibility var(--duration-small) allow-discrete;
   }
   .advanced-settings[open]::details-content { block-size: auto; opacity: 1; }
+  .advanced-settings[data-pairing-jump]::details-content { transition: none; }
   .developer-settings[open]::details-content { overflow: visible; }
 }
 @supports not ((interpolate-size: allow-keywords) and selector(details::details-content)) {

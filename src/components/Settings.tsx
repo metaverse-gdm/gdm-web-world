@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'preact/hooks'
+import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { ScopeVaultPanel } from '@tik-choco/mistvault/preact'
 import type { VaultLocale } from '@tik-choco/mistvault'
 import type { Runtime } from '../lib/runtime'
@@ -44,7 +44,7 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
   const lang = useContext(LanguageContext)
   const preferences = runtime.preferences.get()
-  const self = runtime.getSelf().id
+  const { id: self, delegation, expiresSoon } = runtime.getSelf()
   const role = runtime.getCatalog().roles.get(self)
   const preference = preferences.displayName?.value
   // A signed profile, including changes from another same-origin app, is the
@@ -52,8 +52,10 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
   const displayName = preference === '' ? '' : (role ? getProfile(self, runtime)?.displayName : undefined)
     ?? preference ?? getDisplayName(self, runtime) ?? ''
   const admin = role === 'admin'
+  const advanced = useRef<HTMLDetailsElement>(null)
+  const pairingHeading = useRef<HTMLHeadingElement>(null)
   const [advancedOpen] = useState(() => {
-    const open = revealAdvanced || !!runtime.getSelf().expiresSoon
+    const open = revealAdvanced || !!expiresSoon
     revealAdvanced = false
     return open
   })
@@ -62,8 +64,22 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
     revealAi = false
     return open
   })
+  function goToPairing() {
+    const details = advanced.current
+    const heading = pairingHeading.current
+    if (!details || !heading) return
+    // Reveal the entire form before moving focus and scrolling into it.
+    details.dataset.pairingJump = ''
+    details.open = true
+    heading.focus({ preventScroll: true })
+    heading.scrollIntoView({ block: 'start' })
+    delete details.dataset.pairingJump
+  }
   return <section class="screen-stack content-width" aria-label={t.settings}>
     <BackLink />
+    {!delegation && <div>
+      <button type="button" class="primary" aria-controls="mistl-pairing" onClick={goToPairing}>{t.pairing.title}</button>
+    </div>}
     <section class="panel preferences">
       <div class="profile-subheading">{t.displayName}<InfoHint>{t.displayNameHint}</InfoHint></div>
       <InlineTextEdit key={self} label={t.displayName} maxLength={LIMITS.displayName}
@@ -78,13 +94,13 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
       <div class="advanced-body">{aiOpen && <LazyAiSettings />}</div>
     </details>
     <McpSettings runtime={runtime} />
-    <details class="advanced-settings" open={advancedOpen}>
+    <details ref={advanced} class="advanced-settings" open={advancedOpen}>
       <summary>{t.advancedSettings}<Icon name="chevron" /></summary>
       <div class="advanced-body"><div class="screen-stack">
         <section class="panel">
           <div class="settings-identity"><span>{t.browserDid}</span><CopyDid did={runtime.identity.did} /></div>
         </section>
-        <MistlPairing runtime={runtime} />
+        <MistlPairing runtime={runtime} headingRef={pairingHeading} />
         <div class="panel vault-section" data-configurable={admin}>
           <ScopeVaultPanel vault={runtime.scopeVault} locale={vaultLocales[lang]} />
           <p class="scope-label">{t.scopeId} <code>{CATALOG_SCOPE_ID}</code></p>

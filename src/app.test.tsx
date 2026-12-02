@@ -263,6 +263,28 @@ it('keeps profile and post permissions unchanged for a visitor without a profile
   expect(accountMenu().querySelector('.header-status')).toBeNull()
 })
 
+it('opens Advanced and moves to the mistl pairing form from Settings', async () => {
+  history.replaceState(null, '', '#/settings')
+  await setup()
+  const shortcut = host.querySelector<HTMLButtonElement>('button[aria-controls="mistl-pairing"]')!
+  const pairing = host.querySelector<HTMLElement>('#mistl-pairing')!
+  const advanced = pairing.closest('details')!
+  const heading = pairing.querySelector('h2')!
+  const scrollIntoView = vi.spyOn(heading, 'scrollIntoView')
+  expect(shortcut.textContent).toBe('Pair with mistl')
+  expect(shortcut.closest('details')).toBeNull()
+  expect(advanced.querySelector('summary')?.textContent).toBe('Advanced')
+  expect(advanced.open).toBe(false)
+
+  act(() => shortcut.click())
+
+  expect(advanced.open).toBe(true)
+  expect(document.activeElement).toBe(heading)
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+  expect(pairing.querySelector('input')).not.toBeNull()
+  expect(location.hash).toBe('#/settings')
+})
+
 it('opens the status editor from the account menu for approved members and returns focus on Escape', async () => {
   await setup('author')
   openAccountMenu()
