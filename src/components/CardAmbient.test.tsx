@@ -48,7 +48,7 @@ function mockCanvas(color: number[], tainted = false) {
   const putImageData = vi.fn<(data: ImageData, x: number, y: number) => void>()
   const createImageData = (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4), width, height })
   const context = { drawImage, getImageData, putImageData, createImageData, filter: 'none' }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  vi.spyOn(HTMLCanvasElement.prototype as { getContext(type: '2d'): CanvasRenderingContext2D | null }, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
   return context
 }
 

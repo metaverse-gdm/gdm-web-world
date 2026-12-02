@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { isCatalogRoute, readRoute, tagHref } from './useHashRoute'
 import { LIMITS } from '../lib/wires'
 
-it.each([['', 'garden'], ['#/', 'garden'], ['#/works', 'catalog'], ['#/people', 'people'], ['#/groups', 'groups']])('routes %s to %s', (hash, page) => {
+it.each([['', 'garden'], ['#/', 'garden'], ['#/plaza', 'plaza'], ['#/works', 'catalog'], ['#/people', 'people'], ['#/groups', 'groups']])('routes %s to %s', (hash, page) => {
   expect(readRoute(hash)).toEqual({ page })
 })
 

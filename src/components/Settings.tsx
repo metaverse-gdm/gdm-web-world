@@ -14,6 +14,7 @@ import { InlineTextEdit } from './InlineProfileEdit'
 import { InfoHint } from './InfoHint'
 import { McpSettings } from './McpSettings'
 import { Select } from './Select'
+import { StandInSettingsButton } from './StandIn'
 import { DEFAULT_AMBIENT_SIZE } from '../lib/localPreferences'
 import type { AmbientSize } from '../lib/localPreferences'
 
@@ -71,6 +72,7 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
         {displayName || t.unnamedPerson}
       </InlineTextEdit>
     </section>
+    {role && <section class="panel"><StandInSettingsButton runtime={runtime} /></section>}
     <details class="advanced-settings" open={aiOpen} onToggle={event => setAiOpen(event.currentTarget.open)}>
       <summary>{t.aiSettings}<Icon name="chevron" /></summary>
       <div class="advanced-body">{aiOpen && <LazyAiSettings />}</div>

@@ -6,6 +6,7 @@ import * as backend from './gdmBackend'
 
 export type { MemberView, ProfileLink, ProfilePatch, ProfileView } from './types'
 export type { ProfileSource } from './gdmBackend'
+export { getVrmRef } from './sharedAvatars'
 
 export const {
   getProfile, listMembers, getDisplayName, updateMyProfile, uploadProfileImage,
@@ -31,6 +32,11 @@ export function useProfile(did: string, runtime: Runtime) {
 export function useMembers(runtime: Runtime) {
   useProfileUpdates(runtime)
   return listMembers(runtime)
+}
+
+/** Load a profile image for a non-DOM renderer. The caller owns the object URL. */
+export function loadProfileImageUrl(cid: string, legacyImage = false) {
+  return legacyImage ? backend.loadLegacyProfileImage(cid) : backend.loadProfileImage(cid)
 }
 
 /** Takes an image CID, not a DID; the returned URL is owned by the hook. */

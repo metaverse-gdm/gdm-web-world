@@ -20,7 +20,7 @@ export function PeoplePage({ runtime }: { runtime: Runtime }) {
     <div class="garden-section-heading"><h1>{t.garden.members}</h1><InfoHint>{t.garden.activityHint}</InfoHint></div>
     <PeopleDirectoryNav />
     {members.length ? <ul class="people-grid" aria-label={t.garden.members}>
-      {members.map(member => <li key={member.did}><GardenMemberCard member={member} bio /></li>)}
+      {members.map(member => <li key={member.did}><GardenMemberCard member={member} runtime={runtime} bio /></li>)}
     </ul> : <EmptyState message={t.garden.noMembers} />}
   </section>
 }

@@ -9,6 +9,8 @@ import { GroupLink } from './Groups'
 import { useProfileWrites } from './InlineProfileEdit'
 import { PersonStatus } from './MemberStatus'
 import { ProfileFields } from './ProfileFields'
+import { StandInBadge, StandInNotes, StandInSettingsButton } from './StandIn'
+import { VrmSettings } from './VrmSettings'
 
 export function PersonPage({ did, runtime, impressionsActive }: { did: string; runtime: Runtime; impressionsActive: boolean }) {
   const t = useMessages()
@@ -38,9 +40,13 @@ export function PersonPage({ did, runtime, impressionsActive }: { did: string; r
             if (!displayName) throw new Error(t.profileNameFirst)
             await updateMyProfile(patch, runtime)
           })}>
-          <CopyDid did={did} delegated={delegated} />
+          {!!catalog.roles.get(self.id) && <CopyDid did={did} delegated={delegated} />}
           <PersonStatus did={did} runtime={runtime} editable={canEdit} />
         </ProfileFields>
+        {canEdit && <VrmSettings key={did} runtime={runtime} />}
+        {canEdit ? <StandInSettingsButton runtime={runtime} />
+          : <StandInBadge runtime={runtime} did={did} name={name ?? t.unnamedPerson} />}
+        <StandInNotes runtime={runtime} did={did} />
         {own && !canEdit && !bio && <p class="muted">{t.profileNeedsMember}</p>}
         {(groups.length > 0 || invitations.length > 0) && <div class="person-groups">
           {groups.length > 0 && <><h2 class="profile-subheading">{t.groups.mine}</h2>

@@ -16,6 +16,7 @@ export const LIMITS = {
   displayName: 48, bio: 1000, request: 600, note: 240, wireBytes: 63 * 1024, recordBytes: 56 * 1024, syncKeys: 128, syncRecords: 64,
   statsProjects: 200, statsBytes: 10 * 1024, groupName: 48, groupMembers: 50, media: 12, review: 280,
   highlights: 8, highlight: 40, profileLinks: 8, profileLinkLabel: 32, statusText: 24, statusPreset: 32,
+  standinPersona: 400, standinPackLines: 12, standinPackLine: 120, standinNote: 200, standinNotes: 50,
 } as const
 export const REQUEST_INTERVAL_MS = 60_000
 // Background browser timers can run only once per minute; leave room for jitter.
@@ -81,6 +82,13 @@ export const validStatusPreset = (value: unknown): value is StatusPreset => stat
 /** A member's own status. Neither preset nor text clears it; the latest `setAt` wins. */
 export type StatusFields = { preset?: StatusPreset; text?: string; expiresAt?: number }
 type Status = StatusFields & { type: 'gdmw:status'; setAt: number }
+export type StandInFields = {
+  enabled: boolean; persona?: string; sources: { works: boolean; profile: boolean }; pack?: string[]
+}
+type StandIn = StandInFields & { type: 'gdmw:standin'; updatedAt: number }
+type StandInNote = { type: 'gdmw:standin-note'; subject: string; text: string; projectId?: string; createdAt: number }
+/** The original signature identifies an immutable note; only its author can retract it. */
+type StandInNoteDelete = { type: 'gdmw:standin-note-delete'; subject: string; noteSignature: string; deletedAt: number }
 type ApprovalRequest = { type: 'gdmw:approval-request'; displayName: string; message: string; requestedAt: number }
 type RequestReject = { type: 'gdmw:request-reject'; subject: string; requestSignature: string; rejectedAt: number }
 export const STATS_FLAGS = { impression: 1, detail: 2, click: 4 } as const
@@ -93,11 +101,13 @@ type Config = { type: 'gdmw:vault-config'; config: VaultConfig; configuredAt?: n
 export type PresenceActivity = 'online' | 'playing' | 'developing'
 /** Ephemeral signed message, never a catalog or sync record. */
 export type PresencePayload = { type: 'gdmw:presence'; activity: string; since: number; sentAt: number; projectId?: string }
+type AvatarRights = { type: 'gdmw:avatar-rights'; peerId: string; sentAt: number; sha256?: string; cleared?: true; standinVrm: boolean; attested: boolean }
+type AvatarBlock = { type: 'gdmw:avatar-block'; sha256?: string; cid?: string; reason?: string; blockedAt: number }
 
 export type CatalogPayload = ProjectUpsert | ProjectDelete | Approval | Revocation | Profile
-  | GroupUpsert | GroupDelete | GroupMembership | Reaction | Review | ReviewDelete | Status
+  | GroupUpsert | GroupDelete | GroupMembership | Reaction | Review | ReviewDelete | Status | StandIn | StandInNote | StandInNoteDelete | AvatarBlock
 export type RequestPayload = ApprovalRequest | RequestReject
-export type WirePayload = CatalogPayload | RequestPayload | Stats | Digest | Want | SyncRecords | Config | PresencePayload
+export type WirePayload = CatalogPayload | RequestPayload | Stats | Digest | Want | SyncRecords | Config | PresencePayload | AvatarRights
 
 type Envelope = { v: 1; roomId: typeof GLOBAL_ROOM_ID; fromId: string; signature: string; delegation?: unknown }
 export type Wire = WirePayload & Envelope
@@ -119,7 +129,13 @@ export type ReactionRecord = Verified<Reaction & Envelope>
 export type ReviewRecord = Verified<Review & Envelope>
 export type ReviewDeleteRecord = Verified<ReviewDelete & Envelope>
 export type StatusRecord = Verified<Status & Envelope>
+export type StandInRecord = Verified<StandIn & Envelope>
+export type StandInNoteRecord = Verified<StandInNote & Envelope>
+export type StandInNoteDeleteRecord = Verified<StandInNoteDelete & Envelope>
 export type PresenceWire = Verified<PresencePayload & Envelope>
+export type AvatarRightsWire = Verified<AvatarRights & Envelope>
+export type AvatarBlockRecord = Verified<AvatarBlock & Envelope>
+export const validSha256 = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -215,6 +231,22 @@ export function validStatusFields(value: Record<string, unknown>, setAt: number,
     && (value.expiresAt === undefined || !cleared && validDate(value.expiresAt) && value.expiresAt > setAt)
 }
 
+// Bound both graphemes and UTF-16 units (including pathological combining sequences).
+export function validStandInText(value: unknown, max: number, multiline = false): value is string {
+  return bounded(value, max * 4) && value.trim() === value
+    && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(multiline ? value.replace(/\n/g, '') : value)
+    && graphemeCount(value) <= max
+}
+
+export function validStandInFields(value: Record<string, unknown>): boolean {
+  return typeof value.enabled === 'boolean'
+    && (value.persona === undefined || validStandInText(value.persona, LIMITS.standinPersona, true))
+    && isObject(value.sources) && hasOnly(value.sources, ['works', 'profile'])
+    && typeof value.sources.works === 'boolean' && typeof value.sources.profile === 'boolean'
+    && (value.pack === undefined || Array.isArray(value.pack) && value.pack.length <= LIMITS.standinPackLines
+      && value.pack.every(line => validStandInText(line, LIMITS.standinPackLine)))
+}
+
 const projectKeys = ['title', 'summary', 'description', 'kind', 'lang', 'translations', 'url', 'gameUrl', 'bgmUrl', 'highlights', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment']
 export function validProjectFields(value: Record<string, unknown>, allowUnknownKind = false): boolean {
   return validProjectText(value, false) && validProjectLanguages(value)
@@ -292,6 +324,26 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
         && validId(value.projectId) && validId(value.reviewId) && validDid(value.author) && validDate(value.deletedAt)
     case 'gdmw:status':
       return fields('preset', 'text', 'setAt', 'expiresAt') && validDate(value.setAt) && validStatusFields(value, value.setAt, true)
+    case 'gdmw:standin':
+      return fields('enabled', 'persona', 'sources', 'pack', 'updatedAt') && validDate(value.updatedAt) && validStandInFields(value)
+    case 'gdmw:standin-note':
+      return fields('subject', 'text', 'projectId', 'createdAt') && validDid(value.subject)
+        && validStandInText(value.text, LIMITS.standinNote) && validDate(value.createdAt)
+        && (value.projectId === undefined || validId(value.projectId))
+    case 'gdmw:standin-note-delete':
+      return fields('subject', 'noteSignature', 'deletedAt') && validDid(value.subject)
+        && isSignature(value.noteSignature) && validDate(value.deletedAt)
+    case 'gdmw:avatar-rights':
+      return !recordsOnly && fields('peerId', 'sentAt', 'sha256', 'cleared', 'standinVrm', 'attested')
+        && bounded(value.peerId, 128) && validDate(value.sentAt)
+        && typeof value.standinVrm === 'boolean' && typeof value.attested === 'boolean'
+        && (value.sha256 === undefined ? !value.standinVrm && !value.attested && (value.cleared === undefined || value.cleared === true)
+          : validSha256(value.sha256) && value.cleared === undefined)
+    case 'gdmw:avatar-block':
+      return fields('cid', 'sha256', 'reason', 'blockedAt') && validDate(value.blockedAt)
+        && (value.sha256 === undefined ? typeof value.cid === 'string' && /^[A-Za-z0-9:_-]{1,84}$/.test(value.cid)
+          : validSha256(value.sha256) && value.cid === undefined)
+        && (value.reason === undefined || bounded(value.reason, LIMITS.note))
     case 'gdmw:presence':
       // Preserve bounded future activity tokens for signature verification; the store displays them as online.
       return !recordsOnly && fields('activity', 'since', 'sentAt', 'projectId')
@@ -345,12 +397,17 @@ function signedTime(wire: Wire): number | undefined {
     case 'gdmw:group-upsert':
     case 'gdmw:reaction':
     case 'gdmw:review':
+    case 'gdmw:standin':
     case 'gdmw:group-membership': return wire.updatedAt
+    case 'gdmw:standin-note': return wire.createdAt
+    case 'gdmw:standin-note-delete':
     case 'gdmw:project-delete':
     case 'gdmw:review-delete':
     case 'gdmw:group-delete': return wire.deletedAt
     case 'gdmw:approval': return wire.issuedAt
     case 'gdmw:status': return wire.setAt
+    case 'gdmw:avatar-block': return wire.blockedAt
+    case 'gdmw:avatar-rights':
     case 'gdmw:presence': return wire.sentAt
     case 'gdmw:revocation': return wire.revokedAt
     case 'gdmw:approval-request': return wire.requestedAt
@@ -367,7 +424,7 @@ function readVerified(value: unknown, recordsOnly: boolean, now: number): Verifi
   try {
     if (!validate(value, recordsOnly)) return undefined
     if (value.type === 'gdmw:stats' && !retainedStatsDay(value.day, now)) return undefined
-    if (value.type === 'gdmw:presence' && (value.sentAt <= now - PRESENCE_TTL_MS
+    if ((value.type === 'gdmw:presence' || value.type === 'gdmw:avatar-rights') && (value.sentAt <= now - PRESENCE_TTL_MS
       || encoder.encode(JSON.stringify(value)).byteLength > PRESENCE_MAX_BYTES)) return undefined
     const at = signedTime(value)
     if (at !== undefined) {
@@ -398,7 +455,8 @@ export function isCatalog(record: Wire): record is CatalogPayload & Envelope {
   return record.type === 'gdmw:project-upsert' || record.type === 'gdmw:project-delete'
     || record.type === 'gdmw:approval' || record.type === 'gdmw:revocation' || record.type === 'gdmw:profile'
     || record.type === 'gdmw:group-upsert' || record.type === 'gdmw:group-delete' || record.type === 'gdmw:group-membership'
-    || isReaction(record) || record.type === 'gdmw:status'
+    || isReaction(record) || record.type === 'gdmw:status' || record.type === 'gdmw:standin'
+    || record.type === 'gdmw:standin-note' || record.type === 'gdmw:standin-note-delete' || record.type === 'gdmw:avatar-block'
 }
 export function isReaction(record: Wire): record is (Reaction | Review | ReviewDelete) & Envelope {
   return record.type === 'gdmw:reaction' || record.type === 'gdmw:review' || record.type === 'gdmw:review-delete'

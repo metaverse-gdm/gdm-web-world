@@ -1,17 +1,21 @@
 import { useContext, useEffect, useId, useState } from 'preact/hooks'
-import { openProjectFromCatalog, personHref } from '../hooks/useHashRoute'
+import { openProjectFromCatalog, personHref, plazaLink } from '../hooks/useHashRoute'
 import { useGardenFeed } from '../hooks/useGardenFeed'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import type { GardenEvent } from '../lib/gardenFeed'
 import { narrate } from '../lib/gardenNarration'
+import { aiGardenNarration, narrationInput } from '../lib/gardenNarrationAi'
+import { aiConfigured } from '../lib/ai/settings'
 import { getDisplayName, useProfile } from '../lib/identity'
 import { getPreviousVisit } from '../lib/lastVisit'
 import { localizedProject } from '../lib/localizedProject'
 import { searchProjects } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
+import { omitDids } from '../lib/standin/context'
 import { Avatar } from './Avatar'
 import { EmptyState } from './common'
 import { ActivityBadge, GardenMemberCard, useGardenMembers } from './GardenMembers'
+import { GardenConverse } from './GardenConverse'
 import type { GardenMember } from './GardenMembers'
 import { Icon } from './Icon'
 import { InfoHint } from './InfoHint'
@@ -26,7 +30,10 @@ function GardenHero({ members }: { members: GardenMember[] }) {
     <div class="garden-petals" aria-hidden="true">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div>
     <div class="garden-hero-copy">
       <h1 id="garden-title">{t.garden.title}</h1>
-      <a class="button primary" href="#/people"><Icon name="users" />{t.garden.meetPeople}<Icon name="arrowRight" /></a>
+      <div class="garden-hero-actions">
+        <a class="button" href="#/people"><Icon name="users" />{t.garden.meetPeople}</a>
+        <a class="button primary" href="#/plaza" onClick={plazaLink}><Icon name="garden" />{t.plaza.enter}<Icon name="arrowRight" /></a>
+      </div>
     </div>
     <div class="garden-scene-members">
       {members.slice(0, 5).map(member => <a key={member.did} class="garden-presence-chip" href={personHref(member.did)}>
@@ -60,6 +67,7 @@ function GardenWorks({ runtime, impressionsActive }: { runtime: Runtime; impress
 const eventIcons = {
   'project.published': 'sparkles', 'project.updated': 'edit', 'review.added': 'chat',
   'reaction.added': 'reaction', 'member.joined': 'users',
+  'standin.note': 'mail',
 } as const
 
 function relativeTime(at: number, locale: string) {
@@ -74,16 +82,16 @@ function relativeTime(at: number, locale: string) {
 function FeedItem({ event, runtime }: { event: GardenEvent; runtime: Runtime }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
-  const name = getDisplayName(event.actor, runtime) ?? `${event.actor.slice(0, 15)}…${event.actor.slice(-6)}`
+  const name = omitDids(getDisplayName(event.actor, runtime) ?? t.unnamedPerson)
   const projectId = 'projectId' in event ? event.projectId : undefined
   const project = projectId ? runtime.getCatalog().projects.get(projectId) : undefined
-  const title = project ? localizedProject(project, language).title : ''
+  const title = project ? omitDids(localizedProject(project, language).title) : ''
   // The localized sentences determine link placement (including punctuation and word order).
   const actorToken = '{actor}'
   const titleToken = '{title}'
   const feed = t.garden.feed
   const text = event.type === 'member.joined' ? feed[event.type](actorToken)
-    : event.type === 'project.published' ? feed[event.type](actorToken, title ? titleToken : undefined)
+    : event.type === 'project.published' || event.type === 'standin.note' ? feed[event.type](actorToken, title ? titleToken : undefined)
       : event.type === 'reaction.added' ? feed[event.type](actorToken, titleToken, event.emoji)
         : feed[event.type](actorToken, titleToken)
   return <li class="garden-feed-item" data-mine={!!event.mine}>
@@ -98,6 +106,7 @@ function FeedItem({ event, runtime }: { event: GardenEvent; runtime: Runtime }) 
           openProjectFromCatalog(projectId)
         }}>{title}</a> : part)}</p>
       <time dateTime={new Date(event.at).toISOString()}>{relativeTime(event.at, documentLanguages[language])}</time>
+      {event.type === 'standin.note' && <p class="garden-note-text">{omitDids(event.text)}</p>}
     </div>
   </li>
 }
@@ -106,8 +115,29 @@ const compactFeedQuery = '(max-width: 900px)'
 
 function GardenNews({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
+  const lang = useContext(LanguageContext)
   const events = useGardenFeed(runtime)
   const profile = useProfile(runtime.getSelf().id, runtime)
+  const since = getPreviousVisit()
+  const fallback = narrate(events, t, { firstVisit: since === undefined })
+  const configured = aiConfigured()
+  const input = narrationInput(events, actor => getDisplayName(actor, runtime) ?? t.unnamedPerson, projectId => {
+    const project = runtime.getCatalog().projects.get(projectId)
+    return project && localizedProject(project, lang).title
+  }, lang, since === undefined)
+  const narrationKey = JSON.stringify([runtime.getSelf().id, since, events, input])
+  const [generated, setGenerated] = useState<{ key: string; text: string }>()
+  useEffect(() => {
+    if (!configured) return
+    let active = true
+    // Coalesce the burst of records that arrive during peer sync.
+    const timer = setTimeout(() => {
+      void aiGardenNarration(narrationKey, input).then(text => {
+        if (active && text) setGenerated({ key: narrationKey, text })
+      })
+    }, 700)
+    return () => { active = false; clearTimeout(timer) }
+  }, [configured, narrationKey, input])
   const [expanded, setExpanded] = useState(false)
   const [compact, setCompact] = useState(() => window.matchMedia(compactFeedQuery).matches)
   const feedId = useId()
@@ -124,10 +154,10 @@ function GardenNews({ runtime }: { runtime: Runtime }) {
     <h2 id="garden-news-title"><Icon name="mail" />{t.garden.news}</h2>
     <div class="garden-narration">
           <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} large />
-      <p>{narrate(events, t, { firstVisit: getPreviousVisit() === undefined })}</p>
+      <p>{configured && generated?.key === narrationKey ? generated.text : fallback}</p>
     </div>
     {visible.length > 0 && <ul class="garden-feed" id={feedId}>
-      {visible.map(event => <FeedItem key={`${event.type}:${event.actor}:${'projectId' in event ? event.projectId : ''}:${'reviewId' in event ? event.reviewId : 'emoji' in event ? event.emoji : ''}`}
+      {visible.map(event => <FeedItem key={`${event.type}:${event.actor}:${'projectId' in event ? event.projectId : ''}:${'reviewId' in event ? event.reviewId : 'emoji' in event ? event.emoji : 'noteSignature' in event ? event.noteSignature : ''}`}
         event={event} runtime={runtime} />)}
     </ul>}
     {events.length > limit && <button class="garden-feed-toggle" type="button" aria-controls={feedId} aria-expanded={expanded}
@@ -149,8 +179,9 @@ export function GardenPage({ runtime, impressionsActive = true }: { runtime: Run
             <a class="garden-section-link" href="#/people">{t.garden.seeAll}<Icon name="arrowRight" /></a>
           </div>
           {members.length ? <ul class="garden-member-row" aria-label={t.garden.members}>
-            {members.slice(0, 4).map(member => <li key={member.did}><GardenMemberCard member={member} /></li>)}
+            {members.slice(0, 4).map(member => <li key={member.did}><GardenMemberCard member={member} runtime={runtime} /></li>)}
           </ul> : <EmptyState message={t.garden.noMembers} />}
+          <GardenConverse members={members} runtime={runtime} />
         </section>
         <GardenWorks runtime={runtime} impressionsActive={impressionsActive} />
       </div>

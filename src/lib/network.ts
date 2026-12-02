@@ -8,7 +8,7 @@ import {
 } from './mistClient'
 import { createHistorySync, decodeFrame, encodeFrame } from './sync'
 import { isObject, isRecord, LIMITS, readWire } from './wires'
-import type { PresenceWire, Verified, VerifiedRecord } from './wires'
+import type { AvatarRightsWire, PresenceWire, Verified, VerifiedRecord } from './wires'
 
 export type NetworkView = { status: 'joining' | 'joined' | 'offline'; peers: number }
 type ConfigWire = Extract<Verified, { type: 'gdmw:vault-config' }>
@@ -24,6 +24,9 @@ type Options = {
   peerDisconnected: (from: string) => void
   profileSnapshot?: () => readonly string[]
   receiveProfile?: (raw: Uint8Array) => void
+  receiveAvatar?: (raw: Uint8Array, room: string, from: string, self: string) => void
+  receiveAvatarRights?: (from: string, wire: AvatarRightsWire) => void
+  announceAvatar?: (to: string) => void
   changed: (view: NetworkView) => void
 }
 
@@ -75,6 +78,7 @@ export function createNetwork(options: Options) {
       status = 'joined'
       changed()
       announce(null)
+      for (const peer of peers) if (!peerTimers.has(peer)) options.announceAvatar?.(peer)
     }).catch(error => {
       if (lease !== held) return
       report(error)
@@ -103,7 +107,7 @@ export function createNetwork(options: Options) {
       peerTimers.set(from, setTimeout(() => {
         peerTimers.delete(from)
         announce(from)
-        if (status === 'joined' && isPeer(from)) options.announcePresence(from)
+        if (status === 'joined' && isPeer(from)) { options.announcePresence(from); options.announceAvatar?.(from) }
       }, 200))
     } else if (type === EVENT_PEER_DISCONNECTED) {
       if (peers.delete(from)) { options.peerDisconnected(from); changed() }
@@ -119,6 +123,13 @@ export function createNetwork(options: Options) {
       if (lease) disconnect()
     } else if (type === EVENT_RAW) {
       const decoded = decodeFrame(payload)
+      if (isObject(decoded) && decoded.type === 'tc:avatar') {
+        if (status === 'joined' && isPeer(from) && (payload instanceof Uint8Array || payload instanceof ArrayBuffer)) {
+          const bytes = new Uint8Array(payload)
+          if (bytes.byteLength <= PROFILE_ENVELOPE_MAX_BYTES) options.receiveAvatar?.(bytes, room, from, localNodeId())
+        }
+        return
+      }
       if (isObject(decoded) && decoded.type === 'tc:profile') {
         // Verify the original UTF-8 bytes (strict JSON, including duplicate keys).
         if (payload instanceof Uint8Array || payload instanceof ArrayBuffer) {
@@ -133,6 +144,8 @@ export function createNetwork(options: Options) {
       else if (wire.type === 'gdmw:vault-config') options.receiveConfig(wire)
       else if (wire.type === 'gdmw:presence') {
         if (status === 'joined' && isPeer(from)) options.receivePresence(from, wire)
+      } else if (wire.type === 'gdmw:avatar-rights') {
+        if (status === 'joined' && isPeer(from) && wire.peerId === from) options.receiveAvatarRights?.(from, wire)
       } else if (isPeer(from)) void sync.handle(from, wire).catch(report)
     }
   })
@@ -142,6 +155,8 @@ export function createNetwork(options: Options) {
     start: connect,
     send,
     sendProfile,
+    isPeer,
+    avatarPeers: () => status === 'joined' ? [...peers].filter(peer => !peerTimers.has(peer)) : [],
     isWriter: () => status === 'joined' && [...peers].every(id => localNodeId() < id),
     dispose() {
       stopped = true

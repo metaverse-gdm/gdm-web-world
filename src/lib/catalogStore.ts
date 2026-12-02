@@ -1,11 +1,12 @@
 import { computeAuthorizations, computeAuthorizationState } from './authz'
 import { MAX_PROJECT_REACTIONS } from './emoji'
 import { compareStrings } from './wireSign'
-import { personId } from './wires'
+import { LIMITS, personId } from './wires'
 import type { SharedProfileBodies } from './identity/sharedProfiles'
+import type { SharedAvatarBodies } from './identity/sharedAvatars'
 import type {
-  CatalogRecord, DeleteRecord, GroupDeleteRecord, GroupRecord, MembershipRecord, PolicyRecord, ProfileRecord, ProjectRecord, Role,
-  ReactionRecord, ReviewRecord, ReviewDeleteRecord, StatusRecord,
+  AvatarBlockRecord, CatalogRecord, DeleteRecord, GroupDeleteRecord, GroupRecord, MembershipRecord, PolicyRecord, ProfileRecord, ProjectRecord, Role,
+  ReactionRecord, ReviewRecord, ReviewDeleteRecord, StatusRecord, StandInRecord, StandInNoteRecord, StandInNoteDeleteRecord,
 } from './wires'
 
 export function mergeRecords<T extends { signature: string }>(left: readonly T[], right: readonly T[]): T[] {
@@ -42,12 +43,18 @@ export type Catalog = {
   profiles: Map<string, ProfileRecord>
   /** Verified tc:profile projections, restricted to current members like legacy profiles. */
   sharedProfiles?: SharedProfileBodies
+  /** Verified room-bound avatar announcements for approved identities. */
+  sharedAvatars?: SharedAvatarBodies
+  avatarBlocks: ReadonlySet<string>
   groups: Map<string, GroupView>
   groupMemberships: Map<string, MembershipRecord>
   reactions: Map<string, ProjectReactionHistory>
   reviews: Map<string, ReviewRecord[]>
   /** Each approved person's latest status record; it may be a clear or already expired. */
   statuses: Map<string, StatusRecord>
+  /** Latest opt-in settings, including disabled records. */
+  standins: Map<string, StandInRecord>
+  standinNotes: Map<string, StandInNoteRecord[]>
 }
 
 type ProjectReactionHistory = {
@@ -129,7 +136,8 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
   else map.set(key, [value])
 }
 
-export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly string[], now: number, sharedProfiles?: SharedProfileBodies): Catalog {
+export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly string[], now: number, sharedProfiles?: SharedProfileBodies,
+  sharedAvatars?: SharedAvatarBodies): Catalog {
   const policy: PolicyRecord[] = []
   const upserts = new Map<string, ProjectRecord[]>()
   const deletes: DeleteRecord[] = []
@@ -141,8 +149,13 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
   const reviewRecords: ReviewRecord[] = []
   const reviewDeletes: ReviewDeleteRecord[] = []
   const statuses = new Map<string, StatusRecord>()
+  const standins = new Map<string, StandInRecord>()
+  const noteRecords: StandInNoteRecord[] = []
+  const noteDeletes: StandInNoteDeleteRecord[] = []
+  const blocks: AvatarBlockRecord[] = []
   for (const record of records) {
     switch (record.type) {
+      case 'gdmw:avatar-block': blocks.push(record); break
       case 'gdmw:approval':
       case 'gdmw:revocation': policy.push(record); break
       case 'gdmw:project-delete': deletes.push(record); break
@@ -152,10 +165,18 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
       case 'gdmw:reaction': reactionRecords.push(record); break
       case 'gdmw:review': reviewRecords.push(record); break
       case 'gdmw:review-delete': reviewDeletes.push(record); break
+      case 'gdmw:standin-note': noteRecords.push(record); break
+      case 'gdmw:standin-note-delete': noteDeletes.push(record); break
       case 'gdmw:status': {
         const did = personId(record)
         const previous = statuses.get(did)
         if (!previous || (record.setAt - previous.setAt || compareStrings(record.signature, previous.signature)) > 0) statuses.set(did, record)
+        break
+      }
+      case 'gdmw:standin': {
+        const did = personId(record)
+        const previous = standins.get(did)
+        if (!previous || (record.updatedAt - previous.updatedAt || compareStrings(record.signature, previous.signature)) > 0) standins.set(did, record)
         break
       }
       case 'gdmw:group-membership': {
@@ -177,6 +198,7 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
   const { roles, approvedAt } = computeAuthorizationState(policy, roots, now)
   for (const did of profiles.keys()) if (!roles.get(did)) profiles.delete(did)
   for (const did of statuses.keys()) if (!roles.get(did)) statuses.delete(did)
+  for (const did of standins.keys()) if (!roles.get(did)) standins.delete(did)
   const historicallyEligible = new Set(policy.filter(record => record.type === 'gdmw:approval').map(record => record.subject))
   const historicalRoles = new Map<number, ReturnType<typeof computeAuthorizations>>()
   const roleAt: RoleAt = (did, at) => {
@@ -250,8 +272,27 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
   for (const record of [...latestReviews.values()].sort((a, b) => b.createdAt - a.createdAt || compareStrings(a.signature, b.signature))) {
     push(reviews, record.projectId, record)
   }
-  return { roles, approvedAt, projects, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses,
-    ...(sharedProfiles && { sharedProfiles: new Map([...sharedProfiles].filter(([did]) => roles.get(did))) }) }
+  const retracted = new Set(noteDeletes.map(record => `${personId(record)} ${record.subject} ${record.noteSignature}`))
+  const standinNotes: Catalog['standinNotes'] = new Map()
+  const seenNotes = new Set<string>()
+  for (const note of noteRecords.sort((a, b) => b.createdAt - a.createdAt || compareStrings(a.signature, b.signature))) {
+    const author = personId(note)
+    if (author === note.subject || !roles.get(author) || !roles.get(note.subject)
+      || retracted.has(`${author} ${note.subject} ${note.signature}`) || seenNotes.has(note.signature)) continue
+    const work = note.projectId && owners.get(note.projectId)
+    if (note.projectId && (!work || personId(work) !== note.subject)) continue
+    if ((standinNotes.get(note.subject)?.length ?? 0) >= LIMITS.standinNotes) continue
+    seenNotes.add(note.signature)
+    push(standinNotes, note.subject, note)
+  }
+  const avatarBlocks = new Set<string>()
+  for (const block of blocks) {
+    const admin = personId(block)
+    if (roles.get(admin) === 'admin' || roleAt(admin, block.blockedAt) === 'admin') avatarBlocks.add(block.sha256 ?? block.cid!)
+  }
+  return { roles, approvedAt, projects, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses, standins, standinNotes, avatarBlocks,
+    ...(sharedProfiles && { sharedProfiles: new Map([...sharedProfiles].filter(([did]) => roles.get(did))) }),
+    ...(sharedAvatars && { sharedAvatars: new Map([...sharedAvatars].filter(([did]) => roles.get(did))) }) }
 }
 
 /** The group a project is shown under, while its author is a current member. */

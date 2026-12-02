@@ -127,9 +127,10 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   vi.mocked(createRuntime).mockResolvedValue({
     identity: { did: id },
     getSelf: () => ({ id }),
+    vrm: { own: () => undefined },
     getPresence: () => undefined,
     presence: { setPlaying, startDeveloping: vi.fn(() => () => {}) },
-    getCatalog: () => ({ projects, roles, groups, reviews, approvedAt: new Map(), groupMemberships: new Map(), reactions: new Map(), statuses: new Map(), profiles: new Map([[project.fromId, {
+    getCatalog: () => ({ projects, roles, groups, reviews, approvedAt: new Map(), groupMemberships: new Map(), reactions: new Map(), statuses: new Map(), standins: new Map(), standinNotes: new Map(), profiles: new Map([[project.fromId, {
       displayName: profileName, bio: profileBio, avatarCid, links: profileLinks, updatedAt: 20,
     }]]) }),
     getProjectReactions: (projectId: string) => reactions.get(projectId) ?? [],
@@ -1439,4 +1440,21 @@ it('hides pending invitations from other viewers and shows a missing group', asy
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   })
   expect(host.querySelector('.empty-state')!.textContent).toContain('Group not found.')
+})
+
+it('enters the plaza through the garden and offers a way back when WebGL is unavailable', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  history.replaceState(null, '', '#/')
+  await setup('author')
+  const entrance = host.querySelector<HTMLAnchorElement>('.garden-hero a[href="#/plaza"]')!
+  expect(entrance.textContent).toBe('Enter plaza')
+  act(() => {
+    history.pushState(null, '', entrance.hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(host.querySelector('.plaza-message')?.textContent).toBe('Preparing the plaza…')
+  await vi.waitFor(() => expect(host.querySelector('.plaza-message')?.textContent).toContain('The 3D plaza is unavailable on this device.'))
+  expect(host.querySelector<HTMLAnchorElement>('.plaza-message a')?.hash).toBe('#/')
+  act(() => host.querySelector<HTMLAnchorElement>('.plaza-message a')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.garden-hero')).toBeTruthy())
 })

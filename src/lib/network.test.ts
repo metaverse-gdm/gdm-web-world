@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest'
-import { buildProfileEnvelope } from '@tik-choco/mistseed/profile'
+import { buildAvatarMessage, buildProfileEnvelope } from '@tik-choco/mistseed/profile'
 import { computePairingMac, pairingMacKey, pairingRoomId, requestDelegation, signDelegation } from '@tik-choco/mistai/identity'
 import { GLOBAL_ROOM_ID } from '../config'
 import { identities, upsert } from '../test/fixtures'
-import { acquireRoom, createMistNode, EVENT_RAW } from './mistClient'
+import { acquireRoom, createMistNode, EVENT_RAW, localNodeId } from './mistClient'
 import { createNetwork } from './network'
 import { decodeFrame, encodeFrame, recordChunks } from './sync'
 import { LIMITS, makeWire, readWire } from './wires'
@@ -41,11 +41,12 @@ it('joins one room and verifies replayed records without trusting their forwarde
   const receiveConfig = vi.fn()
   const receivePresence = vi.fn()
   const announcePresence = vi.fn()
+  const announceAvatar = vi.fn()
   const peerDisconnected = vi.fn()
   const changed = vi.fn()
   const network = createNetwork({
     identity: self, snapshot: () => [local], has: key => key === local.signature,
-    receive: received, receiveConfig, broadcastConfig: vi.fn(), changed, receivePresence, announcePresence, peerDisconnected,
+    receive: received, receiveConfig, broadcastConfig: vi.fn(), changed, receivePresence, announcePresence, announceAvatar, peerDisconnected,
   })
   try {
     network.start()
@@ -62,6 +63,7 @@ it('joins one room and verifies replayed records without trusting their forwarde
       expect(readWire(decodeFrame(packet?.[1]))).toMatchObject({ type: 'gdmw:sync-digest', keys: [local.signature] })
     })
     expect(announcePresence).toHaveBeenCalledWith('test-peer')
+    expect(announceAvatar).toHaveBeenCalledExactlyOnceWith('test-peer')
     const digest = await makeWire(forwarder, { type: 'gdmw:sync-digest', keys: [remote.signature, local.signature] })
     emit(0, encodeFrame(digest))
     await vi.waitFor(() => expect(mist.send.mock.calls.some(([, data]) => {
@@ -79,6 +81,9 @@ it('joins one room and verifies replayed records without trusting their forwarde
     expect(received).toHaveBeenLastCalledWith([remote, profile], false)
     emit(0, encodeFrame(remote))
     expect(received).toHaveBeenLastCalledWith([remote], true)
+    const standin = await makeWire(author, { type: 'gdmw:standin', enabled: true, sources: { works: false, profile: false }, updatedAt: Date.now() })
+    emit(0, encodeFrame(standin))
+    expect(received).toHaveBeenLastCalledWith([standin], true)
     const config = await makeWire(author, {
       type: 'gdmw:vault-config', config: { mode: 'custom', room: 'escrow', rev: 1, by: author.did },
     })
@@ -98,6 +103,36 @@ it('joins one room and verifies replayed records without trusting their forwarde
     expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 0 })
   } finally { network.dispose() }
   await vi.waitFor(() => expect(mist.leave).toHaveBeenCalledWith(GLOBAL_ROOM_ID))
+})
+
+it('waits for the 200 ms join announcement and routes verified avatar rights only on their own room and peer', async () => {
+  const [self, peer] = await identities()
+  vi.useFakeTimers()
+  const announceAvatar = vi.fn(), receiveAvatarRights = vi.fn(), receive = vi.fn()
+  const network = createNetwork({ identity: self, snapshot: () => [], has: () => false, changed: vi.fn(), receive,
+    receiveConfig: vi.fn(), broadcastConfig: vi.fn(), receivePresence: vi.fn(), announcePresence: vi.fn(), peerDisconnected: vi.fn(),
+    announceAvatar, receiveAvatarRights })
+  try {
+    network.start()
+    await vi.waitFor(() => expect(mist.rooms.has(GLOBAL_ROOM_ID)).toBe(true))
+    mist.listener?.(2, 'avatar-peer', null, GLOBAL_ROOM_ID)
+    await vi.advanceTimersByTimeAsync(199)
+    expect(announceAvatar).not.toHaveBeenCalled()
+    expect(network.avatarPeers()).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(announceAvatar).toHaveBeenCalledExactlyOnceWith('avatar-peer')
+    const rights = await makeWire(peer, { type: 'gdmw:avatar-rights', peerId: 'avatar-peer', sentAt: Date.now(),
+      standinVrm: false, attested: false, cleared: true })
+    mist.listener?.(0, 'avatar-peer', encodeFrame(rights), 'foreign-room')
+    mist.listener?.(0, 'another-peer', encodeFrame(rights), GLOBAL_ROOM_ID)
+    mist.listener?.(0, 'avatar-peer', encodeFrame({ ...rights, peerId: 'forged' }), GLOBAL_ROOM_ID)
+    expect(receiveAvatarRights).not.toHaveBeenCalled()
+    mist.listener?.(0, 'avatar-peer', encodeFrame(rights), GLOBAL_ROOM_ID)
+    expect(receiveAvatarRights).toHaveBeenCalledExactlyOnceWith('avatar-peer', rights)
+    expect(receive).not.toHaveBeenCalled()
+    mist.listener?.(3, 'avatar-peer', null, GLOBAL_ROOM_ID)
+    expect(network.avatarPeers()).toEqual([])
+  } finally { network.dispose(); vi.useRealTimers() }
 })
 
 it('bounds sync frames by UTF-8 byte size', async () => {
@@ -126,16 +161,26 @@ it('routes shared profile envelopes as standalone original bytes without affecti
   const bytes = new TextEncoder().encode(raw)
   const receive = vi.fn()
   const receiveProfile = vi.fn()
+  const receiveAvatar = vi.fn()
+  const avatar = new TextEncoder().encode(JSON.stringify(await buildAvatarMessage(author, {
+    roomId: GLOBAL_ROOM_ID, peerId: 'shared-peer', now: Date.now(), body: { vrmRef: 'model-cid' },
+  })))
   const changed = vi.fn()
   const network = createNetwork({ identity: self, snapshot: () => [legacy], has: () => false, receive,
     receiveConfig: vi.fn(), broadcastConfig: vi.fn(), receivePresence: vi.fn(), announcePresence: vi.fn(), peerDisconnected: vi.fn(), changed,
-    profileSnapshot: () => [raw], receiveProfile })
+    profileSnapshot: () => [raw], receiveProfile, receiveAvatar })
   try {
     network.start()
     await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 0 }))
     mist.listener?.(EVENT_RAW, 'shared-peer', bytes, 'foreign-room')
+    mist.listener?.(EVENT_RAW, 'shared-peer', avatar, GLOBAL_ROOM_ID)
     expect(receiveProfile).not.toHaveBeenCalled()
+    expect(receiveAvatar).not.toHaveBeenCalled()
     mist.listener?.(2, 'shared-peer', null, GLOBAL_ROOM_ID)
+    mist.listener?.(EVENT_RAW, 'shared-peer', avatar, 'foreign-room')
+    expect(receiveAvatar).not.toHaveBeenCalled()
+    mist.listener?.(EVENT_RAW, 'shared-peer', avatar, GLOBAL_ROOM_ID)
+    expect(receiveAvatar).toHaveBeenCalledExactlyOnceWith(avatar, GLOBAL_ROOM_ID, 'shared-peer', localNodeId())
     mist.listener?.(EVENT_RAW, 'shared-peer', bytes, GLOBAL_ROOM_ID)
     expect(receiveProfile).toHaveBeenCalledExactlyOnceWith(bytes)
     expect(receive).not.toHaveBeenCalled()

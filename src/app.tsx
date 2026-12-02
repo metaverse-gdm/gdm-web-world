@@ -15,6 +15,7 @@ import { ProfileLinks } from './components/ProfileLinks'
 import { StatusDialog, StatusMenuButton } from './components/MemberStatus'
 import { CatalogPage } from './components/Catalog'
 import { GardenPage } from './components/GardenPage'
+import { PlazaPage } from './components/PlazaPage'
 import { PeoplePage, PeopleDirectoryNav } from './components/PeoplePage'
 import { PersonPage } from './components/PersonPage'
 import { TagPage } from './components/TagPage'
@@ -39,7 +40,7 @@ function PrimaryNav({ page, mobile = false }: { page: string; mobile?: boolean }
   const people = page === 'people' || page === 'person' || page.startsWith('group')
   const works = page === 'catalog' || page === 'tag' || page === 'detail' || page === 'favorites' || page === 'new' || page === 'edit'
   return <nav class={`primary-nav${mobile ? ' primary-nav--mobile' : ''}`} aria-label={t.navigation}>
-    <a href="#/" aria-current={page === 'garden' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}</a>
+    <a href="#/" aria-current={page === 'garden' || page === 'plaza' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}</a>
     <a href="#/works" aria-current={works ? 'page' : undefined}><Icon name="gamepad" />{t.garden.nav.works}</a>
     <a href="#/people" aria-current={people ? 'page' : undefined}><Icon name="users" />{t.garden.nav.people}</a>
   </nav>
@@ -246,6 +247,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
                 : <CatalogPage runtime={runtime} projects={catalog.projects} groupFor={runtime.groupFor}
                   initialSearch={backgroundPage === 'catalog' ? backgroundId : undefined}
                   trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
+      case 'plaza': content = <PlazaPage runtime={runtime} />; break
       case 'people': content = <PeoplePage runtime={runtime} />; break
       case 'groups': content = <><PeopleDirectoryNav groups /><GroupsPage runtime={runtime} /></>; break
       case 'group-new': content = role ? <GroupForm runtime={runtime} />

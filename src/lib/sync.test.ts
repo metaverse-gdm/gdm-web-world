@@ -43,6 +43,27 @@ it('sends category/game projects and reactions individually to keep legacy sync 
   ])
 })
 
+it('sends stand-in records and avatar blocks alone while preserving legacy batches', async () => {
+  const [sender, receiver] = await identities()
+  const legacy = await upsert(sender)
+  const standin = await makeWire(sender, { type: 'gdmw:standin', enabled: true,
+    sources: { works: false, profile: false }, updatedAt: Date.now() })
+  const note = await makeWire(sender, { type: 'gdmw:standin-note', subject: receiver.did, text: 'Hello', createdAt: Date.now() })
+  const retraction = await makeWire(sender, { type: 'gdmw:standin-note-delete', subject: receiver.did, noteSignature: note.signature, deletedAt: Date.now() })
+  const block = await makeWire(sender, { type: 'gdmw:avatar-block', sha256: 'a'.repeat(64), blockedAt: Date.now() })
+  const records = [legacy, standin, note, retraction, block]
+  const send = vi.fn()
+  const source = createHistorySync({ identity: sender, snapshot: () => records, has: () => false, send, isPeer: () => true, receive: vi.fn() })
+  await source.handle('receiver', await makeWire(receiver, { type: 'gdmw:sync-want', keys: records.map(record => record.signature) }))
+  expect(send.mock.calls).toEqual([
+    ['receiver', expect.objectContaining({ type: 'gdmw:sync-records', records: [legacy] })],
+    ['receiver', standin],
+    ['receiver', note],
+    ['receiver', retraction],
+    ['receiver', block],
+  ])
+})
+
 it('negotiates signed stats through digests and filters expired data in all sync directions', async () => {
   const [sender, receiver] = await identities()
   const today = utcDayStart(Date.now())

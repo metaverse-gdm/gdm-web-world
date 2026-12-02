@@ -4,7 +4,7 @@ import { ROOT_ADMIN_DIDS } from '../config'
 import { ensureDidIdentity } from '../crypto/didIdentity'
 import { approve, identities, PROJECT_ID, revoke, upsert } from '../test/fixtures'
 import { createLocalPreferences } from './localPreferences'
-import { catalogReplica, getBlob, pinBlob } from './mistClient'
+import { addBlob, catalogReplica, getBlob, pinBlob } from './mistClient'
 import { createNetwork } from './network'
 import { createRuntime } from './runtime'
 import { utcDay } from './statsDays'
@@ -13,6 +13,10 @@ import type { Runtime } from './runtime'
 import type { ConfirmRequest, JsonObject } from '@tik-choco/mistlib-mcp'
 import { createProjectWriter } from './mcp/write'
 import { getProfile } from './identity'
+import { defaultStandIn } from './standin/standin'
+import { prepareVrmFile } from './identity/vrmSettings'
+import { getVrmRef } from './identity/sharedAvatars'
+import { modernVrm } from '../test/vrm'
 
 vi.mock('../config', async importOriginal => ({
   ...await importOriginal<typeof import('../config')>(), ROOT_ADMIN_DIDS: [],
@@ -21,7 +25,7 @@ vi.mock('./mistClient', () => ({
   identityBackend: undefined,
   catalogReplica: { read: vi.fn(), write: vi.fn() },
   opfsReplica: () => ({ read: async () => null, write: async () => {} }),
-  getBlob: vi.fn(), pinBlob: vi.fn(),
+  addBlob: vi.fn(), getBlob: vi.fn(), pinBlob: vi.fn(),
 }))
 vi.mock('./network', () => ({
   createNetwork: vi.fn(() => ({ start: vi.fn(), send: vi.fn(), sendProfile: vi.fn(), isWriter: () => false, dispose: vi.fn() })),
@@ -51,6 +55,79 @@ const network = () => vi.mocked(createNetwork)
 const receive = () => network().mock.calls.at(-1)![0].receive
 const sent = () => vi.mocked(network().mock.results.at(-1)!.value.send)
 const sentProfiles = () => vi.mocked(network().mock.results.at(-1)!.value.sendProfile)
+
+it('keeps the owner receipt local and applies a signed moderator block through the live catalog', async () => {
+  const [root] = await identities()
+  ROOT_ADMIN_DIDS.push(root.did)
+  const app = runtime = await createRuntime(), did = app.getSelf().id
+  const draft = await prepareVrmFile(new File([modernVrm()], 'own.vrm'))
+  const consent = { rights: true, attested: true, standin: false }
+  await expect(app.vrm.save(draft, consent)).rejects.toThrow()
+  expect(addBlob).not.toHaveBeenCalled()
+  receive()([await approve(root, app.identity, 'member', 1)], false)
+  vi.mocked(addBlob).mockResolvedValue('owned-sealed-cid')
+  await app.vrm.save(draft, consent)
+  const receipt = app.vrm.own()!
+  expect(getVrmRef(did, app.getCatalog())).toBe(receipt.vrmRef)
+  expect(JSON.stringify(network().mock.calls.at(-1)![0].snapshot())).not.toContain(receipt.vrmRef)
+  expect(sentProfiles()).not.toHaveBeenCalled()
+  await expect(app.blockAvatar({ sha256: receipt.sha256 })).rejects.toThrow()
+  receive()([await approve(root, app.identity, 'admin', 2)], false)
+  await app.blockAvatar({ sha256: receipt.sha256 })
+  expect(getVrmRef(did, app.getCatalog())).toBeUndefined()
+  expect(app.getCatalog().avatarBlocks.has(receipt.sha256)).toBe(true)
+  expect(app.vrm.own()).toEqual(receipt)
+  await expect(app.vrm.save(draft, consent)).rejects.toThrow()
+  expect(addBlob).toHaveBeenCalledTimes(1)
+  app.vrm.remove()
+  expect(app.vrm.own()).toBeNull()
+  expect(app.getCatalog().sharedAvatars?.has(did)).toBe(false)
+})
+
+it('publishes only approved members’ own signed stand-in settings and retains the disabled winner', async () => {
+  const [root] = await identities()
+  ROOT_ADMIN_DIDS.push(root.did)
+  const app = runtime = await createRuntime()
+  const fields = { ...defaultStandIn(), enabled: true, persona: 'Friendly', pack: ['Hello!'] }
+  await expect(app.setStandin(fields)).rejects.toThrow()
+  receive()([await approve(root, app.identity, 'member', Date.now())], false)
+  expect(app.getCatalog().standins.size).toBe(0)
+  await app.setStandin(fields)
+  const first = app.getCatalog().standins.get(app.getSelf().id)!
+  expect(first).toMatchObject(fields)
+  expect(readRecord(JSON.parse(JSON.stringify(first)))).toEqual(first)
+  expect(sent()).toHaveBeenLastCalledWith(null, first)
+  await app.setStandin(defaultStandIn())
+  const latest = app.getCatalog().standins.get(app.getSelf().id)!
+  expect(latest.enabled).toBe(false)
+  expect(latest.updatedAt).toBeGreaterThan(first.updatedAt)
+  expect(sent()).toHaveBeenLastCalledWith(null, latest)
+  receive()([first], true)
+  expect(app.getCatalog().standins.get(app.getSelf().id)).toEqual(latest)
+})
+
+it('signs approved visitor notes, validates work ownership and prevents cooldown bypass through deletion', async () => {
+  const [root, owner, other] = await identities()
+  ROOT_ADMIN_DIDS.push(root.did)
+  const app = runtime = await createRuntime()
+  const now = Date.now()
+  receive()([await approve(root, owner, 'member', 1), await approve(root, other, 'member', 1),
+    await makeWire(owner, { type: 'gdmw:standin', ...defaultStandIn(), enabled: true, updatedAt: now }),
+    await upsert(other)], false)
+  await expect(app.leaveStandinNote(owner.did, 'Hi')).rejects.toThrow()
+  receive()([await approve(root, app.identity, 'member', 1)], false)
+  await expect(app.leaveStandinNote(owner.did, 'Hi', PROJECT_ID)).rejects.toThrow()
+  expect(app.canLeaveStandinNote(owner.did)).toBe(true)
+  await app.leaveStandinNote(owner.did, 'Hi')
+  const note = app.getCatalog().standinNotes.get(owner.did)![0]
+  expect(note.text).toBe('Hi')
+  expect(sent()).toHaveBeenLastCalledWith(null, note)
+  await app.deleteStandinNote(owner.did, note.signature)
+  expect(app.getCatalog().standinNotes.get(owner.did)).toBeUndefined()
+  expect(sent()).toHaveBeenLastCalledWith(null, expect.objectContaining({ type: 'gdmw:standin-note-delete', noteSignature: note.signature }))
+  expect(app.canLeaveStandinNote(owner.did)).toBe(false)
+  await expect(app.leaveStandinNote(owner.did, 'Again')).rejects.toThrow()
+})
 
 it('publishes member emoji reactions, reviews, edits and deletion through signed catalog history', async () => {
   const [root, other] = await identities()

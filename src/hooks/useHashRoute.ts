@@ -1,9 +1,12 @@
 import { useLayoutEffect, useState } from 'preact/hooks'
+import { flushSync } from 'preact/compat'
+import type { TargetedMouseEvent } from 'preact'
 import { bounded, LIMITS, validDid, validId } from '../lib/wires'
 import { tagText } from '../lib/tags'
 
 export function readRoute(hash: string) {
   if (!hash || hash === '#/' || hash === '#') return { page: 'garden' } as const
+  if (hash === '#/plaza') return { page: 'plaza' } as const
   if (hash === '#/works') return { page: 'catalog' } as const
   // Keep query-bearing links to the former catalog home usable.
   if (hash.startsWith('#/?') || hash.startsWith('#/works?')) return { page: 'catalog', search: hash.slice(hash.indexOf('?') + 1) } as const
@@ -51,6 +54,28 @@ export function closeProjectRoute(projectId: string) {
   else {
     history.replaceState(history.state, '', '#/works')
     window.dispatchEvent(new HashChangeEvent('hashchange'))
+  }
+}
+
+/** Update the hash and the rendered route together inside the snapshot callback. */
+export function plazaLink(event: TargetedMouseEvent<HTMLAnchorElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const hash = event.currentTarget.hash
+  if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  event.preventDefault()
+  document.documentElement.dataset.plazaTransition = ''
+  const navigate = () => flushSync(() => {
+    history.pushState(null, '', hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  const finish = () => { delete document.documentElement.dataset.plazaTransition }
+  try {
+    const transition = document.startViewTransition(navigate)
+    void transition.ready.catch(() => { /* A skipped snapshot still navigates. */ })
+    void transition.finished.then(finish, finish)
+  } catch {
+    finish()
+    navigate()
   }
 }
 

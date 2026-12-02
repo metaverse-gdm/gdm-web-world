@@ -8,12 +8,13 @@ export type GardenEvent = EventBase & (
   | { type: 'review.added'; projectId: string; reviewId: string }
   | { type: 'reaction.added'; projectId: string; emoji: string }
   | { type: 'member.joined' }
+  | { type: 'standin.note'; noteSignature: string; text: string; projectId?: string }
 )
 export type GardenFeedOptions = { since?: number; viewerDid?: string; limit?: number }
 
 const eventKey = (event: GardenEvent) => [
   event.type, event.actor, 'projectId' in event ? event.projectId : '',
-  'reviewId' in event ? event.reviewId : 'emoji' in event ? event.emoji : '',
+  'reviewId' in event ? event.reviewId : 'emoji' in event ? event.emoji : 'noteSignature' in event ? event.noteSignature : '',
 ].join(' ')
 
 /** Current visible actions, not a replay of superseded revisions or removals.
@@ -40,6 +41,13 @@ export function gardenEvents(catalog: Catalog, { since, viewerDid, limit }: Gard
     }
   }
   for (const [actor, at] of catalog.approvedAt) add({ type: 'member.joined', at, actor })
+  if (viewerDid && catalog.roles.get(viewerDid)) {
+    for (const note of catalog.standinNotes.get(viewerDid) ?? []) {
+      add({ type: 'standin.note', at: note.createdAt, actor: personId(note), mine: true,
+        noteSignature: note.signature, text: note.text,
+        ...(note.projectId && catalog.projects.has(note.projectId) && { projectId: note.projectId }) })
+    }
+  }
   events.sort((a, b) => b.at - a.at || compareStrings(eventKey(a), eventKey(b)))
   return limit === undefined ? events : events.slice(0, Math.max(0, limit))
 }

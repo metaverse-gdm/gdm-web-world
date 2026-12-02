@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@pixiv/three-vrm": "3.5.4",
     "@noble/curves": "2.0.1",
     "@tik-choco/mistai": "github:tik-choco-lab/mistai",
     "@tik-choco/mistlib": "0.7.3-beta.6",
@@ -19,12 +20,14 @@
     "@tik-choco/mistlib-web": "0.3.1-beta.5",
     "@tik-choco/mistseed": "^0.2.0",
     "@tik-choco/mistvault": "github:tik-choco-lab/mistvault",
-    "preact": "^10.29.3"
+    "preact": "^10.29.3",
+    "three": "^0.183.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@preact/preset-vite": "^2.10.5",
     "@types/node": "^24.13.2",
+    "@types/three": "^0.183.1",
     "basic-ftp": "^6.2.6",
     "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "^7.1.1",

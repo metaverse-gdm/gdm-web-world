@@ -11,7 +11,7 @@ const NEWER_KEYS: Partial<Record<VerifiedRecord['type'], readonly string[]>> = {
 }
 /** Types added after legacy peers' strict type allowlists; records are sent alone.
  * Presence is also new, but is never a record and travels only as a standalone wire. */
-const NEWER_TYPES: ReadonlySet<WirePayload['type']> = new Set(['gdmw:status', 'gdmw:presence'])
+const NEWER_TYPES: ReadonlySet<WirePayload['type']> = new Set(['gdmw:status', 'gdmw:presence', 'gdmw:standin', 'gdmw:standin-note', 'gdmw:standin-note-delete', 'gdmw:avatar-rights', 'gdmw:avatar-block'])
 const sentAlone = (record: VerifiedRecord) => isReaction(record) || NEWER_TYPES.has(record.type)
   || (NEWER_KEYS[record.type]?.some(key => key in record) ?? false)
 export function encodeFrame(value: unknown) {

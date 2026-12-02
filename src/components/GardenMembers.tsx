@@ -12,6 +12,7 @@ import { compareStrings } from '../lib/wireSign'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import { PresenceStatusBadge } from './MemberStatus'
+import { StandInBadge } from './StandIn'
 
 /** `status` is the member's own unexpired status, shown instead of the derived activity. */
 export type GardenMember = MemberView & { name: string; activity: Activity; lastActiveAt: number; status?: MemberStatus; presence?: Presence }
@@ -40,13 +41,13 @@ export function ActivityBadge({ activity, status, presence }: { activity: Activi
   return <span class="garden-activity" data-activity={activity}><Icon name={activityIcons[activity]} /><span>{t.garden.activity[activity]}</span></span>
 }
 
-export function GardenMemberCard({ member, bio = false }: { member: GardenMember; bio?: boolean }) {
-  return <a class="garden-member-card" href={personHref(member.did)}>
+export function GardenMemberCard({ member, runtime, bio = false }: { member: GardenMember; runtime: Runtime; bio?: boolean }) {
+  return <div class="garden-member-entry"><a class="garden-member-card" href={personHref(member.did)}>
           <Avatar cid={member.profile?.imageCid} legacyImage={member.profile?.legacyImage} large presence={member.presence?.activity} />
     <span class="garden-member-text">
       <bdi class="garden-member-name" title={member.name}>{member.name}</bdi>
       <ActivityBadge activity={member.activity} status={member.status} presence={member.presence} />
       {bio && member.profile?.bio && <p class="garden-member-bio" title={member.profile.bio}>{member.profile.bio}</p>}
     </span>
-  </a>
+  </a><StandInBadge runtime={runtime} did={member.did} name={member.name} /></div>
 }

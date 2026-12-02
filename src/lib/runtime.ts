@@ -7,8 +7,10 @@ import { DAY_MS } from './delegation'
 import { MAX_PROJECT_REACTIONS, validEmoji } from './emoji'
 import { getProfile } from './identity/gdmBackend'
 import { createProfileRuntime } from './identity/profileRuntime'
+import { createSharedAvatars } from './identity/sharedAvatars'
+import { createAvatarRuntime } from './identity/avatarRuntime'
 import type { ProfilePatch } from './identity/types'
-import { catalogReplica, identityBackend, opfsReplica } from './mistClient'
+import { catalogReplica, identityBackend, localNodeId, opfsReplica } from './mistClient'
 import { attachMirror, attachReplicaMirror } from './mirror'
 import { createNetwork } from './network'
 import type { NetworkView } from './network'
@@ -21,10 +23,11 @@ import { createStatsPublisher } from './statsPublisher'
 import { createStatsStore, parseStatsSnapshot, STATS_KEY } from './statsStore'
 import { createCatalogAdapter } from './vault/catalogAdapter'
 import { createSharedVault } from './vault/controllers'
-import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validGroupFields, validProjectFields, validStatusFields } from './wires'
+import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validGroupFields, validProjectFields, validStatusFields, validStandInFields, validStandInText } from './wires'
+import { NOTE_COOLDOWN_MS } from './standin/standinNotes'
 import type {
   CatalogRecord, GroupFields, ProjectFields, ProjectRecord, ReactionRecord, RequestRecord, Role, StatsMetric, StatsRecord,
-  StatusFields, VerifiedRecord,
+  StatusFields, StandInFields, VerifiedRecord,
 } from './wires'
 
 const transientIdentity = new Map<string, string>()
@@ -54,10 +57,12 @@ export async function createRuntime() {
   let disposed = false
 
   const emit = () => { for (const cb of listeners) cb() }
+  const avatars = createSharedAvatars(did => !!catalog.roles.get(did) && !!catalog.roles.get(localPerson.get().id), updateCatalog)
+  let catalogReady = false
   const localPerson = createLocalPerson(identity.did, () => {
     profiles.identityChanged()
     presence.refresh()
-    emit()
+    updateCatalog()
   })
   const profiles = createProfileRuntime({ identity, self: localPerson.get, catalog: () => current(),
     legacyReady: mirror.ready, preferredName: () => preferences.get().displayName?.value,
@@ -66,6 +71,12 @@ export async function createRuntime() {
     const now = Date.now()
     const records = store.get()
     catalog = deriveCatalog(records, ROOT_ADMIN_DIDS, now, profiles.bodies())
+    if (catalogReady) avatars.prune()
+    const bodies = avatars.bodies()
+    const self = localPerson.get().id, model = avatarSharing.own()
+    if (model && catalog.roles.get(self)) bodies.set(self, { vrmRef: model.vrmRef, vrmChecksum: model.sha256,
+      attested: model.verdict !== 'redistributable', standinVrm: model.standin })
+    catalog.sharedAvatars = bodies
     nextPolicy = Infinity
     for (const record of records) {
       if (record.type !== 'gdmw:approval' && record.type !== 'gdmw:revocation') continue
@@ -79,6 +90,7 @@ export async function createRuntime() {
     if (Number.isFinite(nextPolicy)) policyTimer = setTimeout(updateCatalog, Math.min(nextPolicy - now, 2_147_483_647))
     profiles.bootstrap()
     presence.refresh()
+    avatarSharing.refresh()
     emit()
   }
   const current = () => {
@@ -126,9 +138,19 @@ export async function createRuntime() {
     broadcastConfig: to => sharedVault.announce(to),
     receivePresence: (from, wire) => presence.receive(from, wire),
     announcePresence: to => presence.announce(to),
-    peerDisconnected: from => presence.disconnect(from),
+    peerDisconnected: from => { avatarSharing.disconnect(from); avatars.disconnect(from); presence.disconnect(from) },
     profileSnapshot: profiles.snapshot,
     receiveProfile: raw => { void profiles.receive(raw) },
+    receiveAvatar: (raw, room, from, self) => {
+      const eligible = () => network.isPeer(from) && !!current().roles.get(localPerson.get().id)
+      if (eligible()) void avatars.receive(raw, room, from, self, eligible)
+    },
+    receiveAvatarRights: (from, wire) => {
+      if (!current().roles.get(localPerson.get().id)) return
+      avatarSharing.identify(from, wire)
+      avatars.receiveRights(from, wire)
+    },
+    announceAvatar: peer => avatarSharing.announce(peer),
     changed(view) {
       networkView = view
       presence.refresh()
@@ -148,6 +170,11 @@ export async function createRuntime() {
   const presence = createPresenceRuntime({ identity, selfId: () => localPerson.get().id,
     isMember: did => !!current().roles.get(did), joined: () => networkView.status === 'joined',
     send: network.send, changed: emit })
+  const avatarSharing = createAvatarRuntime({ identity, self: localPerson.get, nodeId: () => localNodeId(),
+    approved: did => !!current().roles.get(did), blocks: () => current().avatarBlocks,
+    peers: () => networkView.status === 'joined' ? network.avatarPeers() : [],
+    sendRights: network.send, sendAvatar: network.sendProfile, changed: updateCatalog })
+  void mirror.ready.then(() => { if (!disposed) { catalogReady = true; avatars.prune(true); updateCatalog() } })
   network.start()
   const publish = (wire: VerifiedRecord) => {
     receive([wire], false)
@@ -187,6 +214,14 @@ export async function createRuntime() {
       throw new Error('mistl の連携状態が変わりました。確認してからもう一度お試しください。')
     }
   }
+  function canLeaveStandinNote(subject: string) {
+    const author = localPerson.get().id
+    const view = current()
+    return author !== subject && !!view.roles.get(author) && !!view.roles.get(subject)
+      && !!view.standins.get(subject)?.enabled && !presence.get(subject)
+      && !store.get().some(record => record.type === 'gdmw:standin-note'
+        && personId(record) === author && record.subject === subject && Date.now() - record.createdAt < NOTE_COOLDOWN_MS)
+  }
   async function saveProject(fields: ProjectFields, id?: string, beforePublish?: () => void) {
     const check = () => {
       const author = requireMember()
@@ -214,6 +249,14 @@ export async function createRuntime() {
   }
   return {
     identity, preferences, mcp, scopeVault: sharedVault.panel,
+    vrm: { own: avatarSharing.own, save: avatarSharing.save, remove: avatarSharing.remove, standin: avatarSharing.standin },
+    async blockAvatar(target: { sha256: string } | { cid: string }, reason?: string) {
+      const admin = requireAdmin()
+      const wire = await makeWire(identity, { type: 'gdmw:avatar-block', ...target, reason, blockedAt: Date.now() })
+      requireSamePerson(wire, admin)
+      requireAdmin()
+      publish(wire)
+    },
     getSelf: localPerson.get,
     refreshDelegation: localPerson.refresh,
     getCatalog: current,
@@ -320,6 +363,62 @@ export async function createRuntime() {
         publish(wire)
         return
       }
+    },
+    /** Signs the member's own opt-in stand-in settings. */
+    async setStandin(fields: StandInFields) {
+      await mirror.ready
+      const author = requireMember()
+      const value: StandInFields = {
+        enabled: fields.enabled, sources: { ...fields.sources },
+        ...(fields.persona !== undefined && { persona: fields.persona }),
+        ...(fields.pack !== undefined && { pack: [...fields.pack] }),
+      }
+      if (!validStandInFields(value)) throw new Error('入力内容を確認してください。')
+      for (;;) {
+        const check = () => {
+          if (requireMember() !== author) throw new Error('投稿には承認が必要です。')
+          return current().standins.get(author)
+        }
+        const previous = check()
+        const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
+        const wire = await makeWire(identity, { ...value, type: 'gdmw:standin', updatedAt })
+        requireSamePerson(wire, author)
+        if (check()?.signature !== previous?.signature) continue
+        publish(wire)
+        return
+      }
+    },
+    canLeaveStandinNote,
+    async leaveStandinNote(subject: string, text: string, projectId?: string) {
+      await mirror.ready
+      const author = requireMember()
+      text = text.trim()
+      if (!validStandInText(text, LIMITS.standinNote)) throw new Error('入力内容を確認してください。')
+      const check = () => {
+        if (requireMember() !== author || !canLeaveStandinNote(subject)) throw new Error('今はメモを残せません。')
+        if (projectId !== undefined) {
+          const work = current().projects.get(projectId)
+          if (!work || personId(work) !== subject) throw new Error('入力内容を確認してください。')
+        }
+      }
+      check()
+      const wire = await makeWire(identity, { type: 'gdmw:standin-note', subject, text,
+        ...(projectId !== undefined && { projectId }), createdAt: Date.now() })
+      requireSamePerson(wire, author)
+      check()
+      publish(wire)
+    },
+    async deleteStandinNote(subject: string, noteSignature: string) {
+      await mirror.ready
+      const author = requireMember()
+      const note = store.get().find(record => record.type === 'gdmw:standin-note'
+        && record.signature === noteSignature && record.subject === subject && personId(record) === author)
+      if (!note || note.type !== 'gdmw:standin-note') throw new Error('このメモを削除できません。')
+      const wire = await makeWire(identity, { type: 'gdmw:standin-note-delete', subject, noteSignature,
+        deletedAt: Math.max(Date.now(), note.createdAt) })
+      requireSamePerson(wire, author)
+      if (requireMember() !== author) throw new Error('このメモを削除できません。')
+      publish(wire)
     },
     async saveReview(projectId: string, text: string, reviewId?: string) {
       await mirror.ready
@@ -495,6 +594,8 @@ export async function createRuntime() {
       sharedVault.dispose()
       presence.dispose()
       profiles.dispose()
+      avatars.dispose()
+      avatarSharing.dispose()
       network.dispose()
       mirror.dispose()
       statsPublisher.dispose()
