@@ -72,7 +72,7 @@ const ja = {
   },
   plaza: {
     title: '広場', enter: '広場に入る', back: '庭園に戻る', loading: '広場を準備中…',
-    unavailable: 'この端末では3D広場を表示できません。', offline: 'オフライン',
+    unavailable: '広場の3D表示を利用できません。', fallbackProfiles: '参加者一覧からプロフィールを開けます。', offline: 'オフライン',
     controls: 'ドラッグで視点を回転、＋／−でズーム。仲間をタップすると詳細を表示します。',
     zoomIn: '拡大', zoomOut: '縮小',
   },
@@ -504,7 +504,7 @@ const en: typeof ja = {
   },
   plaza: {
     title: 'Plaza', enter: 'Enter plaza', back: 'Back to garden', loading: 'Preparing the plaza…',
-    unavailable: 'The 3D plaza is unavailable on this device.', offline: 'Offline',
+    unavailable: 'The plaza’s 3D view is unavailable.', fallbackProfiles: 'You can open profiles from the participant list.', offline: 'Offline',
     controls: 'Drag to orbit, use +/− to zoom. Tap a member for details.',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out',
   },
@@ -936,7 +936,7 @@ const zh: typeof ja = {
   },
   plaza: {
     title: '广场', enter: '进入广场', back: '返回庭园', loading: '正在准备广场…',
-    unavailable: '此设备无法显示3D广场。', offline: '离线',
+    unavailable: '广场的 3D 视图暂不可用。', fallbackProfiles: '你可以从参与者列表打开个人资料。', offline: '离线',
     controls: '拖动旋转视角，使用＋／−缩放。点击伙伴查看详情。',
     zoomIn: '放大', zoomOut: '缩小',
   },
