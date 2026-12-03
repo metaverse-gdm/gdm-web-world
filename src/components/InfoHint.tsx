@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
 
-export function InfoHint({ children }: { children: ComponentChildren }) {
+export function InfoHint({ children, label }: { children: ComponentChildren; label?: string }) {
   const t = useMessages()
   const id = useId()
   const wrapper = useRef<HTMLSpanElement>(null)
@@ -93,7 +93,7 @@ export function InfoHint({ children }: { children: ComponentChildren }) {
       setOpen(false)
     }}
     onClick={event => event.stopPropagation()}>
-    <button ref={trigger} type="button" class="info-hint-trigger" aria-label={t.moreInfo}
+    <button ref={trigger} type="button" class="info-hint-trigger" aria-label={label ?? t.moreInfo}
       aria-expanded={open} aria-controls={id} aria-describedby={open ? id : undefined}
       onPointerDown={event => { event.preventDefault() }}
       onFocus={() => { if (!suppressFocus.current) setOpen(true) }}

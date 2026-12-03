@@ -76,3 +76,10 @@ it('keeps selected message copy aligned across all three languages', () => {
     ['留言', '留个言', '发送'],
   ])
 })
+
+it.each(languages)('provides DID and catalog sync help in %s', language => {
+  const t = messages[language]
+  for (const key of ['didHelp', 'didHint', 'approveDidHint', 'catalogSyncHelp', 'catalogSyncHint'] as const) {
+    expect(t[key]?.trim(), key).toBeTruthy()
+  }
+})

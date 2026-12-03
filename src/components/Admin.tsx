@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useId, useState } from 'preact/hooks'
 import { ROOT_ADMIN_DIDS } from '../config'
 import { messages, useMessages } from '../i18n'
 import { useAction } from '../hooks/useAction'
@@ -7,12 +7,14 @@ import { getDisplayName, listMembers } from '../lib/identity'
 import { personId, validDid } from '../lib/wires'
 import type { Role } from '../lib/wires'
 import { BackLink, ConfirmDialog, DateText, ErrorText, PersonName } from './common'
+import { InfoHint } from './InfoHint'
 import { Select } from './Select'
 import { ValidatedForm } from './ValidatedForm'
 
 export function AdminPage({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
   const action = useAction()
+  const didInputId = useId()
   const [roleToGrant, setRoleToGrant] = useState<Role>('member')
   const [revocation, setRevocation] = useState<{ did: string; opener: HTMLButtonElement }>()
   const requests = runtime.getRequests()
@@ -56,7 +58,10 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
         })
       }} onReset={() => setRoleToGrant('member')}>
         <h2>{t.approveByDid}</h2>
-        <label>{t.subjectDid}<input name="did" placeholder="did:key:z6Mk…" required maxLength={80} /></label>
+        <div>
+          <div class="field-label"><label for={didInputId}>{t.subjectDid}</label><InfoHint label={t.didHelp}>{t.approveDidHint}</InfoHint></div>
+          <input id={didInputId} name="did" placeholder="did:key:z6Mk…" required maxLength={80} />
+        </div>
         <Select<Role> label={t.role} value={roleToGrant} onChange={setRoleToGrant} disabled={action.busy} options={[
           { value: 'member', label: t.member }, { value: 'admin', label: t.administrator },
         ]} />

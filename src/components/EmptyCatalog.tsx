@@ -3,6 +3,7 @@ import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import { reducedMotionQuery } from '../styles/motion'
 import { EmptyState } from './common'
+import { InfoHint } from './InfoHint'
 
 const CATALOG_GRACE_MS = 10_000
 
@@ -41,7 +42,9 @@ export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
   const { status, peers } = runtime.getNetwork()
   return status !== 'joined' || peers === 0
-    ? <p class="muted" role="status">{t.catalogSyncing}</p>
+    ? <p class="muted field-label">
+      <span role="status">{t.catalogSyncing}</span><InfoHint label={t.catalogSyncHelp}>{t.catalogSyncHint}</InfoHint>
+    </p>
     : null
 }
 

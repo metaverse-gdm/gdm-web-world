@@ -304,11 +304,17 @@ it('shows saved works and a syncing status before peers connect', async () => {
   const { setNetwork } = await setup()
 
   expect(card().textContent).toBe('Train timetable')
-  expect(host.querySelector('main .muted[role="status"]')?.textContent).toBe('Syncing catalog…')
+  expect(host.querySelector('main .muted [role="status"]')?.textContent).toBe('Syncing catalog…')
   expect(host.querySelector('.loading')).toBeNull()
+  const hint = host.querySelector<HTMLButtonElement>('main button[aria-label="About catalog sync"]')!
+  expect(hint.getAttribute('aria-expanded')).toBe('false')
+  act(() => hint.focus())
+  expect(hint.getAttribute('aria-expanded')).toBe('true')
+  expect(document.getElementById(hint.getAttribute('aria-describedby')!)?.textContent)
+    .toContain('directly from other connected users')
 
   setNetwork({ status: 'joined', peers: 1 })
-  expect(host.querySelector('main .muted[role="status"]')).toBeNull()
+  expect(host.querySelector('main .muted [role="status"]')).toBeNull()
   expect(card().textContent).toBe('Train timetable')
 })
 
@@ -368,7 +374,7 @@ it('consolidates account actions with a profile link, invitation badge and keybo
   expect(menu.querySelector('a[href="#/admin"]')).not.toBeNull()
   expect(menu.querySelector('a[href="#/groups"] .nav-dot')).not.toBeNull()
   expect(menu.querySelector('a[href="#/favorites"]')).not.toBeNull()
-  expect(menu.querySelector('.identity')).toBeNull()
+  expect(menu.querySelector('.identity')?.getAttribute('aria-label')).toMatch(/^Copy DID did:key:/)
   act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
   expect(menu.hidden).toBe(true)
   expect(document.activeElement).toBe(trigger)
@@ -391,7 +397,13 @@ it('keeps profile and post permissions unchanged for a visitor without a profile
   expect(host.querySelector('.site-header a[href="#/new"]')).toBeNull()
   openAccountMenu()
   expect(accountMenu().querySelector('a[href="#/admin"]')).toBeNull()
-  expect(accountMenu().querySelector('.identity')).toBeNull()
+  expect(accountMenu().querySelector('.identity')).not.toBeNull()
+  const hint = accountMenu().querySelector<HTMLButtonElement>('button[aria-label="About DIDs"]')!
+  expect(hint.getAttribute('aria-expanded')).toBe('false')
+  act(() => hint.focus())
+  expect(hint.getAttribute('aria-expanded')).toBe('true')
+  expect(document.getElementById(hint.getAttribute('aria-describedby')!)?.textContent)
+    .toContain('share it with an administrator')
   expect(accountMenu().querySelector('.header-status')).toBeNull()
 })
 

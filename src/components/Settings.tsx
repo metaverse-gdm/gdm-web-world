@@ -98,7 +98,7 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
       <summary>{t.advancedSettings}<Icon name="chevron" /></summary>
       <div class="advanced-body"><div class="screen-stack">
         <section class="panel">
-          <div class="settings-identity"><span>{t.browserDid}</span><CopyDid did={runtime.identity.did} /></div>
+          <div class="settings-identity"><span class="field-label">{t.browserDid}<InfoHint label={t.didHelp}>{t.didHint}</InfoHint></span><CopyDid did={runtime.identity.did} /></div>
         </section>
         <MistlPairing runtime={runtime} headingRef={pairingHeading} />
         <div class="panel vault-section" data-configurable={admin}>

@@ -10,8 +10,9 @@ import { localizedProject } from './lib/localizedProject'
 import type { ProjectRecord } from './lib/wires'
 import { isHttpUrl, personId } from './lib/wires'
 import { isCatalogRoute, personHref, useHashRoute } from './hooks/useHashRoute'
-import { BackLink, EmptyState, ErrorText } from './components/common'
+import { BackLink, CopyDid, EmptyState, ErrorText } from './components/common'
 import { Avatar } from './components/Avatar'
+import { InfoHint } from './components/InfoHint'
 import { ProfileLinks } from './components/ProfileLinks'
 import { StatusDialog, StatusMenuButton } from './components/MemberStatus'
 import { CatalogPage } from './components/Catalog'
@@ -132,6 +133,10 @@ function Header({ runtime, page, lang, setLang, sound }: {
               <a class="header-menu-action header-profile-link" href={personHref(self.id)} onClick={closeForNavigation}>
                 <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} large /><span><bdi>{name ?? t.personPage}</bdi>{name && <small>{t.personPage}</small>}</span>
               </a>
+              <div class="settings-identity">
+                <span class="field-label">DID<InfoHint label={t.didHelp}>{t.didHint}</InfoHint></span>
+                <CopyDid did={self.id} compact />
+              </div>
               {(name || role) && <ProfileLinks links={profile?.links} compact />}
               {role && runtime && <StatusMenuButton did={self.id} runtime={runtime} onOpen={() => {
                 setMenuOpen(false)
