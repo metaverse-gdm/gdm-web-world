@@ -277,6 +277,19 @@ it('uses the submitted approval name to publish once after a role is granted', a
   expect(sent()).toHaveBeenLastCalledWith(null, expect.objectContaining({ type: 'gdmw:profile', displayName: 'Already approved' }))
 })
 
+it('starts peer sync with the restored catalog already available', async () => {
+  const [root, author] = await identities()
+  ROOT_ADMIN_DIDS.push(root.did)
+  const project = await upsert(author)
+  vi.mocked(catalogReplica.read).mockResolvedValue(JSON.stringify({
+    v: 1, records: [await approve(root, author, 'member', 1), project],
+  }))
+  const app = runtime = await createRuntime()
+
+  expect(app.getCatalog().projects.get(PROJECT_ID)).toEqual(project)
+  expect(network().mock.calls.at(-1)![0].snapshot()).toContainEqual(project)
+})
+
 it('waits for mirror restore before bootstrapping a profile on startup', async () => {
   const identity = await ensureDidIdentity()
   ROOT_ADMIN_DIDS.push(identity.did)

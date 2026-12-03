@@ -27,6 +27,14 @@ export function CatalogLoading({ retry, startup = false }: { retry(): void; star
   </>
 }
 
+export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
+  const t = useMessages()
+  const { status, peers } = runtime.getNetwork()
+  return status !== 'joined' || peers === 0
+    ? <p class="muted" role="status">{t.catalogSyncing}</p>
+    : null
+}
+
 export function EmptyCatalog({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
   const vault = runtime.scopeVault

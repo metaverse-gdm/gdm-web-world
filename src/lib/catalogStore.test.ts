@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import type { DidIdentity } from '../crypto/didIdentity'
 import { approve, identities, PROJECT_ID, remove, revoke, upsert } from '../test/fixtures'
 import { createRecordStore, deriveCatalog, editOrder, mergeRecords, projectGroup } from './catalogStore'
+import { attachMirror, browserReplica } from './mirror'
 import { projectKind } from './projectKind'
 import { makeWire, readRecord } from './wires'
 import type { CatalogPayload, CatalogRecord, PolicyRecord } from './wires'
@@ -27,6 +28,39 @@ const membership = (from: DidIdentity, joined: boolean, updatedAt: number, group
   makeWire(from, { type: 'gdmw:group-membership', groupId, joined, updatedAt })
 
 describe('catalog projection and signed union', () => {
+  it('restores only verified records across sessions and uses a newer live revision', async () => {
+    const key = 'catalog-store-test'
+    const fallback = browserReplica(key)
+    const unavailable = {
+      async read(): Promise<string | null> { throw new Error('Storage unavailable') },
+      async write() { throw new Error('Storage unavailable') },
+    }
+    const initial = await upsert(owner)
+    const latest = await upsert(owner, { title: 'Updated work', updatedAt: 21, rev: 2 })
+    const first = createRecordStore<CatalogRecord>()
+    const firstMirror = attachMirror(first, unavailable, fallback)
+    try {
+      first.merge([initial])
+      await firstMirror.drained()
+    } finally { firstMirror.dispose() }
+
+    const saved = JSON.parse(localStorage.getItem(key)!)
+    saved.records.push({ ...initial, title: 'Tampered title' })
+    localStorage.setItem(key, JSON.stringify(saved))
+    const second = createRecordStore<CatalogRecord>()
+    const secondMirror = attachMirror(second, unavailable, fallback)
+    try {
+      await secondMirror.ready
+      expect(second.get()).toEqual([initial])
+      expect(view(second.get()).projects.get(PROJECT_ID)).toEqual(initial)
+      second.merge([readRecord(latest) as CatalogRecord])
+      expect(view(second.get()).projects.get(PROJECT_ID)).toEqual(latest)
+      await secondMirror.drained()
+    } finally {
+      secondMirror.dispose()
+      localStorage.removeItem(key)
+    }
+  })
   it('retains an explicit kind on the latest revision and falls back to tags when cleared', async () => {
     const records = await Promise.all([
       upsert(owner, { kind: 'game' }),

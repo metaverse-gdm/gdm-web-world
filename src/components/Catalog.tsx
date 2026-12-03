@@ -5,7 +5,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
-import { EmptyCatalog } from './EmptyCatalog'
+import { CatalogSyncStatus, EmptyCatalog } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { Icon } from './Icon'
 import { ProjectGrid } from './ProjectGrid'
@@ -65,6 +65,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   }, [open, active, impressionsActive])
 
   return <>
+    {publicCatalog && entries.length > 0 && <CatalogSyncStatus runtime={runtime} />}
     <div class="catalog-toolbar">
       <ProjectKindTabs value={kind} onChange={setKind} />
       {newProjects && <span class="muted">{t.newWorkCount(newProjects.size)}</span>}

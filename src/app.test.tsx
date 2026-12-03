@@ -241,6 +241,18 @@ it.each([
   expect(host.querySelector('.loading')).toBeNull()
 })
 
+it('shows saved works and a syncing status before peers connect', async () => {
+  const { setNetwork } = await setup()
+
+  expect(card().textContent).toBe('Train timetable')
+  expect(host.querySelector('main .muted[role="status"]')?.textContent).toBe('Syncing catalog…')
+  expect(host.querySelector('.loading')).toBeNull()
+
+  setNetwork({ status: 'joined', peers: 1 })
+  expect(host.querySelector('main .muted[role="status"]')).toBeNull()
+  expect(card().textContent).toBe('Train timetable')
+})
+
 it('navigates between the garden, works, people and the existing groups directory', async () => {
   history.replaceState(null, '', '#/')
   await setup('author')

@@ -174,8 +174,6 @@ export async function createRuntime() {
     approved: did => !!current().roles.get(did), blocks: () => current().avatarBlocks,
     peers: () => networkView.status === 'joined' ? network.avatarPeers() : [],
     sendRights: network.send, sendAvatar: network.sendProfile, changed: updateCatalog })
-  void mirror.ready.then(() => { if (!disposed) { catalogReady = true; avatars.prune(true); updateCatalog() } })
-  network.start()
   const publish = (wire: VerifiedRecord) => {
     receive([wire], false)
     network.send(null, wire)
@@ -247,6 +245,12 @@ export async function createRuntime() {
     publish(wire)
     return projectId
   }
+  // Expose restored works on the first catalog render, before peers send history.
+  await mirror.ready
+  catalogReady = true
+  avatars.prune(true)
+  updateCatalog()
+  network.start()
   return {
     identity, preferences, mcp, scopeVault: sharedVault.panel,
     vrm: { own: avatarSharing.own, save: avatarSharing.save, remove: avatarSharing.remove, standin: avatarSharing.standin },

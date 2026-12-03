@@ -13,7 +13,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
 import { omitDids } from '../lib/standin/context'
 import { Avatar } from './Avatar'
-import { EmptyCatalog } from './EmptyCatalog'
+import { CatalogSyncStatus, EmptyCatalog } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { ActivityBadge, GardenMemberCard, useGardenMembers } from './GardenMembers'
 import { GardenConverse } from './GardenConverse'
@@ -52,6 +52,7 @@ function GardenWorks({ runtime, impressionsActive }: { runtime: Runtime; impress
   const projects = searchProjects([...runtime.getCatalog().projects.values()].filter(project => matchesKind(project, kind)), { sort }).slice(0, 6)
   return <section class="garden-works" aria-labelledby="garden-works-title">
     <h2 id="garden-works-title">{t.garden.works}</h2>
+    {runtime.getCatalog().projects.size > 0 && <CatalogSyncStatus runtime={runtime} />}
     <div class="garden-works-toolbar">
       <ProjectKindTabs value={kind} onChange={setKind} />
       <Select<'createdAt' | 'updatedAt'> ariaLabel={t.sort} value={sort} onChange={setSort} options={[
