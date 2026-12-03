@@ -19,20 +19,31 @@ export const saveThumbnail = (file: File) => saveImage(file, DIMENSION, MAX_BYTE
 export const saveMediaImage = (file: File) => saveImage(file, MEDIA_DIMENSION, MEDIA_BYTES, 'gdm-world-media')
 
 export class ImageUploadValidationError extends Error {
-  readonly reason: 'size' | 'format'
+  readonly reason: 'size' | 'format' | 'read'
+  readonly fileName: string
 
-  constructor(reason: 'size' | 'format') {
+  constructor(reason: 'size' | 'format' | 'read', fileName: string) {
     super('JPEG・PNG・WebP の画像を 12 MB 以下で選んでください。')
     this.reason = reason
+    this.fileName = fileName
   }
 }
 
 async function saveImage(file: File, dimension: number, maxBytes: number, name: string) {
-  if (file.size > MAX_FILE) throw new ImageUploadValidationError('size')
-  if (!file.size || !imageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))) {
-    throw new ImageUploadValidationError('format')
+  if (file.size > MAX_FILE) throw new ImageUploadValidationError('size', file.name)
+  let header: ArrayBuffer
+  try {
+    header = await file.slice(0, 12).arrayBuffer()
+  } catch {
+    throw new ImageUploadValidationError('read', file.name)
   }
-  const bitmap = await createImageBitmap(file)
+  if (!imageType(new Uint8Array(header))) throw new ImageUploadValidationError('format', file.name)
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    throw new ImageUploadValidationError('read', file.name)
+  }
   try {
     const canvas = document.createElement('canvas')
     const resize = Math.min(1, dimension / Math.max(bitmap.width, bitmap.height))

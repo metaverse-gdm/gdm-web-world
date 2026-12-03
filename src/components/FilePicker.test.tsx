@@ -1,6 +1,9 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { LanguageContext } from '../i18n'
+import { MAX_IMAGE_UPLOAD_MB } from '../lib/thumbnails'
+import { MediaEditor } from './MediaEditor'
 import { FilePicker } from './FilePicker'
 
 const file = new File(['abc'], 'thumbnail.png', { type: 'image/png' })
@@ -83,4 +86,38 @@ it('passes all selected or dropped files in order in multiple mode', () => {
   expect(input.value).toBe('')
   act(() => { host.querySelector('.file-dropzone')!.dispatchEvent(dragEvent('drop', transfer)) })
   expect(onPickMany.mock.calls).toEqual([[[file, other]], [[file, other]]])
+})
+
+it.each([
+  ['en', 'format', '“rejected.gif” is empty or in an unsupported format. Choose a JPEG, PNG, or WebP image.'],
+  ['ja', 'size', '「rejected.png」は大きすぎます。12 MiB 以下の画像を選んでください。'],
+  ['zh', 'read', '无法读取“rejected.png”。请选择其他图片。'],
+] as const)('shows the localized %s alert for a %s rejection in the media picker', async (language, reason, expected) => {
+  const onChange = vi.fn()
+  const rejected = reason === 'format'
+    ? new File(['GIF89a'], 'rejected.gif', { type: 'image/gif' })
+    : new File(['image'], 'rejected.png', { type: 'image/png' })
+  if (reason === 'size') Object.defineProperty(rejected, 'size', { value: MAX_IMAGE_UPLOAD_MB * 1024 * 1024 + 1 })
+  if (reason === 'read') {
+    Object.defineProperty(rejected, 'slice', {
+      value: () => ({ arrayBuffer: () => Promise.reject(new DOMException('Read failed', 'NotReadableError')) }),
+    })
+  }
+
+  act(() => render(<LanguageContext.Provider value={language}>
+    <MediaEditor items={[]} title="Work" onChange={onChange} />
+  </LanguageContext.Provider>, host))
+  const input = host.querySelector<HTMLInputElement>('input[type="file"]')!
+  const transfer = new DataTransfer()
+  transfer.items.add(rejected)
+  input.files = transfer.files
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+
+  const pickerAlert = () => host.querySelector('.file-picker [role="alert"]')
+  await vi.waitFor(() => expect(pickerAlert()?.textContent).toBe(expected))
+  const alert = pickerAlert()
+  expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(alert?.id)
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(input.disabled).toBe(false)
+  expect(onChange).not.toHaveBeenCalled()
 })

@@ -80,7 +80,9 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
   const upload = useAction((error, language) => {
     const copy = messages[language]
     if (error instanceof ImageUploadValidationError) {
-      return error.reason === 'size' ? copy.mediaUploadSize(MAX_IMAGE_UPLOAD_MB) : copy.mediaUploadFormat
+      if (error.reason === 'size') return copy.mediaUploadSize(error.fileName, MAX_IMAGE_UPLOAD_MB)
+      if (error.reason === 'format') return copy.mediaUploadFormat(error.fileName)
+      return copy.mediaUploadRead(error.fileName)
     }
     return copy.mediaUploadError(actionError(error, language))
   })

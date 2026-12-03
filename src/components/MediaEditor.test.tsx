@@ -199,11 +199,11 @@ it('uploads sequentially, appends each result, reports progress, and stops at th
 })
 
 it.each([
-  ['size', messages.en.mediaUploadSize(MAX_IMAGE_UPLOAD_MB)],
-  ['format', messages.en.mediaUploadFormat],
+  ['size', messages.en.mediaUploadSize('two.png', MAX_IMAGE_UPLOAD_MB)],
+  ['format', messages.en.mediaUploadFormat('two.png')],
 ] as const)('reports the %s upload error and unlocks the editor while retaining previous images', async (reason, expected) => {
   const { onChange, onBusyChange } = setup()
-  vi.mocked(saveMediaImage).mockResolvedValueOnce(cid1).mockRejectedValueOnce(new ImageUploadValidationError(reason))
+  vi.mocked(saveMediaImage).mockResolvedValueOnce(cid1).mockRejectedValueOnce(new ImageUploadValidationError(reason, 'two.png'))
   const files = ['one', 'two'].map(name => new File(['image'], `${name}.png`, { type: 'image/png' }))
   await act(async () => pickFiles(files))
   await vi.waitFor(() => expect(alert()).toBe(expected))
