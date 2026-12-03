@@ -15,6 +15,7 @@ import { omitDids } from '../lib/standin/context'
 import { Avatar } from './Avatar'
 import { CatalogSyncStatus, EmptyCatalog } from './EmptyCatalog'
 import { EmptyState } from './common'
+import { FeaturedApps } from './FeaturedApps'
 import { ActivityBadge, GardenMemberCard, useGardenMembers } from './GardenMembers'
 import { GardenConverse } from './GardenConverse'
 import type { GardenMember } from './GardenMembers'
@@ -35,6 +36,7 @@ function GardenHero({ members }: { members: GardenMember[] }) {
         <a class="button" href="#/people"><Icon name="users" />{t.garden.meetPeople}</a>
         <a class="button primary" href="#/plaza" onClick={plazaLink}><Icon name="garden" />{t.plaza.enter}<Icon name="arrowRight" /></a>
       </div>
+      <FeaturedApps />
     </div>
     <div class="garden-scene-members">
       {members.slice(0, 5).map(member => <a key={member.did} class="garden-presence-chip" href={personHref(member.did)}>

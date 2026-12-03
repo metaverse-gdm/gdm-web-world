@@ -85,6 +85,27 @@ it('renders the garden, activity-ordered members, six works and linked notices; 
   expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)
 })
 
+it.each([
+  ['ja', 'TC Papers でサンプル論文を開く', 'サンプル論文を開いて、研究の流れを図でたどれます。'],
+  ['en', 'Open sample in TC Papers', 'Open a sample paper and trace the research in a diagram.'],
+  ['zh', '在 TC Papers 中打开示例论文', '打开一篇示例论文，通过图解了解研究过程。'],
+] as const)('renders the %s featured app cards while the catalog is syncing', async (language, action, description) => {
+  const { host, runtime, catalog } = await setup(true)
+  catalog.projects.clear()
+  vi.spyOn(runtime, 'getNetwork').mockReturnValue({ ...runtime.getNetwork(), peers: 0 })
+  act(() => render(<LanguageContext.Provider value={language}><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+
+  expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
+  const links = [...host.querySelectorAll<HTMLAnchorElement>('.garden-hero .featured-apps li a')]
+  expect(links.map(link => link.textContent)).toEqual([action])
+  for (const link of links) {
+    expect(link.protocol).toBe('https:')
+    expect(link.target).toBe('_blank')
+    expect(link.relList.contains('noopener')).toBe(true)
+    expect(document.getElementById(link.getAttribute('aria-describedby')!)?.textContent).toBe(description)
+  }
+})
+
 it('shares category filters between garden and catalog and keeps unclassified works in All', async () => {
   const { runtime, host, catalog } = await setup(true)
   const titles = () => [...host.querySelectorAll('.card-title')].map(card => card.textContent)

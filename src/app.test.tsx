@@ -257,7 +257,8 @@ it.each([
   expect(document.activeElement).toBe(link)
   const featured = host.querySelector<HTMLAnchorElement>('.loading-intro a[aria-describedby]')!
   expect(featured.textContent).toBe(featuredAction)
-  expect(featured.target).toBe('')
+  expect(featured.target).toBe('_blank')
+  expect(featured.relList.contains('noopener')).toBe(true)
   expect(featured.getAttribute('href')).toBe('https://tik-choco.github.io/tc-papers/')
   expect(document.getElementById(featured.getAttribute('aria-describedby')!)?.textContent).toBe(featuredDescription)
   expect(featured.tabIndex).toBe(0)
