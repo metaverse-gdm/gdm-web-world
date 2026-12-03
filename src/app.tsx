@@ -244,7 +244,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
                 groupFor={runtime.groupFor}
                 trackProject={runtime.trackProject} impressionsActive={!nextModalId} label={t.favorites} emptyMessage={t.noFavorites} />
               : backgroundPage === 'garden' ? <GardenPage runtime={runtime} impressionsActive={!nextModalId} />
-                : <CatalogPage runtime={runtime} projects={catalog.projects} groupFor={runtime.groupFor}
+                : <CatalogPage publicCatalog runtime={runtime} projects={catalog.projects} groupFor={runtime.groupFor}
                   initialSearch={backgroundPage === 'catalog' ? backgroundId : undefined}
                   trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
       case 'plaza': content = <PlazaPage runtime={runtime} />; break

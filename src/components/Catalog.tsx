@@ -4,6 +4,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
+import { EmptyCatalog } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { Icon } from './Icon'
 import { ProjectGrid } from './ProjectGrid'
@@ -11,11 +12,11 @@ import { Select } from './Select'
 import { matchesKind, ProjectKindTabs } from './ProjectKindTabs'
 import type { KindFilter } from './ProjectKindTabs'
 
-export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, runtime, initialSearch }: {
+export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, runtime, initialSearch, publicCatalog }: {
   projects: ReadonlyMap<string, ProjectRecord>
   groupFor(project: ProjectRecord): GroupView | undefined
   trackProject(id: string, metric: StatsMetric): void; impressionsActive: boolean; label?: string; emptyMessage?: string
-  runtime: Runtime; initialSearch?: string
+  runtime: Runtime; initialSearch?: string; publicCatalog?: boolean
 }) {
   const t = useMessages()
   const locale = documentLanguages[useContext(LanguageContext)]
@@ -37,6 +38,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const toggle = useRef<HTMLButtonElement>(null)
   const filterId = useId()
   const active = !!(query.trim() || activeTag || recruitingOnly || sort !== 'updatedAt' || kind !== 'all')
+  const catalogEmpty = publicCatalog && entries.length === 0
   const open = expanded
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
   useEffect(() => {
@@ -60,7 +62,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   return <>
     <div class="catalog-toolbar">
       <ProjectKindTabs value={kind} onChange={setKind} />
-      {active && <span class="muted">{t.results(shown.length)}</span>}
+      {active && !catalogEmpty && <span class="muted">{t.results(shown.length)}</span>}
       <button ref={toggle} type="button" class="icon-button filter-toggle" aria-label={open ? t.hideFilters : t.showFilters}
         data-tooltip={open ? t.hideFilters : t.showFilters} aria-expanded={open} aria-controls={filterId}
         onClick={() => {
@@ -88,10 +90,11 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
         </div>
       </div>
     </div>
-    <span class="sr-only" role="status">{t.results(shown.length)}</span>
+    {!catalogEmpty && <span class="sr-only" role="status">{t.results(shown.length)}</span>}
     <ProjectGrid projects={shown} order={order} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject} impressionsActive={impressionsActive} runtime={runtime} />
-    {shown.length === 0 && (entries.length === 0
+    {catalogEmpty && <EmptyCatalog runtime={runtime} />}
+    {!catalogEmpty && shown.length === 0 && (entries.length === 0
       ? <EmptyState message={emptyMessage ?? t.noProjects} />
       : <EmptyState message={t.noMatches}>
           <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false); setSort('updatedAt'); setKind('all') }}>{t.clearFilters}</button>

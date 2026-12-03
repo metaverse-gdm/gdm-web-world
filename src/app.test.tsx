@@ -158,6 +158,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     groupFor: (record: ProjectRecord) => projectGroup({ groups }, record),
     setGroupMembership,
     getNetwork: () => network,
+    scopeVault: { getView: () => ({ status: 'upToDate' }), subscribe: () => () => {} },
     displayNameFor: (did: string) => did === project.fromId ? profileName : undefined,
     saveProfile,
     saveGroup,

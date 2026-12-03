@@ -40,6 +40,8 @@ async function setup(compact = false) {
   ])
   const catalog = deriveCatalog(records, [viewer.did], now)
   const runtime = {
+    getNetwork: () => ({ status: 'joined', peers: 1 }),
+    scopeVault: { getView: () => ({ status: 'upToDate' }), subscribe: () => () => {} },
     getCatalog: () => catalog, getSelf: () => ({ id: viewer.did }),
     getPresence: () => undefined,
     displayNameFor: () => undefined, subscribe: () => () => {}, preferences: createLocalPreferences(),

@@ -13,6 +13,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
 import { omitDids } from '../lib/standin/context'
 import { Avatar } from './Avatar'
+import { EmptyCatalog } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { ActivityBadge, GardenMemberCard, useGardenMembers } from './GardenMembers'
 import { GardenConverse } from './GardenConverse'
@@ -59,7 +60,9 @@ function GardenWorks({ runtime, impressionsActive }: { runtime: Runtime; impress
     </div>
     <ProjectGrid projects={projects} order={projects.map(project => project.projectId).join(',')} label={t.garden.works}
       groupFor={runtime.groupFor} trackProject={runtime.trackProject} impressionsActive={impressionsActive} runtime={runtime} />
-    {!projects.length && <EmptyState message={runtime.getCatalog().projects.size ? t.noMatches : t.noProjects} />}
+    {!projects.length && (runtime.getCatalog().projects.size
+      ? <EmptyState message={t.noMatches}><button type="button" onClick={() => setKind('all')}>{t.clearFilters}</button></EmptyState>
+      : <EmptyCatalog runtime={runtime} />)}
     <a class="button garden-all-works" href="#/works">{t.garden.seeWorks}<Icon name="arrowRight" /></a>
   </section>
 }
