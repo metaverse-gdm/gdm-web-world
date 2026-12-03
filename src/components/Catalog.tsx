@@ -103,7 +103,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
     {catalogEmpty && <EmptyCatalog runtime={runtime} />}
     {!catalogEmpty && shown.length === 0 && (entries.length === 0
       ? <EmptyState message={emptyMessage ?? t.noProjects} />
-      : <EmptyState message={t.noMatches}>
+      : <EmptyState message={t.catalogNoMatches}>
           <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false); setSort('updatedAt'); setKind('all') }}>{t.clearFilters}</button>
         </EmptyState>)}
   </>

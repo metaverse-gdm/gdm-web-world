@@ -121,32 +121,39 @@ it.each([
   draw()
   const empty = host.querySelector('.empty-state')
   expect(empty?.textContent).toContain('There are no works yet.')
+  expect(empty?.querySelector('button')).toBeNull()
   expect(empty?.querySelector('a[href="#/new"]')?.textContent).toBe(action)
   expect(empty?.textContent?.includes('use the request form')).toBe(!approved)
 })
 
-it('shows no matches and clears the search, tag, and recruiting-only filters', async () => {
+it.each([
+  ['ja', '条件に一致する作品がありません。', '検索条件をクリア', 'すべてのタグ'],
+  ['en', 'No works match your filters.', 'Clear filters', 'All tags'],
+  ['zh', '没有符合条件的作品。', '清除筛选条件', '所有标签'],
+] as const)('shows no matches and clears the search, tag, and recruiting-only filters in %s', async (language, message, clearLabel, allTags) => {
   const [author] = await identities()
   const project = await upsert(author, { title: 'Summer game', tags: ['summer'] })
   const { state, draw } = setup(deriveCatalog([project], [author.did], Date.now()).projects, '?q=winter&tag=summer')
   state.network = { status: 'joining', peers: 0 }
-  draw()
+  draw(language)
   act(() => host.querySelector<HTMLButtonElement>('.filter-toggle')!.click())
   const query = host.querySelector<HTMLInputElement>('input[type="search"]')!
-  const tag = host.querySelector('[role="combobox"][aria-label="Tags"]')!
+  const tag = host.querySelector('.filters [role="combobox"]')!
   const recruiting = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
   act(() => recruiting.click())
   expect(query.value).toBe('winter')
   expect(tag.textContent).toContain('summer')
   expect(recruiting.checked).toBe(true)
-  expect(host.querySelector('.empty-state')?.textContent).toContain('No projects match your filters.')
+  expect(host.querySelector('.card-title')).toBeNull()
+  expect(host.querySelector('.empty-state')?.textContent).toContain(message)
   const clear = host.querySelector<HTMLButtonElement>('.empty-state button')!
-  expect(clear.textContent).toBe('Clear filters')
+  expect(clear.textContent).toBe(clearLabel)
   act(() => clear.click())
   expect(query.value).toBe('')
-  expect(tag.textContent).toContain('All tags')
+  expect(tag.textContent).toContain(allTags)
   expect(recruiting.checked).toBe(false)
-  expect(host.textContent).toContain('Summer game')
+  expect(host.querySelector('.empty-state')).toBeNull()
+  expect(host.querySelector('.card-title')?.textContent).toBe('Summer game')
 })
 
 it.each([
