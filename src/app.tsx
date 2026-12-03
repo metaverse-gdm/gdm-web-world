@@ -16,6 +16,7 @@ import { ProfileLinks } from './components/ProfileLinks'
 import { StatusDialog, StatusMenuButton } from './components/MemberStatus'
 import { CatalogPage } from './components/Catalog'
 import { CatalogLoading } from './components/EmptyCatalog'
+import { FeaturedApps } from './components/FeaturedApps'
 import { GardenPage } from './components/GardenPage'
 import { PlazaPage } from './components/PlazaPage'
 import { PeopleDirectory } from './components/PeoplePage'
@@ -253,6 +254,7 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
       <p>{t.loadingIntro}</p>
       <a class="button" href="#/works">{t.exploreWorks}</a>
     </div>}
+    {route.page === 'garden' && <FeaturedApps />}
     {route.page === 'garden' || route.page === 'catalog'
       ? <CatalogLoading startup retry={() => window.location.reload()} />
       : <p role="status">{t.loading}</p>}

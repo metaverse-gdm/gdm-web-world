@@ -87,14 +87,42 @@ it('renders the garden, activity-ordered members, six works and linked notices; 
   expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)
 })
 
-it('shows catalog placeholders without external app launch links while syncing', async () => {
+it('keeps launch cards separate from the works list before and after catalog sync', async () => {
   const { host, runtime, catalog } = await setup(true)
+  const projects = [...catalog.projects]
   catalog.projects.clear()
-  vi.spyOn(runtime, 'getNetwork').mockReturnValue({ ...runtime.getNetwork(), peers: 0 })
-  act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  const network = runtime.getNetwork()
+  const getNetwork = vi.spyOn(runtime, 'getNetwork').mockReturnValue({ ...network, peers: 0 })
+  const renderGarden = () => act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  const expectLaunchCards = () => {
+    const section = host.querySelector('section.featured-app-section')!
+    expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('TC apps')
+    const cards = [...section.querySelectorAll('li')]
+    expect(cards.length).toBeGreaterThan(0)
+    for (const card of cards) {
+      expect(card.querySelector('a')?.getAttribute('href')).toMatch(/^https?:\/\//)
+    }
+    expect(section.querySelector('a[href$="/tc-papers/"]')?.textContent).toBe('Open sample in TC Papers')
+    expect(host.querySelector('.garden-works')?.textContent).not.toContain('TC Papers')
+    expect(host.querySelector('.garden-works .featured-app-section')).toBeNull()
+  }
 
+  renderGarden()
   expect(host.querySelector('.garden-works .catalog-placeholder-grid')).not.toBeNull()
-  expect(host.querySelector('.garden-hero a[href^="http"]')).toBeNull()
+  expectLaunchCards()
+
+  for (const [id, project] of projects) catalog.projects.set(id, project)
+  getNetwork.mockReturnValue(network)
+  renderGarden()
+  expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()
+  expect(host.querySelectorAll('.garden-works .work-grid > li')).toHaveLength(6)
+  expectLaunchCards()
+
+  act(() => render(<LanguageContext.Provider value="en"><CatalogPage runtime={runtime} projects={catalog.projects}
+    trackProject={runtime.trackProject} groupFor={runtime.groupFor} impressionsActive /></LanguageContext.Provider>, host))
+  expect(host.querySelectorAll('.work-grid > li')).toHaveLength(projects.length)
+  expect(host.querySelector('.featured-app-section')).toBeNull()
+  expect(host.textContent).not.toContain('TC Papers')
 })
 
 it('shares category filters between garden and catalog and keeps unclassified works in All', async () => {

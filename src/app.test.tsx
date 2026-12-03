@@ -237,10 +237,10 @@ function press(target: HTMLElement) {
 }
 
 it.each([
-  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す'],
-  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works'],
-  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品'],
-])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label) => {
+  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す', 'TC アプリ'],
+  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works', 'TC apps'],
+  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品', 'TC 应用'],
+])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label, appsHeading) => {
   localStorage.clear()
   sessionStorage.clear()
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue([language])
@@ -249,6 +249,12 @@ it.each([
   const initialization = new Promise<void>(resolve => { finishInitialization = resolve })
   await setup('public', undefined, undefined, undefined, undefined, initialization)
 
+  const expectLaunchSection = () => {
+    const section = host.querySelector('.featured-app-section')!
+    expect(section.querySelector('h2')?.textContent).toBe(appsHeading)
+    expect(section.querySelector('a[href="https://tik-choco.github.io/tc-papers/"]')).not.toBeNull()
+  }
+  expectLaunchSection()
   expect(host.querySelector('.loading-intro p')?.textContent).toBe(description)
   const link = host.querySelector<HTMLAnchorElement>('main a[href="#/works"]')!
   expect(link.textContent).toBe(label)
@@ -264,6 +270,7 @@ it.each([
     finishInitialization()
     await initialization
   })
+  expectLaunchSection()
   expect(host.querySelector('.garden-hero h1')).not.toBeNull()
   expect(card().textContent).toBe('Train timetable')
   expect(host.querySelector('.loading')).toBeNull()
