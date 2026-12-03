@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { personHref, plazaLink } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import { loadProfileImageUrl } from '../lib/identity'
@@ -7,7 +7,7 @@ import type { PlazaScene } from '../lib/plaza/scene'
 import type { Runtime } from '../lib/runtime'
 import { subscribeTheme } from '../theme'
 import { Avatar, PresenceDot } from './Avatar'
-import { ActivityBadge, useGardenMembers } from './GardenMembers'
+import { ActivityBadge, GardenMemberCard, useGardenMembers } from './GardenMembers'
 import { Icon } from './Icon'
 import { InfoHint } from './InfoHint'
 import { StandInBadge } from './StandIn'
@@ -20,8 +20,12 @@ export function PlazaPage({ runtime }: { runtime: Runtime }) {
   const [stage, setStage] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [selected, setSelected] = useState<string>()
   const member = members.find(member => member.did === selected)
+  const ready = stage === 'ready', fallback = stage === 'unavailable'
+  const page = useRef<HTMLElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useRef<HTMLDivElement>(null)
+  const notice = useRef<HTMLParagraphElement>(null)
+  const previousFocus = useRef<Element | null>(null)
   const scene = useRef<PlazaScene>()
   const source = useMemo(() => createVrmSource(undefined, () => runtime.getCatalog().avatarBlocks), [runtime])
   useEffect(() => {
@@ -35,8 +39,10 @@ export function PlazaPage({ runtime }: { runtime: Runtime }) {
     }
     function unavailable() {
       if (!active) return
-      closeScene()
+      const focused = document.activeElement
+      if (focused && page.current?.contains(focused) && !focused.matches('.plaza-back')) previousFocus.current = focused
       setStage('unavailable')
+      closeScene()
     }
     // The home route imports only this lightweight shell. Both the renderer and
     // the scene implementation are requested on entry to the plaza.
@@ -52,22 +58,33 @@ export function PlazaPage({ runtime }: { runtime: Runtime }) {
   useEffect(() => {
     if (stage === 'ready') scene.current?.setMembers(members, { online: t.presence.online, offline: t.plaza.offline, ai: t.standin.badge })
   }, [members, stage, t])
+  useLayoutEffect(() => {
+    if (!fallback || !previousFocus.current) return
+    if (document.activeElement === document.body || document.activeElement === previousFocus.current) notice.current?.focus()
+    previousFocus.current = null
+  }, [fallback])
 
-  return <section class="plaza-page" aria-labelledby="plaza-title">
-    <canvas class="plaza-canvas" ref={canvas} tabIndex={stage === 'ready' ? 0 : -1} aria-label={t.plaza.controls} />
-    <div class="plaza-labels" ref={overlay} />
+  return <section class={fallback ? 'plaza-page plaza-page--fallback' : 'plaza-page'} ref={page} aria-labelledby="plaza-title">
+    <canvas class="plaza-canvas" ref={canvas} hidden={fallback} tabIndex={ready ? 0 : -1} aria-label={ready ? t.plaza.controls : undefined} />
+    <div class="plaza-labels" ref={overlay} hidden={fallback} />
     <header class="plaza-toolbar">
       <a class="button plaza-back" href="#/" onClick={plazaLink}><Icon name="back" />{t.plaza.back}</a>
       <h1 id="plaza-title">{t.plaza.title}</h1>
-      <InfoHint>{t.plaza.controls}</InfoHint>
+      {ready && <InfoHint>{t.plaza.controls}</InfoHint>}
     </header>
     {stage === 'loading' && <div class="plaza-message" role="status">{t.plaza.loading}</div>}
-    {stage === 'unavailable' && <div class="plaza-message" role="status">
-      <Icon name="garden" /><p>{t.plaza.unavailable}</p>
-      <a class="button primary" href="#/" onClick={plazaLink}><Icon name="back" />{t.plaza.back}</a>
+    {fallback && <div class="plaza-fallback">
+      <p class="plaza-message" role="status" ref={notice} tabIndex={-1}>
+        {t.plaza.unavailable}{members.length > 0 && ` ${t.plaza.fallbackProfiles}`}
+      </p>
+      {members.length > 0 && <ul class="people-grid" role="list" aria-label={t.garden.members}>
+        {members.map(({ imageCid, legacyImage, ...member }) => <li key={member.did}>
+          <GardenMemberCard member={{ ...member, profile: { imageCid, legacyImage } }} runtime={runtime} />
+        </li>)}
+      </ul>}
     </div>}
-    {stage === 'ready' && <>
-      {members.length === 0 && <p class="plaza-empty">{t.garden.noMembers}</p>}
+    {stage !== 'loading' && members.length === 0 && <p class="plaza-empty">{t.garden.noMembers}</p>}
+    {ready && <>
       <div class="plaza-zoom">
         <button type="button" class="icon-button" aria-label={t.plaza.zoomIn} title={t.plaza.zoomIn} onClick={() => scene.current?.zoom(-.18)}><Icon name="plus" /></button>
         <button type="button" class="icon-button" aria-label={t.plaza.zoomOut} title={t.plaza.zoomOut} onClick={() => scene.current?.zoom(.18)}><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14" /></svg></button>

@@ -1,6 +1,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Scene } from 'three'
 import { App } from './app'
 import { createDidIdentity } from './crypto/didIdentity'
 import { createLocalPreferences } from './lib/localPreferences'
@@ -16,6 +17,7 @@ import * as thumbnails from './lib/thumbnails'
 import * as identity from './lib/identity'
 import * as profileBackend from './lib/identity/gdmBackend'
 import * as highlights from './lib/highlights'
+import * as mistClient from './lib/mistClient'
 import { tagHref } from './hooks/useHashRoute'
 import { projectGroup } from './lib/catalogStore'
 import type { GroupView, ProjectReaction } from './lib/catalogStore'
@@ -23,10 +25,24 @@ import { LIMITS, makeWire } from './lib/wires'
 import type { GroupRecord, ProjectRecord, ReviewRecord, Role } from './lib/wires'
 import { reducedMotionQuery } from './styles/motion'
 import { PROJECT_ID, upsert } from './test/fixtures'
+import { sealedRef } from './test/vrm'
 import { CONNECTION_GRACE_MS } from './components/ConnectionNotice'
 
 vi.mock('./lib/runtime', () => ({ createRuntime: vi.fn() }))
 vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null }))
+const { renderPlaza, disposePlazaRenderer } = vi.hoisted(() => ({
+  renderPlaza: vi.fn<(scene: Scene) => void>(), disposePlazaRenderer: vi.fn(),
+}))
+vi.mock('three', async importOriginal => ({
+  ...await importOriginal<typeof import('three')>(),
+  WebGLRenderer: class {
+    setPixelRatio() {}
+    setSize() {}
+    render = renderPlaza
+    dispose = disposePlazaRenderer
+    forceContextLoss() {}
+  },
+}))
 
 const detailHash = `#/p/${PROJECT_ID}`
 let host: HTMLDivElement
@@ -68,7 +84,7 @@ afterEach(() => {
 
 async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public',
   groupsFor: (self: string) => Map<string, GroupView> = () => new Map(), avatarCid?: string,
-  initialLinks?: Parameters<Runtime['saveProfile']>[0]['links']) {
+  initialLinks?: Parameters<Runtime['saveProfile']>[0]['links'], vrmRef?: string) {
   const listeners = new Set<() => void>()
   const refresh = () => listeners.forEach(listener => listener())
   const deleteProject = vi.fn(async () => {
@@ -78,6 +94,8 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   const viewerIdentity = await createDidIdentity()
   const id = viewer === 'author' ? project.fromId : viewerIdentity.did
   const roles = new Map<string, Role>(viewer === 'public' ? [] : [[id, viewer === 'admin' ? 'admin' : 'member']])
+  const sharedAvatars = vrmRef ? new Map([[id, { vrmRef }]]) : undefined
+  const avatarBlocks = new Set<string>()
   const trackProject = vi.fn()
   const setPlaying = vi.fn()
   const getProjectStats = vi.fn(() => createStatsStore().summary(PROJECT_ID, project.fromId))
@@ -130,7 +148,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     vrm: { own: () => undefined },
     getPresence: () => undefined,
     presence: { setPlaying, startDeveloping: vi.fn(() => () => {}) },
-    getCatalog: () => ({ projects, roles, groups, reviews, approvedAt: new Map(), groupMemberships: new Map(), reactions: new Map(), statuses: new Map(), standins: new Map(), standinNotes: new Map(), profiles: new Map([[project.fromId, {
+    getCatalog: () => ({ projects, roles, groups, reviews, sharedAvatars, avatarBlocks, approvedAt: new Map(), groupMemberships: new Map(), reactions: new Map(), statuses: new Map(), standins: new Map(), standinNotes: new Map(), profiles: new Map([[project.fromId, {
       displayName: profileName, bio: profileBio, avatarCid, links: profileLinks, updatedAt: 20,
     }]]) }),
     getProjectReactions: (projectId: string) => reactions.get(projectId) ?? [],
@@ -1464,8 +1482,43 @@ it('hides pending invitations from other viewers and shows a missing group', asy
   expect(host.querySelector('.empty-state')!.textContent).toContain('Group not found.')
 })
 
-it('enters the plaza through the garden and offers a way back when WebGL is unavailable', async () => {
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+function stubPlazaCanvas() {
+  const drawing = {
+    clearRect: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), save: vi.fn(),
+    clip: vi.fn(), fillRect: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), restore: vi.fn(),
+  }
+  const webgl = {} as WebGL2RenderingContext
+  const canvasPrototype: { getContext(kind: string): RenderingContext | null } = HTMLCanvasElement.prototype
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  vi.spyOn(canvasPrototype, 'getContext').mockImplementation(kind => {
+    if (kind === 'webgl2') return webgl
+    if (kind === '2d') return drawing as unknown as CanvasRenderingContext2D
+    return null
+  })
+  renderPlaza.mockClear()
+  disposePlazaRenderer.mockClear()
+  return drawing
+}
+
+function expectPlazaFallback() {
+  expect(host.querySelector('.plaza-message[role="status"]')?.textContent).toContain('The plaza’s 3D view is unavailable.')
+  expect(host.querySelector<HTMLCanvasElement>('.plaza-canvas')?.hidden).toBe(true)
+  expect(host.querySelector('.plaza-canvas')?.hasAttribute('aria-label')).toBe(false)
+  expect(host.querySelector('.plaza-zoom, .plaza-toolbar .info-hint, .plaza-label')).toBeNull()
+}
+
+async function openPlazaProfile(link: HTMLAnchorElement) {
+  expect(link.getAttribute('href')).toBe(`#/u/${project.fromId}`)
+  expect(link.tabIndex).toBe(0)
+  link.focus()
+  expect(document.activeElement).toBe(link)
+  // Happy DOM does not generate the native link activation click from Enter.
+  act(() => link.click())
+  await vi.waitFor(() => expect(host.querySelector('.profile-panel h1')?.textContent).toContain('Team Sakura'))
+}
+
+it('opens a participant profile from the plaza list when WebGL2 is unavailable', async () => {
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   history.replaceState(null, '', '#/')
   await setup('author')
   const entrance = host.querySelector<HTMLAnchorElement>('.garden-hero a[href="#/plaza"]')!
@@ -1475,8 +1528,69 @@ it('enters the plaza through the garden and offers a way back when WebGL is unav
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   })
   expect(host.querySelector('.plaza-message')?.textContent).toBe('Preparing the plaza…')
-  await vi.waitFor(() => expect(host.querySelector('.plaza-message')?.textContent).toContain('The 3D plaza is unavailable on this device.'))
-  expect(host.querySelector<HTMLAnchorElement>('.plaza-message a')?.hash).toBe('#/')
-  act(() => host.querySelector<HTMLAnchorElement>('.plaza-message a')!.click())
+  await vi.waitFor(expectPlazaFallback)
+  expect(getContext).toHaveBeenCalledWith('webgl2', expect.any(Object))
+  expect(host.querySelector('.plaza-message')?.textContent).toContain('You can open profiles from the participant list.')
+  const link = host.querySelector<HTMLAnchorElement>('.plaza-fallback .garden-member-card')!
+  expect(link.querySelector('.garden-member-name')?.textContent).toBe('Team Sakura')
+  await openPlazaProfile(link)
+})
+
+it('shows the plaza empty state and an exit when WebGL2 is unavailable and there are no participants', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  history.replaceState(null, '', '#/plaza')
+  await setup()
+  await vi.waitFor(expectPlazaFallback)
+  expect(host.querySelector('.plaza-empty')?.textContent).toBe('Friends will gather here soon.')
+  expect(host.querySelector('.plaza-fallback ul')).toBeNull()
+  act(() => host.querySelector<HTMLAnchorElement>('.plaza-back')!.click())
   await vi.waitFor(() => expect(host.querySelector('.garden-hero')).toBeTruthy())
+})
+
+it('switches to participant links and recovers focus after the active WebGL2 context is lost', async () => {
+  stubPlazaCanvas()
+  history.replaceState(null, '', '#/plaza')
+  await setup('author')
+  const canvas = host.querySelector<HTMLCanvasElement>('.plaza-canvas')!
+  await vi.waitFor(() => expect(canvas.tabIndex).toBe(0))
+  expect(renderPlaza).toHaveBeenCalled()
+  expect(host.querySelector('.plaza-zoom')).not.toBeNull()
+  canvas.focus()
+  expect(document.activeElement).toBe(canvas)
+
+  const lost = new Event('webglcontextlost', { cancelable: true })
+  act(() => { canvas.dispatchEvent(lost) })
+
+  expect(lost.defaultPrevented).toBe(true)
+  expect(disposePlazaRenderer).toHaveBeenCalledOnce()
+  expectPlazaFallback()
+  expect(document.activeElement).toBe(host.querySelector('.plaza-fallback [role="status"]'))
+  await openPlazaProfile(host.querySelector<HTMLAnchorElement>('.plaza-fallback .garden-member-card')!)
+})
+
+it.each(['profile image', 'initials'])('keeps the %s and profile link when a VRM fails to load', async fallback => {
+  const drawing = stubPlazaCanvas()
+  const download = vi.spyOn(mistClient, 'getBlob').mockRejectedValue(new Error('Avatar unavailable'))
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const cid = fallback === 'profile image' ? 'A'.repeat(32) : undefined
+  if (cid) {
+    vi.spyOn(profileBackend, 'loadLegacyProfileImage').mockResolvedValue('blob:avatar')
+    vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue()
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(256)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(256)
+  }
+  history.replaceState(null, '', '#/plaza')
+  await setup('author', undefined, cid, undefined, sealedRef('model'))
+  await vi.waitFor(() => expect(warning).toHaveBeenCalledWith('Plaza avatar unavailable'))
+  expect(download).toHaveBeenCalledWith('model')
+  if (cid) await vi.waitFor(() => expect(drawing.drawImage).toHaveBeenCalledWith(expect.any(HTMLImageElement), 0, 0, 256, 256))
+  else expect(drawing.fillText).toHaveBeenCalledWith('Te', 128, 132, 180)
+  expect(renderPlaza.mock.lastCall?.[0].children.find(child => child.type === 'Sprite')?.visible).toBe(true)
+  expect(host.querySelector('.plaza-fallback')).toBeNull()
+  const label = host.querySelector<HTMLButtonElement>('.plaza-label')!
+  expect(label.hidden).toBe(false)
+  act(() => label.click())
+  const memberCard = host.querySelector('.plaza-member-card')!
+  expect(memberCard.getAttribute('aria-label')).toBe('Team Sakura')
+  await openPlazaProfile(memberCard.querySelector<HTMLAnchorElement>('a.button')!)
 })

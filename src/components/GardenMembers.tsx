@@ -41,7 +41,11 @@ export function ActivityBadge({ activity, status, presence }: { activity: Activi
   return <span class="garden-activity" data-activity={activity}><Icon name={activityIcons[activity]} /><span>{t.garden.activity[activity]}</span></span>
 }
 
-export function GardenMemberCard({ member, runtime, bio = false }: { member: GardenMember; runtime: Runtime; bio?: boolean }) {
+type GardenMemberCardMember = Pick<GardenMember, 'did' | 'name' | 'activity' | 'status' | 'presence'> & {
+  profile?: Pick<NonNullable<GardenMember['profile']>, 'imageCid' | 'legacyImage' | 'bio'>
+}
+
+export function GardenMemberCard({ member, runtime, bio = false }: { member: GardenMemberCardMember; runtime: Runtime; bio?: boolean }) {
   return <div class="garden-member-entry"><a class="garden-member-card" href={personHref(member.did)}>
           <Avatar cid={member.profile?.imageCid} legacyImage={member.profile?.legacyImage} large presence={member.presence?.activity} />
     <span class="garden-member-text">
