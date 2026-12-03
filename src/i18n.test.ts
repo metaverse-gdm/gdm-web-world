@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { getInitialLanguage, messages, persistLanguage } from './i18n'
+import { getInitialLanguage, languages, messages, persistLanguage } from './i18n'
 
 const languageKey = 'gdm-world:language'
 
@@ -36,9 +36,37 @@ it('prefers a saved supported language and applies the Chinese document tag', ()
   expect(getInitialLanguage()).toBe('zh')
 })
 
-it('keeps message copy and translation keys aligned across all three languages', () => {
-  expect(Object.keys(messages.en).sort()).toEqual(Object.keys(messages.ja).sort())
-  expect(Object.keys(messages.zh).sort()).toEqual(Object.keys(messages.ja).sort())
+function messagePlaceholders(value: unknown, path: string): string[] {
+  const message = typeof value === 'function'
+    ? Reflect.apply(value, undefined, Array.from({ length: value.length }, (_, index) => `{arg${index}}`))
+    : value
+
+  expect(typeof message, path).toBe('string')
+  expect(message.trim(), path).not.toBe('')
+  return (message.match(/\{\w+\}/g) ?? []).sort()
+}
+
+function expectMessageParity(reference: unknown, translation: unknown, path: string) {
+  if (reference !== null && typeof reference === 'object') {
+    expect(translation, path).toBeTypeOf('object')
+    expect(translation, path).not.toBeNull()
+    const entries = translation as Record<string, unknown>
+    expect(Object.keys(entries).sort(), path).toEqual(Object.keys(reference).sort())
+    for (const [key, value] of Object.entries(reference)) {
+      expectMessageParity(value, entries[key], `${path}.${key}`)
+    }
+    return
+  }
+
+  expect(typeof translation, path).toBe(typeof reference)
+  expect(messagePlaceholders(translation, path), path).toEqual(messagePlaceholders(reference, path))
+}
+
+it.each(languages)('keeps %s translations complete and preserves placeholders', language => {
+  expectMessageParity(messages.ja, messages[language], language)
+})
+
+it('keeps selected message copy aligned across all three languages', () => {
   expect([messages.ja, messages.en, messages.zh].map(t => t.highlightsPlaceholder)).toEqual([
     '1行に1つ（最大8行）', 'One per line (up to 8)', '每行一条（最多 8 条）',
   ])
