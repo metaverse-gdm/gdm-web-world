@@ -1,5 +1,7 @@
 # GDM World
 
+[日本語](#起動) | [English](#english) | [中文](#中文)
+
 ゲーム、ツール、アプリなどの作品を集める P2P カタログです。静的サイトとして https://gdm.tik-choco.com/worlds/ で公開します。一覧の検索・タグ絞り込み、作品詳細、承認申請、投稿・編集・削除をブラウザーから利用できます。投稿や承認には Ed25519 の `did:key` で署名します。
 
 ## 起動
@@ -126,6 +128,16 @@ mistl escrow rooms add <room>
 GDM World is a static, browser-only catalog for games, tools, and creative work. Approved Ed25519 DIDs can publish signed records. One shared distributed vault on mistl escrow holds the full signed catalog history. Run `npm ci` and `npm run dev` with Node.js 24, then open `/worlds/`. Set `VITE_ROOT_ADMIN_DIDS` to bootstrap trusted administrators. Copy the mistl room from **Settings → Advanced → Distributed vault** and register it with `mistl escrow rooms add <room>`.
 
 Authors and admins can see 7- and 30-day engagement in the project dialog. Signed `gdmw:stats` records count each viewer DID once per project, metric, and UTC day, excluding the author. Stats are kept locally and synced in the public P2P room for 90 UTC days. New DIDs can inflate counts.
+
+## 中文
+
+GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游戏、工具和创意作品，发布于 https://gdm.tik-choco.com/worlds/ 。经批准的 Ed25519 `did:key` DID 可以发布签名记录。
+
+在本地使用 Node.js 24，依次运行 `npm ci` 和 `npm run dev`，然后通过 HTTPS 或在 `localhost` 上打开 `/worlds/`。设置 `VITE_ROOT_ADMIN_DIDS` 可指定初始可信管理员。
+
+完整的签名目录历史记录保存在一个使用 mistl escrow 的共享分布式保管库中。打开 **设置 → 高级设置 → 分布式保管库**，复制 mistl 房间名，然后运行 `mistl escrow rooms add <room>` 注册该房间。
+
+作者和管理员可以在作品详情对话框中查看过去 7 天和 30 天的互动统计。签名的 `gdmw:stats` 记录按作品、指标和 UTC 日期统计，每个访客 DID 只计一次，作者本人不计入。统计记录保存在本地，并通过公开 P2P 房间同步，保留 90 个 UTC 日。创建新的 DID 可以抬高统计数字。
 
 ## License
 
