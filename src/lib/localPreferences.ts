@@ -6,6 +6,8 @@ import type { ProjectFields, ProjectRecruitment, ProjectText } from './wires'
 const KEY = 'gdm-world:preferences:v1'
 const FAVORITES_KEY = 'gdm-world:favorites:v1'
 const RECENT_EMOJIS_KEY = 'gdm-world:recent-emojis:v1'
+const RECENT_PROJECTS_KEY = 'gdm-world:recent-projects:v1'
+const MAX_RECENT_PROJECTS = 5
 export type Theme = 'light' | 'dark'
 export type AmbientSize = 'compact' | 'wide' | 'extra-wide'
 export const DEFAULT_AMBIENT_SIZE: AmbientSize = 'wide'
@@ -86,6 +88,14 @@ export function createLocalPreferences() {
   const listeners = new Set<() => void>()
   let favorites = new Set<string>()
   let recentEmojis: string[] = []
+  let recentProjects: string[] = []
+  function readRecentProjects() {
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(RECENT_PROJECTS_KEY) ?? 'null')
+      if (Array.isArray(raw)) recentProjects = [...new Set(raw.filter(validId))].slice(0, MAX_RECENT_PROJECTS)
+    } catch { /* Keep the live recents if storage is unavailable. */ }
+    return recentProjects
+  }
   function readRecentEmojis() {
     try {
       const raw: unknown = JSON.parse(localStorage.getItem(RECENT_EMOJIS_KEY) ?? '[]')
@@ -118,6 +128,12 @@ export function createLocalPreferences() {
   const stamp = (previous?: number) => Math.max(Date.now(), (previous ?? 0) + 1)
   return {
     get: () => state,
+    getRecentProjects: (): readonly string[] => readRecentProjects(),
+    rememberProject(projectId: string) {
+      if (!validId(projectId)) return
+      recentProjects = [projectId, ...readRecentProjects().filter(id => id !== projectId)].slice(0, MAX_RECENT_PROJECTS)
+      try { localStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(recentProjects)) } catch { /* Best effort. */ }
+    },
     getRecentEmojis(): readonly string[] {
       readRecentEmojis()
       return recentEmojis

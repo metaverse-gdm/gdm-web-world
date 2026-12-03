@@ -1204,6 +1204,8 @@ main:has(.garden-page) { width: min(100% - 32px, 1360px); }
   @keyframes garden-petal-drift { from { transform: translate(0, -8px) rotate(-25deg); } to { transform: translate(38px, 30px) rotate(100deg); } }
 }
 .garden-columns { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
+.garden-recent-works { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; }
+.garden-recent-works li { max-width: 100%; overflow-wrap: anywhere; }
 .garden-main { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; min-width: 0; }
 .garden-main > section { min-width: 0; }
 /* The news column comes first in the DOM, so lift it above later card ambient glows; open card popups still win. */

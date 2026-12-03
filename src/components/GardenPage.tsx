@@ -45,6 +45,27 @@ function GardenHero({ members }: { members: GardenMember[] }) {
   </section>
 }
 
+function RecentWorks({ runtime }: { runtime: Runtime }) {
+  const t = useMessages()
+  const language = useContext(LanguageContext)
+  const catalog = runtime.getCatalog().projects
+  const projects = runtime.preferences.getRecentProjects().map(id => catalog.get(id)).filter(project => project !== undefined)
+  if (!projects.length) return null
+  return <section aria-labelledby="garden-continue-title">
+    <h2 id="garden-continue-title">{t.garden.continueWorks}</h2>
+    <ul class="garden-recent-works">
+      {projects.map(project => <li key={project.projectId}>
+        <a class="button" href={`#/p/${project.projectId}`} onClick={click => {
+          if (click.defaultPrevented || click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return
+          click.preventDefault()
+          click.currentTarget.focus({ preventScroll: true })
+          openProjectFromCatalog(project.projectId)
+        }}>{localizedProject(project, language).title}</a>
+      </li>)}
+    </ul>
+  </section>
+}
+
 function GardenWorks({ runtime, impressionsActive }: { runtime: Runtime; impressionsActive: boolean }) {
   const t = useMessages()
   const [kind, setKind] = useState<KindFilter>('all')
@@ -174,6 +195,7 @@ export function GardenPage({ runtime, impressionsActive = true }: { runtime: Run
   const members = useGardenMembers(runtime, true)
   return <div class="garden-page">
     <GardenHero members={members} />
+    <RecentWorks runtime={runtime} />
     <div class="garden-columns">
       <GardenNews runtime={runtime} />
       <div class="garden-main">

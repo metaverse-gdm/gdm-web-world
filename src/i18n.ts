@@ -80,6 +80,7 @@ const ja = {
   garden: {
     nav: { garden: '庭園', works: '作品', people: '仲間' },
     title: '楽しさ紡ぐ霧幻庭園', meetPeople: '仲間に会う',
+    continueWorks: '前回の続き',
     members: '庭園の仲間', works: '仲間の作品', seeAll: 'すべて見る', seeWorks: 'すべての作品を見る',
     news: '庭園からのお便り', seeNews: 'すべてのお知らせを見る', lessNews: '閉じる',
     noMembers: 'これから仲間が集まります。',
@@ -544,6 +545,7 @@ const en: typeof ja = {
   garden: {
     nav: { garden: 'Garden', works: 'Works', people: 'People' },
     title: 'Misty Garden', meetPeople: 'Meet people',
+    continueWorks: 'Continue where you left off',
     members: 'Garden friends', works: 'Works by friends', seeAll: 'See all', seeWorks: 'See all works',
     news: 'Letters from the garden', seeNews: 'See all notices', lessNews: 'Show less',
     noMembers: 'Friends will gather here soon.',
@@ -1009,6 +1011,7 @@ const zh: typeof ja = {
   garden: {
     nav: { garden: '庭园', works: '作品', people: '伙伴' },
     title: '乐趣交织的雾幻庭园', meetPeople: '认识伙伴',
+    continueWorks: '继续上次的体验',
     members: '庭园的伙伴', works: '伙伴的作品', seeAll: '查看全部', seeWorks: '查看全部作品',
     news: '来自庭园的来信', seeNews: '查看全部动态', lessNews: '收起',
     noMembers: '伙伴们将在这里相聚。',

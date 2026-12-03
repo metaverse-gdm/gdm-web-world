@@ -309,6 +309,10 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
       default: content = denied
     }
   }
+  const openedProjectId = project?.projectId === detailId ? detailId : undefined
+  useLayoutEffect(() => {
+    if (openedProjectId) runtime?.preferences.rememberProject(openedProjectId)
+  }, [runtime, openedProjectId])
   // Tie playback to the route, not the exit animation of the native dialog.
   const bgmUrl = detailId && project?.projectId === detailId && isHttpUrl(project.bgmUrl) ? project.bgmUrl : undefined
   useLayoutEffect(() => { bgm.current?.set(bgmUrl, soundEnabled) }, [bgmUrl, soundEnabled])

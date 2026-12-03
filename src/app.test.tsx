@@ -973,6 +973,45 @@ it('filters the catalog to recruiting projects, updates the filter on sync, and 
   expect(shown()).toEqual([PROJECT_ID, recruitingId])
 })
 
+it('continues recently opened works from the Garden in most-recent order', async () => {
+  history.replaceState(null, '', '#/')
+  const author = await createDidIdentity()
+  const additional = await Promise.all(Array.from({ length: 5 }, (_, index) =>
+    upsert(author, { projectId: crypto.randomUUID(), title: `Work ${index + 1}` })))
+  projects = new Map([project, ...additional].map(work => [work.projectId, work]))
+  const { setProjects } = await setup()
+  const continueSection = () => host.querySelector('section[aria-labelledby="garden-continue-title"]')
+  const navigate = (hash: string) => act(() => {
+    history.replaceState(null, '', hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+
+  expect(continueSection()).toBeNull()
+  navigate(detailHash)
+  expect(createLocalPreferences().getRecentProjects()).toEqual([PROJECT_ID])
+  for (const work of additional) navigate(`#/p/${work.projectId}`)
+  const newestFirst = additional.map(work => work.projectId).reverse()
+  expect(createLocalPreferences().getRecentProjects()).toEqual(newestFirst)
+  navigate(`#/p/${newestFirst[2]}`)
+  const reordered = [newestFirst[2], newestFirst[0], newestFirst[1], ...newestFirst.slice(3)]
+  expect(createLocalPreferences().getRecentProjects()).toEqual(reordered)
+
+  const available = new Map(projects)
+  available.delete(reordered[1])
+  setProjects(available)
+  navigate('#/')
+  expect(continueSection()?.querySelector('h2')?.textContent).toBe('Continue where you left off')
+  const links = [...continueSection()!.querySelectorAll('a')]
+  expect(links.map(link => [link.hash, link.textContent])).toEqual(
+    reordered.filter(id => available.has(id)).map(id => [`#/p/${id}`, available.get(id)!.title]),
+  )
+  act(() => links[0].click())
+  expect(dialog().querySelector('h1')?.textContent).toBe(links[0].textContent)
+  navigate('#/')
+  setProjects(new Map([[PROJECT_ID, project]]))
+  expect(continueSection()).toBeNull()
+})
+
 it('opens the dialog over the existing catalog and returns to the card on backdrop dismissal', async () => {
   await setup()
   const scrollTo = vi.spyOn(window, 'scrollTo')
