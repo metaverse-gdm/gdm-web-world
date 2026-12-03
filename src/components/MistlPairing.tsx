@@ -6,7 +6,7 @@ import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import { MISTL_RELEASES_URL } from '../lib/mistlSite'
 import { useAction } from '../hooks/useAction'
-import { CopyDid, DateText, ErrorText } from './common'
+import { CopyDid, DateText } from './common'
 import { Icon } from './Icon'
 import { ValidatedForm } from './ValidatedForm'
 
@@ -77,6 +77,6 @@ export function MistlPairing({ runtime, headingRef }: {
       </div>
     </details>
     {action.busy && <p class="muted" role="status">{t.busy}</p>}
-    <ErrorText message={action.error} />
+    {action.error && <p class="error" role="alert" style={{ whiteSpace: 'pre-line' }}>{action.error}</p>}
   </section>
 }

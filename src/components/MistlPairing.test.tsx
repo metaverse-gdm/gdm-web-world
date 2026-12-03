@@ -1,12 +1,12 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { MistaiError, MESSAGES_JA } from '@tik-choco/mistai'
+import { MistaiError } from '@tik-choco/mistai'
 import { loadDelegation, requestDelegation, saveDelegation, SHARED_DELEGATION_KEY, signDelegation } from '@tik-choco/mistai/identity'
-import { createLocalPerson, formatPairingError, importDidDelegation } from '../lib/didPairing'
+import { classifyPairingError, createLocalPerson, formatPairingError, importDidDelegation } from '../lib/didPairing'
 import { CLOCK_SKEW_MS, DAY_MS } from '../lib/delegation'
 import { MISTL_RELEASES_URL } from '../lib/mistlSite'
-import { LanguageContext } from '../i18n'
+import { LanguageContext, messages } from '../i18n'
 import { identities } from '../test/fixtures'
 import { MistlPairing } from './MistlPairing'
 
@@ -25,8 +25,31 @@ vi.mock('@tik-choco/mistai/identity', async importOriginal => ({
 beforeEach(() => { localStorage.clear(); document.documentElement.lang = 'ja'; vi.resetAllMocks() })
 afterEach(() => { vi.useRealTimers(); localStorage.clear() })
 
+it.each([
+  [new MistaiError('INVALID_PAIRING_CODE', ''), 'invalidCode'],
+  [new MistaiError('JOIN_FAILED', ''), 'connectionError'],
+  [new MistaiError('PAIRING_TIMEOUT', ''), 'timeoutError'],
+  [new MistaiError('PAIRING_INVALID_DELEGATION', ''), 'invalidDelegation'],
+  [new MistaiError('PAIRING_REJECTED', '', { code: 'expired' }), 'expiredCode'],
+  [new MistaiError('PAIRING_REJECTED', '', { code: 'rejected' }), 'rejectedCode'],
+  [new DOMException('', 'StorageError'), 'storageError'],
+  [new MistaiError('PAIRING_REJECTED', 'expired'), 'unknownError'],
+  [new MistaiError('PAIRING_REJECTED', '', { code: 'internal' }), 'unknownError'],
+  [new MistaiError('REMOTE_ERROR', ''), 'unknownError'],
+  [new Error('The pairing code is invalid.'), 'unknownError'],
+  [undefined, 'unknownError'],
+])('classifies %s as %s', (error, category) => {
+  expect(classifyPairingError(error)).toBe(category)
+})
+
+it('shows a safe diagnostic instead of untrusted error text', () => {
+  const error = new MistaiError('PAIRING_REJECTED', 'sensitive payload', { code: 'unrecognized' })
+  expect(formatPairingError(error, 'en')).toBe(messages.en.pairing.unknownError + '\nPAIRING_REJECTED')
+  expect(formatPairingError(new Error('sensitive payload'), 'en')).toBe(messages.en.pairing.unknownError)
+})
+
 it('formats mistai pairing and browser storage errors in Simplified Chinese', () => {
-  expect(formatPairingError(new MistaiError('PAIRING_TIMEOUT', 'timeout'), 'zh')).toBe('配对超时。')
+  expect(formatPairingError(new MistaiError('PAIRING_TIMEOUT', 'timeout'), 'zh')).toContain('重新运行 mistl key pair')
   expect(formatPairingError(new DOMException('Storage unavailable', 'StorageError'), 'zh'))
     .toBe('无法保存配对信息。请检查浏览器的存储设置。')
 })
@@ -98,7 +121,7 @@ it('shows busy and localized errors, saves a successful pairing and unlinks it',
     act(submit)
     expect(host.textContent).toContain('連携を確認しています')
     await act(async () => { rejectPairing(new MistaiError('PAIRING_TIMEOUT', 'timeout')) })
-    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe(MESSAGES_JA.errors.PAIRING_TIMEOUT))
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe(messages.ja.pairing.timeoutError))
     expect(loadDelegation()).toBeUndefined()
 
     vi.mocked(requestDelegation).mockResolvedValueOnce(delegation)
