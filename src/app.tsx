@@ -6,6 +6,7 @@ import { getDisplayName, getProfile, subscribeProfiles } from './lib/identity'
 import type { NetworkView } from './lib/network'
 import { createLocalPreferences } from './lib/localPreferences'
 import { createBgmController } from './lib/bgm'
+import { localizedProject } from './lib/localizedProject'
 import type { ProjectRecord } from './lib/wires'
 import { isHttpUrl, personId } from './lib/wires'
 import { isCatalogRoute, personHref, useHashRoute } from './hooks/useHashRoute'
@@ -209,6 +210,33 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
   if (modalId !== nextModalId) setModalId(nextModalId)
   const removeModal = useCallback(() => setModalId(undefined), [])
   const main = useRef<HTMLElement>(null)
+  let pageTitle: string | undefined
+  switch (route.page) {
+    case 'garden': pageTitle = t.garden.nav.garden; break
+    case 'plaza': pageTitle = t.plaza.title; break
+    case 'catalog': pageTitle = t.garden.nav.works; break
+    case 'detail':
+    case 'edit': {
+      const work = runtime?.getCatalog().projects.get(route.id)
+      const name = work && localizedProject(work, lang).title
+      pageTitle = route.page === 'edit' ? (name ? `${t.edit} · ${name}` : t.edit) : (name || t.garden.nav.works)
+      break
+    }
+    case 'tag': pageTitle = t.tagProjects(route.id); break
+    case 'people': pageTitle = t.garden.nav.people; break
+    case 'person': pageTitle = (runtime && getDisplayName(route.id, runtime)) || t.personPage; break
+    case 'group': pageTitle = runtime?.getCatalog().groups.get(route.id)?.record.name || t.groups.title; break
+    case 'groups': pageTitle = t.groups.title; break
+    case 'group-new': pageTitle = t.groups.create; break
+    case 'group-edit': pageTitle = t.groups.edit; break
+    case 'favorites': pageTitle = t.favorites; break
+    case 'new': pageTitle = t.newProject; break
+    case 'admin': pageTitle = t.admin; break
+    case 'settings': pageTitle = t.settings; break
+  }
+  useLayoutEffect(() => {
+    document.title = pageTitle ? `${pageTitle} – GDM World` : 'GDM World'
+  }, [pageTitle])
   useLayoutEffect(() => {
     if (previousRoute.current === routeKey) return
     previousRoute.current = routeKey

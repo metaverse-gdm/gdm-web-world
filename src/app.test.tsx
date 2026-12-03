@@ -18,7 +18,7 @@ import * as identity from './lib/identity'
 import * as profileBackend from './lib/identity/gdmBackend'
 import * as highlights from './lib/highlights'
 import * as mistClient from './lib/mistClient'
-import { tagHref } from './hooks/useHashRoute'
+import { personHref, tagHref } from './hooks/useHashRoute'
 import { projectGroup } from './lib/catalogStore'
 import type { GroupView, ProjectReaction } from './lib/catalogStore'
 import { LIMITS, makeWire } from './lib/wires'
@@ -57,6 +57,29 @@ const accountMenu = () => host.querySelector<HTMLElement>('.header-menu')!
 function openAccountMenu() {
   if (accountMenu().hidden) act(() => accountButton().click())
 }
+
+it('updates the document title on navigation and language changes', async () => {
+  await setup()
+  const navigate = (hash: string) => act(() => {
+    history.replaceState(null, '', hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+
+  expect(document.title).toBe('Works – GDM World')
+  navigate(detailHash)
+  expect(document.title).toBe('Train timetable – GDM World')
+  navigate(personHref(project.fromId))
+  expect(document.title).toBe('Team Sakura – GDM World')
+  navigate(tagHref('Train Sim'))
+  expect(document.title).toBe('Projects tagged “Train Sim” – GDM World')
+  navigate('#/people')
+  expect(document.title).toBe('People – GDM World')
+  openAccountMenu()
+  act(() => host.querySelector<HTMLButtonElement>('.site-header .language-switcher button[lang="ja"]')!.click())
+  expect(document.title).toBe('仲間 – GDM World')
+  navigate('#/settings')
+  expect(document.title).toBe('設定 – GDM World')
+})
 
 beforeEach(async () => {
   finePointer = true
