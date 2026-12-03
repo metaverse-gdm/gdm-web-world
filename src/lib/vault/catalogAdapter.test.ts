@@ -88,3 +88,25 @@ it('keeps v1 checkpoints readable by old peers and restores only verified v2 pro
   expect(shared.winner(author.did)?.record.body).toEqual({ displayName: 'Shared', color: '#112233', updatedAt: 20 })
   expect((await adapter.snapshot()).records).toEqual([legacy, raw])
 })
+
+it('restores and re-saves a checkpoint containing only legacy signed objects', async () => {
+  const [author] = await identities()
+  const project = await upsert(author)
+  const profile = await makeWire(author, { type: 'gdmw:profile', displayName: 'Legacy', updatedAt: 10 })
+  const checkpoint = JSON.stringify({ v: 1, records: [project, profile] })
+  const catalog = createRecordStore<CatalogRecord>()
+  const adapter = createCatalogAdapter(catalog)
+
+  await adapter.apply(adapter.parse(JSON.parse(checkpoint)))
+  const edit = await upsert(author, { rev: 2, updatedAt: 50 })
+  catalog.merge([edit])
+
+  const saved = JSON.stringify(await adapter.snapshot())
+  const freshCatalog = createRecordStore<CatalogRecord>()
+  const freshAdapter = createCatalogAdapter(freshCatalog)
+  await freshAdapter.apply(freshAdapter.parse(JSON.parse(saved)))
+
+  expect(freshCatalog.get()).toHaveLength(3)
+  expect(freshCatalog.get()).toEqual(expect.arrayContaining([project, profile, edit]))
+  expect(freshCatalog.get().every(verifyWire)).toBe(true)
+})
