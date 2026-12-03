@@ -214,10 +214,10 @@ function press(target: HTMLElement) {
 }
 
 it.each([
-  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す', 'サンプル論文を開いて、研究の流れを図でたどれます。'],
-  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works', 'Open a sample paper and trace the research in a diagram.'],
-  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品', '打开一篇示例论文，通过图解了解研究过程。'],
-])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label, featuredDescription) => {
+  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す', 'TC Papers でサンプル論文を開く', 'サンプル論文を開いて、研究の流れを図でたどれます。'],
+  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works', 'Open sample in TC Papers', 'Open a sample paper and trace the research in a diagram.'],
+  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品', '在 TC Papers 中打开示例论文', '打开一篇示例论文，通过图解了解研究过程。'],
+])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label, featuredAction, featuredDescription) => {
   localStorage.clear()
   sessionStorage.clear()
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue([language])
@@ -233,7 +233,8 @@ it.each([
   link.focus()
   expect(document.activeElement).toBe(link)
   const featured = host.querySelector<HTMLAnchorElement>('.loading-intro a[aria-describedby]')!
-  expect(featured.textContent).toBe('TC Papers')
+  expect(featured.textContent).toBe(featuredAction)
+  expect(featured.target).toBe('')
   expect(featured.getAttribute('href')).toBe('https://tik-choco.github.io/tc-papers/')
   expect(document.getElementById(featured.getAttribute('aria-describedby')!)?.textContent).toBe(featuredDescription)
   expect(featured.tabIndex).toBe(0)

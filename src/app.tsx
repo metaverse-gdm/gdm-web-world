@@ -225,7 +225,7 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
       <p>{t.loadingIntro}</p>
       <a class="button" href="#/works">{t.exploreWorks}</a>
       <p>
-        <a href="https://tik-choco.github.io/tc-papers/" aria-describedby="featured-app-description">TC Papers</a>
+        <a href="https://tik-choco.github.io/tc-papers/" aria-describedby="featured-app-description">{t.openFeaturedSample}</a>
         <br />
         <span id="featured-app-description">{t.featuredAppDescription}</span>
       </p>
