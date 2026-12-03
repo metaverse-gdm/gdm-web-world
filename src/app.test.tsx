@@ -1053,6 +1053,32 @@ it('opens the dialog over the existing catalog and returns to the card on backdr
   expect(focusMain).not.toHaveBeenCalled()
 })
 
+it('shares the absolute work link with the native share sheet', async () => {
+  const share = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { ...navigator, share })
+  history.replaceState(null, '', detailHash)
+  await setup()
+
+  await act(async () => dialog().querySelector<HTMLButtonElement>('button[aria-label="Share"]')!.click())
+
+  expect(share).toHaveBeenCalledExactlyOnceWith({
+    title: project.title,
+    url: new URL(detailHash, location.href).href,
+  })
+})
+
+it('copies the absolute work link and shows a toast when native sharing is unavailable', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { ...navigator, share: undefined, clipboard: { writeText } })
+  history.replaceState(null, '', detailHash)
+  await setup()
+
+  await act(async () => dialog().querySelector<HTMLButtonElement>('button[aria-label="Share"]')!.click())
+
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(new URL(detailHash, location.href).href)
+  expect(dialog().querySelector('.toast-region[role="status"]')?.textContent).toBe('Copied')
+})
+
 it('ignores panel clicks and drags from the panel onto the backdrop', async () => {
   history.replaceState(null, '', detailHash)
   await setup()

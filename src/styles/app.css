@@ -1013,8 +1013,8 @@ time { font-variant-numeric: tabular-nums; }
 .project-dialog-controls button { pointer-events: auto; }
 .project-dialog-controls { gap: 4px; }
 .project-dialog .detail-panel { border: 0; box-shadow: none; }
-.project-dialog .detail-heading { min-height: 44px; padding-inline-end: 56px; }
-.project-dialog[data-has-sound="true"] .detail-heading { padding-inline-end: 100px; }
+.project-dialog .detail-heading { min-height: 44px; padding-inline-end: 100px; }
+.project-dialog[data-has-sound="true"] .detail-heading { padding-inline-end: 144px; }
 .project-dialog-message {
   min-height: calc(44px + 2 * var(--panel-padding)); padding: var(--panel-padding);
   padding-inline-end: calc(var(--panel-padding) + 56px); align-content: center; color: var(--text-muted);
@@ -1029,6 +1029,7 @@ time { font-variant-numeric: tabular-nums; }
 }
 
 .toast-region { position: fixed; inset: auto 16px max(16px, env(safe-area-inset-bottom)) auto; z-index: 8; max-width: min(100% - 32px, 350px); pointer-events: none; }
+.project-dialog > .toast-region { position: absolute; inset: auto 16px 16px auto; }
 .toast-region > :not(:empty) ~ :not(:empty) { margin-top: 8px; }
 .toast {
   display: block; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-m);

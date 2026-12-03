@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from 'preact/hooks'
+import { useContext, useId, useLayoutEffect, useRef } from 'preact/hooks'
 import { closeProjectRoute, readRoute } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
@@ -7,11 +7,13 @@ import { Icon } from './Icon'
 import { ProjectDetail } from './ProjectDetail'
 import { SoundToggle } from './SoundToggle'
 import type { SoundControl } from './SoundToggle'
+import { ToastContext } from './Toast'
 
 export function ProjectDialog({ projectId, project, active, runtime, failed, onExit, sound }: {
   projectId: string; project?: ProjectRecord; active: boolean; runtime?: Runtime; failed: boolean; onExit(): void; sound?: SoundControl
 }) {
   const t = useMessages()
+  const showToast = useContext(ToastContext)
   const titleId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const backdropPressed = useRef(false)
@@ -49,6 +51,28 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     closeProjectRoute(projectId)
   }
 
+  async function shareProject(title: string) {
+    const target = dialog.current
+    if (!active || !target) return
+    const url = new URL(`#/p/${projectId}`, location.href).href
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, url })
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          showToast({ message: t.shareFailed, kind: 'alert', target })
+        }
+      }
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(url)
+      showToast({ message: t.copied, kind: 'status', target })
+    } catch {
+      showToast({ message: t.copyFailed, kind: 'alert', target })
+    }
+  }
+
   return <dialog ref={dialog} class="project-dialog" aria-labelledby={titleId} data-leaving={!active} data-has-sound={!!sound}
     onPointerDownCapture={event => { backdropPressed.current = event.target === event.currentTarget }}
     onPointerCancel={() => { backdropPressed.current = false }}
@@ -65,6 +89,8 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     <div class="project-dialog-panel">
       <div class="project-dialog-controls">
         {sound && <SoundToggle {...sound} />}
+        {project && <button type="button" class="icon-button" aria-label={t.share} title={t.share}
+          onClick={() => void shareProject(project.title)}><Icon name="share" /></button>}
         <button type="button" class="icon-button" aria-label={t.close} autoFocus onClick={dismiss}><Icon name="close" /></button>
       </div>
       {runtime && project

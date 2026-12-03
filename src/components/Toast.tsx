@@ -1,8 +1,9 @@
 import { createContext } from 'preact'
+import { createPortal } from 'preact/compat'
 import type { ComponentChildren } from 'preact'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
-type Toast = { message: string; kind: 'status' | 'alert' }
+type Toast = { message: string; kind: 'status' | 'alert'; target?: HTMLElement }
 export const ToastContext = createContext<(toast: Toast) => void>(() => {})
 
 export function ToastProvider({ children, connectionNotice }: { children: ComponentChildren; connectionNotice?: ComponentChildren }) {
@@ -17,12 +18,17 @@ export function ToastProvider({ children, connectionNotice }: { children: Compon
     return () => { window.clearTimeout(exit); window.clearTimeout(remove) }
   }, [toast])
 
+  const notice = toast && <span key={toast.id} class="toast" data-leaving={toast.id === leaving}>{toast.message}</span>
+
   return <ToastContext.Provider value={show}>
     {children}
     <div class="toast-region">
       {connectionNotice}
-      <div role="status">{toast?.kind === 'status' && <span key={toast.id} class="toast" data-leaving={toast.id === leaving}>{toast.message}</span>}</div>
-      <div role="alert">{toast?.kind === 'alert' && <span key={toast.id} class="toast" data-leaving={toast.id === leaving}>{toast.message}</span>}</div>
+      <div role="status">{toast?.kind === 'status' && !toast.target && notice}</div>
+      <div role="alert">{toast?.kind === 'alert' && !toast.target && notice}</div>
     </div>
+    {toast?.target && createPortal(
+      <div class="toast-region" role={toast.kind}>{notice}</div>, toast.target,
+    )}
   </ToastContext.Provider>
 }
