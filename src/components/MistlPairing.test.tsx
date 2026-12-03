@@ -5,6 +5,8 @@ import { MistaiError, MESSAGES_JA } from '@tik-choco/mistai'
 import { loadDelegation, requestDelegation, saveDelegation, SHARED_DELEGATION_KEY, signDelegation } from '@tik-choco/mistai/identity'
 import { createLocalPerson, formatPairingError, importDidDelegation } from '../lib/didPairing'
 import { CLOCK_SKEW_MS, DAY_MS } from '../lib/delegation'
+import { MISTL_RELEASES_URL } from '../lib/mistlSite'
+import { LanguageContext } from '../i18n'
 import { identities } from '../test/fixtures'
 import { MistlPairing } from './MistlPairing'
 
@@ -27,6 +29,48 @@ it('formats mistai pairing and browser storage errors in Simplified Chinese', ()
   expect(formatPairingError(new MistaiError('PAIRING_TIMEOUT', 'timeout'), 'zh')).toBe('配对超时。')
   expect(formatPairingError(new DOMException('Storage unavailable', 'StorageError'), 'zh'))
     .toBe('无法保存配对信息。请检查浏览器的存储设置。')
+})
+
+it.each([
+  ['ja', 'mistl を入手', 'mistl を起動', 'ネットワークをオン', '表示されたコードを入力', '展開したフォルダー'],
+  ['en', 'Get mistl', 'start mistl', 'Turn on networking', 'Enter the code', 'extracted folder'],
+  ['zh', '获取 mistl', '启动 mistl', '启用网络', '输入显示的配对码', '解压后的文件夹'],
+] as const)('shows ordered setup instructions and the official download for %s', async (language, download, start, network, code, folder) => {
+  const [leaf] = await identities()
+  const host = document.body.appendChild(document.createElement('div'))
+  try {
+    act(() => render(<LanguageContext.Provider value={language}>
+      <MistlPairing runtime={{
+        identity: leaf,
+        getSelf: () => ({ id: leaf.did, delegation: undefined, expiresSoon: false }),
+        refreshDelegation: vi.fn(),
+      }} />
+    </LanguageContext.Provider>, host))
+    const steps = host.querySelectorAll('form ol > li')
+    expect(steps).toHaveLength(3)
+    const link = steps[0].querySelector('a')
+    expect(link?.textContent).toBe(download)
+    expect(link?.href).toBe(MISTL_RELEASES_URL)
+    expect(steps[0].textContent).toContain(start)
+    expect(steps[1].textContent).toContain(network)
+    expect(steps[1].textContent).toContain(' mistl network on')
+    expect(steps[1].textContent).toContain('PATH')
+    expect(steps[1].textContent).toContain(folder)
+    expect(steps[1].textContent).toContain('.\\mistl.exe network on')
+    expect(steps[1].textContent).toContain('./mistl network on')
+    expect(steps[2].textContent).toContain(' mistl key pair')
+    expect(steps[2].textContent).toContain('PATH')
+    expect(steps[2].textContent).toContain(folder)
+    expect(steps[2].textContent).toContain('.\\mistl.exe key pair')
+    expect(steps[2].textContent).toContain('./mistl key pair')
+    expect(steps[2].textContent).toContain(code)
+    expect(host.querySelector('input')?.getAttribute('aria-describedby')).toBe(steps[2].id)
+    expect(host.querySelector('.pairing-status')).toBeNull()
+    expect(host.querySelector('.pairing-manual textarea')).not.toBeNull()
+  } finally {
+    act(() => render(null, host))
+    host.remove()
+  }
 })
 
 it('shows busy and localized errors, saves a successful pairing and unlinks it', async () => {
@@ -66,10 +110,14 @@ it('shows busy and localized errors, saves a successful pairing and unlinks it',
     expect(loadDelegation()).toEqual(delegation)
     expect(host.querySelector('.identity')?.getAttribute('aria-label')).toContain(root.did)
     expect(host.textContent).toContain('すべての tc アプリ')
+    expect(host.querySelector('.pairing-steps')).toBeNull()
+    expect(host.querySelector('input')).not.toBeNull()
+    expect(host.querySelector('.pairing-manual textarea')).not.toBeNull()
 
     await act(async () => { host.querySelector<HTMLButtonElement>('button.danger')?.click() })
     expect(loadDelegation()).toBeUndefined()
     await vi.waitFor(() => expect(host.querySelector('time')).toBeNull())
+    expect(host.querySelector('.pairing-steps')).not.toBeNull()
   } finally {
     act(() => render(null, host))
     host.remove()

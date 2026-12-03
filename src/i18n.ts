@@ -428,8 +428,12 @@ const ja = {
   invalidField: 'この項目の入力内容を確認してください。',
   pairing: {
     title: 'mistl と連携',
+    installStep: 'お使いの OS 用のファイルをダウンロードして展開し、mistl を起動してください。',
+    networkStep: 'mistl のダッシュボードでネットワークをオンにしてください。ターミナルでは mistl network on を実行できます。' +
+      'mistl を PATH に登録していない場合は、展開したフォルダーでターミナルを開き、Windows PowerShell では .\\mistl.exe network on、macOS・Linux では ./mistl network on を実行してください。',
     code: 'ペアリングコード',
-    codeHint: 'mistl key pair で表示されるコードを入力してください。',
+    codeHint: 'ターミナルで mistl key pair を実行してください。mistl を PATH に登録していない場合は、展開したフォルダーでターミナルを開き、' +
+      'Windows PowerShell では .\\mistl.exe key pair、macOS・Linux では ./mistl key pair を実行してください。表示されたコードを入力してください。',
     pair: '連携する',
     busy: '連携を確認しています…',
     root: 'mistl のルート DID',
@@ -860,8 +864,13 @@ const en: typeof ja = {
   invalidField: 'Check the value in this field.',
   pairing: {
     title: 'Pair with mistl',
+    installStep: 'Download the file for your operating system, extract it, and start mistl.',
+    networkStep: 'Turn on networking in the mistl dashboard, or run mistl network on in a terminal. ' +
+      'If mistl is not on your PATH, open a terminal in the extracted folder. ' +
+      'In Windows PowerShell, run .\\mistl.exe network on. On macOS or Linux, run ./mistl network on.',
     code: 'Pairing code',
-    codeHint: 'Enter the code printed by mistl key pair.',
+    codeHint: 'In a terminal, run mistl key pair. If mistl is not on your PATH, open a terminal in the extracted folder. ' +
+      'In Windows PowerShell, run .\\mistl.exe key pair. On macOS or Linux, run ./mistl key pair. Enter the code it displays.',
     pair: 'Pair',
     busy: 'Checking the pairing…',
     root: 'mistl root DID',
@@ -1292,8 +1301,12 @@ const zh: typeof ja = {
   invalidField: '请检查此项的内容。',
   pairing: {
     title: '与 mistl 配对',
+    installStep: '下载适用于您操作系统的文件，解压后启动 mistl。',
+    networkStep: '在 mistl 仪表板中启用网络，也可以在终端中运行 mistl network on。' +
+      '如果尚未将 mistl 添加到 PATH，请在解压后的文件夹中打开终端，在 Windows PowerShell 中运行 .\\mistl.exe network on，在 macOS 或 Linux 上运行 ./mistl network on。',
     code: '配对码',
-    codeHint: '请输入 mistl key pair 显示的配对码。',
+    codeHint: '在终端中运行 mistl key pair。如果尚未将 mistl 添加到 PATH，请在解压后的文件夹中打开终端，' +
+      '在 Windows PowerShell 中运行 .\\mistl.exe key pair，在 macOS 或 Linux 上运行 ./mistl key pair。然后输入显示的配对码。',
     pair: '配对',
     busy: '正在验证配对…',
     root: 'mistl 根 DID',

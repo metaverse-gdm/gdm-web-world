@@ -1,15 +1,20 @@
+import type { Ref } from 'preact'
 import { useState } from 'preact/hooks'
 import { clearDelegation, formatPairingCode, loadDelegation, normalizePairingCode } from '@tik-choco/mistai/identity'
 import { formatPairingError, importDidDelegation, pairDidDelegation } from '../lib/didPairing'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
+import { MISTL_RELEASES_URL } from '../lib/mistlSite'
 import { useAction } from '../hooks/useAction'
 import { CopyDid, DateText, ErrorText } from './common'
 import { Icon } from './Icon'
 import { ValidatedForm } from './ValidatedForm'
 
-export function MistlPairing({ runtime }: { runtime: Pick<Runtime, 'getSelf' | 'identity' | 'refreshDelegation'> }) {
-  const t = useMessages().pairing
+export function MistlPairing({ runtime, headingRef }: {
+  runtime: Pick<Runtime, 'getSelf' | 'identity' | 'refreshDelegation'>
+  headingRef?: Ref<HTMLHeadingElement>
+}) {
+  const { pairing: t, getMistl } = useMessages()
   const action = useAction(formatPairingError)
   const [code, setCode] = useState('')
   const [json, setJson] = useState('')
@@ -22,8 +27,8 @@ export function MistlPairing({ runtime }: { runtime: Pick<Runtime, 'getSelf' | '
     })
   }
 
-  return <section class="panel form-stack mistl-pairing" aria-labelledby="mistl-pairing-title" aria-busy={action.busy}>
-    <h2 id="mistl-pairing-title">{t.title}</h2>
+  return <section id="mistl-pairing" class="panel form-stack mistl-pairing" aria-labelledby="mistl-pairing-title" aria-busy={action.busy}>
+    <h2 id="mistl-pairing-title" ref={headingRef} tabIndex={-1}>{t.title}</h2>
     {self.delegation && <div class="form-stack pairing-status">
       <div class="settings-identity"><span>{t.root}</span><CopyDid did={self.id} delegated /></div>
       <p>{t.expires} <DateText at={Date.parse(self.delegation.exp)} /></p>
@@ -42,13 +47,18 @@ export function MistlPairing({ runtime }: { runtime: Pick<Runtime, 'getSelf' | '
       event.preventDefault()
       run(async () => { await pairDidDelegation(code, leaf); setCode('') })
     }}>
+      {!self.delegation && <ol class="pairing-steps">
+        <li>{t.installStep}{' '}<a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer">{getMistl}</a></li>
+        <li>{t.networkStep}</li>
+        <li id="mistl-code-hint">{t.codeHint}</li>
+      </ol>}
       <label>{t.code}
         <input value={code} placeholder="XXXX-XXXX-XXXX-XXXX" autoComplete="off" spellcheck={false} required
           aria-describedby="mistl-code-hint" disabled={action.busy} onInput={event => setCode(event.currentTarget.value)} onBlur={() => {
             const normalized = normalizePairingCode(code)
             if (normalized) setCode(formatPairingCode(normalized))
           }} />
-        <span id="mistl-code-hint" class="muted">{t.codeHint}</span>
+        {self.delegation && <span id="mistl-code-hint" class="muted">{t.codeHint}</span>}
       </label>
       <div><button type="submit" class="primary" disabled={action.busy}>{t.pair}</button></div>
     </ValidatedForm>
