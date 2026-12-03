@@ -14,6 +14,7 @@ import { Avatar } from './components/Avatar'
 import { ProfileLinks } from './components/ProfileLinks'
 import { StatusDialog, StatusMenuButton } from './components/MemberStatus'
 import { CatalogPage } from './components/Catalog'
+import { CatalogLoading } from './components/EmptyCatalog'
 import { GardenPage } from './components/GardenPage'
 import { PlazaPage } from './components/PlazaPage'
 import { PeopleDirectory } from './components/PeoplePage'
@@ -224,7 +225,9 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
       <p>{t.loadingIntro}</p>
       <a class="button" href="#/works">{t.exploreWorks}</a>
     </div>}
-    <p role="status">{t.loading}</p>
+    {route.page === 'garden' || route.page === 'catalog'
+      ? <CatalogLoading startup retry={() => window.location.reload()} />
+      : <p role="status">{t.loading}</p>}
   </div>
   else {
     const catalog = runtime.getCatalog()

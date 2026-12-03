@@ -34,7 +34,9 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
     network: { status: 'joined', peers: 1 }, restore: 'upToDate', approved: false,
   }
   let restoreListener: (view: { status: RestoreStatus }) => void
+  const retryConnection = vi.fn()
   const runtime = {
+    retryConnection,
     getNetwork: () => state.network,
     getSelf: () => ({ id: 'viewer' }),
     getCatalog: () => ({ profiles: new Map(), roles: new Map(state.approved ? [['viewer', 'member']] : []) }),
@@ -46,14 +48,14 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
       subscribe(listener: typeof restoreListener) { restoreListener = listener; return () => {} },
     },
   } as unknown as Runtime
-  const draw = (language: Language = 'en') => {
+  const draw = (language: Language = 'en', currentProjects = projects) => {
     stopVisit ??= initLastVisit()
     act(() => render(<LanguageContext.Provider value={language}>
-      <CatalogPage runtime={runtime} projects={projects} groupFor={() => undefined} trackProject={() => {}}
+      <CatalogPage runtime={runtime} projects={currentProjects} groupFor={() => undefined} trackProject={() => {}}
         impressionsActive={false} initialSearch={initialSearch} publicCatalog />
     </LanguageContext.Provider>, host))
   }
-  return { state, draw, notifyRestore: () => act(() => restoreListener({ status: state.restore })) }
+  return { state, draw, retryConnection, notifyRestore: () => act(() => restoreListener({ status: state.restore })) }
 }
 
 it('shows a spinner until peers connect and the restore completes', () => {
@@ -75,16 +77,39 @@ it('shows a spinner until peers connect and the restore completes', () => {
   expect(host.querySelector('.empty-state')?.textContent).toContain('There are no works yet.')
 })
 
-it('replaces the spinner with recovery guidance after 15 seconds', () => {
+it.each([
+  ['ja', '接続を試みています。接続できる利用者がまだいないか、お使いのネットワークが直接接続を制限している可能性があります。', '再試行'],
+  ['en', 'Still connecting. Other users may be unreachable, or your network may block direct connections.', 'Retry'],
+  ['zh', '仍在连接。暂时无法连接到其他用户，或者你的网络可能阻止直接连接。', '重试'],
+] as const)('offers recovery after 10 seconds in %s and clears it when works arrive', async (language, message, retryLabel) => {
+  const [author] = await identities()
+  const project = await upsert(author, { title: 'Summer game' })
   vi.useFakeTimers()
-  const { state, draw } = setup()
+  const { state, draw, retryConnection } = setup()
   state.network = { status: 'joined', peers: 0 }
-  draw()
-  act(() => { vi.advanceTimersByTime(14_999) })
+  draw(language)
+  const recovery = () => host.querySelector('.catalog-recovery')
+  act(() => { vi.advanceTimersByTime(9_999) })
   expect(host.querySelector('.catalog-spinner')).not.toBeNull()
+  expect(recovery()).toBeNull()
+
   act(() => { vi.advanceTimersByTime(1) })
   expect(host.querySelector('.catalog-spinner')).toBeNull()
-  expect(host.textContent).toContain('Check your connection or reload the page.')
+  expect(host.querySelector('.loading [role="status"]')?.textContent).toBe(message)
+  expect(recovery()?.querySelector('a')?.hash).toBe('#readme')
+  const retry = recovery()!.querySelector('button')!
+  expect(retry.textContent).toBe(retryLabel)
+  act(() => retry.click())
+  expect(retryConnection).toHaveBeenCalledExactlyOnceWith()
+  expect(recovery()).toBeNull()
+  expect(host.querySelector('.catalog-spinner')).not.toBeNull()
+
+  act(() => { vi.advanceTimersByTime(10_000) })
+  expect(recovery()).not.toBeNull()
+  draw(language, deriveCatalog([project], [author.did], Date.now()).projects)
+  expect(host.querySelector('.loading')).toBeNull()
+  expect(recovery()).toBeNull()
+  expect(host.querySelector('.card-title')?.textContent).toBe('Summer game')
 })
 
 it.each([

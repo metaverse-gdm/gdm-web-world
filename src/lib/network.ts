@@ -85,7 +85,7 @@ export function createNetwork(options: Options) {
       disconnect()
     })
   }
-  function disconnect() {
+  function disconnect(retryDelay = 5000) {
     lease?.release()
     lease = undefined
     node = undefined
@@ -96,7 +96,7 @@ export function createNetwork(options: Options) {
     status = 'offline'
     changed()
     clearTimeout(retry)
-    if (!stopped) retry = setTimeout(connect, 5000)
+    if (!stopped) retry = setTimeout(connect, retryDelay)
   }
   const off = subscribeEvent((type, from, payload, room) => {
     if (room !== GLOBAL_ROOM_ID || from === localNodeId() && type === EVENT_RAW) return
@@ -153,6 +153,7 @@ export function createNetwork(options: Options) {
   window.addEventListener('online', connect)
   return {
     start: connect,
+    retry: () => disconnect(0),
     send,
     sendProfile,
     isPeer,

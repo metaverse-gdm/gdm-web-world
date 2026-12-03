@@ -262,6 +262,7 @@ export async function createRuntime() {
     getCatalog: current,
     getProjectReactions: (projectId: string) => projectReactions(current(), projectId, localPerson.get().id),
     getNetwork: () => networkView,
+    retryConnection: network.retry,
     getPresence: presence.get,
     onlineMembers: presence.onlineMembers,
     presence: { setPlaying: presence.setPlaying, startDeveloping: presence.startDeveloping },
