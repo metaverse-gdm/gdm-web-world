@@ -263,7 +263,8 @@ it.each([
   expect(featured.tabIndex).toBe(0)
   featured.focus()
   expect(document.activeElement).toBe(featured)
-  expect(host.querySelector('.loading [role="status"]')).not.toBeNull()
+  expect(host.querySelector('.loading .sr-only[role="status"]')).not.toBeNull()
+  expect(host.querySelectorAll('.catalog-placeholder-grid .work-card')).toHaveLength(6)
   expect(host.querySelector('.garden-hero')).toBeNull()
 
   await act(async () => {
@@ -273,6 +274,30 @@ it.each([
   expect(host.querySelector('.garden-hero h1')).not.toBeNull()
   expect(card().textContent).toBe('Train timetable')
   expect(host.querySelector('.loading')).toBeNull()
+})
+
+it('replaces the Garden placeholders when works arrive from the catalog', async () => {
+  history.replaceState(null, '', '#/')
+  projects = new Map()
+  const { setProjects } = await setup()
+
+  const placeholders = host.querySelector('.garden-works .catalog-placeholder-grid')
+  expect(placeholders?.getAttribute('aria-hidden')).toBe('true')
+  expect(placeholders?.querySelectorAll('.work-card')).toHaveLength(6)
+  expect(host.querySelector('.garden-works .sr-only[role="status"]')?.textContent).toContain('loading the catalog')
+
+  setProjects(new Map([[PROJECT_ID, project]]))
+  expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()
+  expect(card().textContent).toBe('Train timetable')
+})
+
+it('renders static placeholders when reduced motion is preferred', async () => {
+  projects = new Map()
+  await setup()
+
+  const placeholders = host.querySelector('.catalog-placeholder-grid')
+  expect(placeholders).not.toBeNull()
+  expect(placeholders?.classList.contains('catalog-placeholder-grid--animated')).toBe(false)
 })
 
 it('shows saved works and a syncing status before peers connect', async () => {

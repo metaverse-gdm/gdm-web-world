@@ -58,22 +58,22 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
   return { state, draw, retryConnection, notifyRestore: () => act(() => restoreListener({ status: state.restore })) }
 }
 
-it('shows a spinner until peers connect and the restore completes', () => {
+it('shows placeholders until peers connect and the restore completes', () => {
   const { state, draw, notifyRestore } = setup()
   state.network = { status: 'joining', peers: 0 }
   draw()
-  expect(host.querySelector('.catalog-spinner')).not.toBeNull()
+  expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
   expect(host.textContent).toContain('Connecting to other users and loading the catalog…')
 
   state.restore = 'restoring'
   notifyRestore()
   state.network = { status: 'joined', peers: 1 }
   draw()
-  expect(host.querySelector('.catalog-spinner')).not.toBeNull()
+  expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
 
   state.restore = 'restored'
   notifyRestore()
-  expect(host.querySelector('.catalog-spinner')).toBeNull()
+  expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()
   expect(host.querySelector('.empty-state')?.textContent).toContain('There are no works yet.')
 })
 
@@ -90,11 +90,12 @@ it.each([
   draw(language)
   const recovery = () => host.querySelector('.catalog-recovery')
   act(() => { vi.advanceTimersByTime(9_999) })
-  expect(host.querySelector('.catalog-spinner')).not.toBeNull()
+  expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
   expect(recovery()).toBeNull()
 
   act(() => { vi.advanceTimersByTime(1) })
-  expect(host.querySelector('.catalog-spinner')).toBeNull()
+  expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
+  expect(host.querySelector('.catalog-placeholder-grid--animated')).toBeNull()
   expect(host.querySelector('.loading [role="status"]')?.textContent).toBe(message)
   expect(recovery()?.querySelector('a')?.hash).toBe('#readme')
   const retry = recovery()!.querySelector('button')!
@@ -102,7 +103,7 @@ it.each([
   act(() => retry.click())
   expect(retryConnection).toHaveBeenCalledExactlyOnceWith()
   expect(recovery()).toBeNull()
-  expect(host.querySelector('.catalog-spinner')).not.toBeNull()
+  expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
 
   act(() => { vi.advanceTimersByTime(10_000) })
   expect(recovery()).not.toBeNull()

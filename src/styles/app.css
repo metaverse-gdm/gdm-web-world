@@ -480,19 +480,19 @@ main:focus { outline: none; box-shadow: none; }
 .loading-intro { display: grid; justify-items: center; gap: 8px; margin-bottom: 16px; color: var(--text); }
 .empty-state > :is(button, a) { margin-top: 8px; }
 .catalog-recovery { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; margin-top: 8px; }
-.catalog-spinner {
-  display: inline-block;
-  width: 1em;
-  height: 1em;
-  margin-inline-end: .5em;
-  vertical-align: -.15em;
-  border: 2px solid currentColor;
-  border-inline-end-color: transparent;
-  border-radius: 50%;
+.loading.catalog-loading { padding-block: 0; }
+.catalog-placeholder-grid { pointer-events: none; }
+.catalog-placeholder-grid .work-content { gap: 12px; }
+.catalog-placeholder-grid .work-content span {
+  width: 80%; height: 12px; border-radius: 6px; background-color: var(--line);
 }
+.catalog-placeholder-grid .work-content span:first-child { width: 60%; height: 18px; }
+.catalog-placeholder-grid .work-content span:last-child { width: 40%; }
 @media (prefers-reduced-motion: no-preference) {
-  .catalog-spinner { animation: catalog-spin .8s linear infinite; }
-  @keyframes catalog-spin { to { transform: rotate(1turn); } }
+  .catalog-placeholder-grid--animated :is(.thumbnail, .work-content span) {
+    animation: catalog-placeholder-pulse 1.6s ease-in-out infinite alternate;
+  }
+  @keyframes catalog-placeholder-pulse { to { opacity: .45; } }
 }
 
 .work-grid {
