@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { getPreviousVisit, initLastVisit } from './lastVisit'
+import { getPreviousVisit, initLastVisit, isNewSinceVisit } from './lastVisit'
 
 const key = 'gdm-world:last-visit:v1'
 let stop: (() => void) | undefined
@@ -63,4 +63,13 @@ it('works without available storage', () => {
   stop = initLastVisit()
   expect(getPreviousVisit()).toBeUndefined()
   expect(() => vi.advanceTimersByTime(60_000)).not.toThrow()
+})
+
+it('marks only valid creation times strictly after a known previous visit', () => {
+  expect(isNewSinceVisit(51, 50)).toBe(true)
+  expect(isNewSinceVisit(50, 50)).toBe(false)
+  expect(isNewSinceVisit(49, 50)).toBe(false)
+  expect(isNewSinceVisit(51, undefined)).toBe(false)
+  expect(isNewSinceVisit(NaN, 50)).toBe(false)
+  expect(isNewSinceVisit(Infinity, 50)).toBe(false)
 })

@@ -7,6 +7,10 @@ export function getPreviousVisit(): number | undefined {
   return previousVisit
 }
 
+export function isNewSinceVisit(createdAt: number, lastVisit: number | undefined): boolean {
+  return lastVisit !== undefined && Number.isFinite(createdAt) && createdAt > lastVisit
+}
+
 /** Snapshot the previous visit once per app session, then checkpoint this one.
  * Cleanup is useful for tests and app teardown. Storage is best effort. */
 export function initLastVisit(): () => void {

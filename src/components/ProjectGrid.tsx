@@ -19,6 +19,7 @@ export const MESSAGE_HOVER_MS = 80
 
 interface GridProps {
   projects: ProjectRecord[]
+  newProjects?: ReadonlySet<string>
   order: string
   label: string
   groupFor(project: ProjectRecord): GroupView | undefined
@@ -116,11 +117,12 @@ export class ProjectGrid extends Component<GridProps, { finePointer: boolean; ce
     this.hasShown = true
   }
 
-  render({ projects, label, groupFor, trackProject, runtime, impressionsActive }: GridProps) {
+  render({ projects, newProjects, label, groupFor, trackProject, runtime, impressionsActive }: GridProps) {
     const reviews = runtime.getCatalog().reviews
     return <ul class="work-grid" aria-label={label} hidden={!projects.length} data-ambient-enabled={impressionsActive}
       data-ambient-size={runtime.preferences.get().ambientSize?.value ?? DEFAULT_AMBIENT_SIZE} ref={this.grid}>
       {projects.map(project => <ProjectGridItem key={project.projectId} project={project}
+        isNew={newProjects?.has(project.projectId)}
         hoverEnabled={impressionsActive && this.state.finePointer}
         mobileActive={impressionsActive && !this.state.finePointer && this.state.centeredProject === project.projectId}
         reviews={reviews?.get(project.projectId)}

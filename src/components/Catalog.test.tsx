@@ -3,21 +3,27 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LanguageContext } from '../i18n'
 import { deriveCatalog } from '../lib/catalogStore'
+import { initLastVisit } from '../lib/lastVisit'
+import type { Language } from '../lib/languages'
 import type { NetworkView } from '../lib/network'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { identities, upsert } from '../test/fixtures'
 import { CatalogPage } from './Catalog'
 
-vi.mock('./ProjectGrid', () => ({
-  ProjectGrid: ({ projects }: { projects: ProjectRecord[] }) => <ul>{projects.map(project => <li key={project.projectId}>{project.title}</li>)}</ul>,
-}))
-
+const visitKey = 'gdm-world:last-visit:v1'
 let host: HTMLDivElement
-beforeEach(() => { host = document.body.appendChild(document.createElement('div')) })
+let stopVisit: (() => void) | undefined
+beforeEach(() => {
+  localStorage.removeItem(visitKey)
+  host = document.body.appendChild(document.createElement('div'))
+})
 afterEach(() => {
   act(() => render(null, host))
   host.remove()
+  stopVisit?.()
+  stopVisit = undefined
+  localStorage.removeItem(visitKey)
   vi.useRealTimers()
 })
 
@@ -31,16 +37,22 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
   const runtime = {
     getNetwork: () => state.network,
     getSelf: () => ({ id: 'viewer' }),
-    getCatalog: () => ({ roles: new Map(state.approved ? [['viewer', 'member']] : []) }),
+    getCatalog: () => ({ profiles: new Map(), roles: new Map(state.approved ? [['viewer', 'member']] : []) }),
+    displayNameFor: () => 'Author',
+    getProjectReactions: () => [],
+    preferences: { get: () => ({}), getFavorites: () => new Set() },
     scopeVault: {
       getView: () => ({ status: state.restore }),
       subscribe(listener: typeof restoreListener) { restoreListener = listener; return () => {} },
     },
   } as unknown as Runtime
-  const draw = () => act(() => render(<LanguageContext.Provider value="en">
-    <CatalogPage runtime={runtime} projects={projects} groupFor={() => undefined} trackProject={() => {}}
-      impressionsActive={false} initialSearch={initialSearch} publicCatalog />
-  </LanguageContext.Provider>, host))
+  const draw = (language: Language = 'en') => {
+    stopVisit ??= initLastVisit()
+    act(() => render(<LanguageContext.Provider value={language}>
+      <CatalogPage runtime={runtime} projects={projects} groupFor={() => undefined} trackProject={() => {}}
+        impressionsActive={false} initialSearch={initialSearch} publicCatalog />
+    </LanguageContext.Provider>, host))
+  }
   return { state, draw, notifyRestore: () => act(() => restoreListener({ status: state.restore })) }
 }
 
@@ -110,4 +122,24 @@ it('shows no matches and clears the search, tag, and recruiting-only filters', a
   expect(tag.textContent).toContain('All tags')
   expect(recruiting.checked).toBe(false)
   expect(host.textContent).toContain('Summer game')
+})
+
+it.each([
+  ['ja', '新着', '新着 1 件'],
+  ['en', 'New', '1 new work'],
+  ['zh', '新增', '1 个新增作品'],
+] as const)('marks only works created since the previous visit in %s', async (language, badge, count) => {
+  const [author] = await identities()
+  const older = await upsert(author, { title: 'Older work', createdAt: 20, updatedAt: 60 })
+  const newer = await upsert(author, { title: 'Recent work', projectId: crypto.randomUUID(), createdAt: 50, updatedAt: 50 })
+  localStorage.setItem(visitKey, '40')
+  const { draw } = setup(deriveCatalog([older, newer], [author.did], Date.now()).projects)
+  draw(language)
+
+  expect(host.querySelector('.catalog-toolbar')?.textContent).toContain(count)
+  expect(host.querySelectorAll('.new-work-badge')).toHaveLength(1)
+  const marker = host.querySelector('.new-work-badge')
+  expect(marker?.closest('article')?.querySelector('h2')?.textContent).toBe('Recent work')
+  expect(marker?.textContent).toBe(badge)
+  expect(marker?.closest('[aria-hidden="true"], [hidden], [inert]')).toBeNull()
 })

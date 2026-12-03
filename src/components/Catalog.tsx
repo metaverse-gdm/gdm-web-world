@@ -1,5 +1,6 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
+import { getPreviousVisit, isNewSinceVisit } from '../lib/lastVisit'
 import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
@@ -28,6 +29,10 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const [sort, setSort] = useState<'createdAt' | 'updatedAt'>(() => params.get('sort') === 'createdAt' ? 'createdAt' : 'updatedAt')
   const [kind, setKind] = useState<KindFilter>('all')
   const entries = useMemo(() => [...projects.values()], [projects])
+  const lastVisit = publicCatalog ? getPreviousVisit() : undefined
+  const newProjects = useMemo(() => lastVisit === undefined ? undefined : new Set(
+    entries.filter(project => isNewSinceVisit(project.createdAt, lastVisit)).map(project => project.projectId),
+  ), [entries, lastVisit])
   const tags = useMemo(() => [...new Set(entries.flatMap(project => project.tags))].sort((a, b) => a.localeCompare(b, locale)), [entries, locale])
   const tagOptions = useMemo(() => [{ value: '', label: t.allTags }, ...tags.map(value => ({ value, label: value }))], [tags, t.allTags])
   const activeTag = tags.includes(tag) ? tag : ''
@@ -62,6 +67,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   return <>
     <div class="catalog-toolbar">
       <ProjectKindTabs value={kind} onChange={setKind} />
+      {newProjects && <span class="muted">{t.newWorkCount(newProjects.size)}</span>}
       {active && !catalogEmpty && <span class="muted">{t.results(shown.length)}</span>}
       <button ref={toggle} type="button" class="icon-button filter-toggle" aria-label={open ? t.hideFilters : t.showFilters}
         data-tooltip={open ? t.hideFilters : t.showFilters} aria-expanded={open} aria-controls={filterId}
@@ -91,7 +97,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
       </div>
     </div>
     {!catalogEmpty && <span class="sr-only" role="status">{t.results(shown.length)}</span>}
-    <ProjectGrid projects={shown} order={order} label={label ?? t.catalog} groupFor={groupFor}
+    <ProjectGrid projects={shown} newProjects={newProjects} order={order} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject} impressionsActive={impressionsActive} runtime={runtime} />
     {catalogEmpty && <EmptyCatalog runtime={runtime} />}
     {!catalogEmpty && shown.length === 0 && (entries.length === 0
