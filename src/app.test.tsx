@@ -1548,6 +1548,22 @@ it('shows the plaza empty state and an exit when WebGL2 is unavailable and there
   await vi.waitFor(() => expect(host.querySelector('.garden-hero')).toBeTruthy())
 })
 
+it('skips the page entrance animation in both directions between the garden and plaza', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  history.replaceState(null, '', '#/')
+  await setup()
+  const skipsEntrance = () => host.querySelector('.route-view')!.classList.contains('route-view--garden-plaza')
+  expect(skipsEntrance()).toBe(false)
+
+  act(() => host.querySelector<HTMLAnchorElement>('.garden-hero a[href="#/plaza"]')!.click())
+  await vi.waitFor(expectPlazaFallback)
+  expect(skipsEntrance()).toBe(true)
+
+  act(() => host.querySelector<HTMLAnchorElement>('.plaza-back')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.garden-hero')).toBeTruthy())
+  expect(skipsEntrance()).toBe(true)
+})
+
 it('switches to participant links and recovers focus after the active WebGL2 context is lost', async () => {
   stubPlazaCanvas()
   history.replaceState(null, '', '#/plaza')

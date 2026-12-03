@@ -63,34 +63,39 @@ export function plazaLink(event: TargetedMouseEvent<HTMLAnchorElement>) {
   const hash = event.currentTarget.hash
   if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   event.preventDefault()
-  document.documentElement.dataset.plazaTransition = ''
   const navigate = () => flushSync(() => {
     history.pushState(null, '', hash)
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   })
-  const finish = () => { delete document.documentElement.dataset.plazaTransition }
   try {
     const transition = document.startViewTransition(navigate)
     void transition.ready.catch(() => { /* A skipped snapshot still navigates. */ })
-    void transition.finished.then(finish, finish)
+    void transition.finished.catch(() => { /* The route update can reject. */ })
   } catch {
-    finish()
     navigate()
   }
 }
 
 export function useHashRoute() {
-  const [route, setRoute] = useState(() => readRoute(location.hash))
+  const [navigation, setNavigation] = useState(() => ({
+    route: readRoute(location.hash),
+    betweenGardenAndPlaza: false,
+  }))
   useLayoutEffect(() => {
     let previous = readRoute(location.hash)
     function changed() {
       const next = readRoute(location.hash)
       if (!isCatalogRoute(previous) || !isCatalogRoute(next)) window.scrollTo(0, 0)
+      const previousPage = previous.page
       previous = next
-      setRoute(next)
+      setNavigation(current => ({
+        route: next,
+        betweenGardenAndPlaza: previousPage === next.page ? current.betweenGardenAndPlaza
+          : (previousPage === 'garden' && next.page === 'plaza') || (previousPage === 'plaza' && next.page === 'garden'),
+      }))
     }
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
   }, [])
-  return route
+  return navigation
 }

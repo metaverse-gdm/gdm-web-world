@@ -165,9 +165,10 @@ function Header({ runtime, page, lang, setLang, sound }: {
   </header>
 }
 
-function AppShell({ route, runtime, failed, lang, setLang }: {
-  route: ReturnType<typeof useHashRoute>; runtime?: Runtime; failed: boolean; lang: Language; setLang(language: Language): void
+function AppShell({ navigation, runtime, failed, lang, setLang }: {
+  navigation: ReturnType<typeof useHashRoute>; runtime?: Runtime; failed: boolean; lang: Language; setLang(language: Language): void
 }) {
+  const { route, betweenGardenAndPlaza } = navigation
   const t = useMessages()
   const [soundPreferences] = useState(createLocalPreferences)
   const [soundEnabled, setSoundEnabled] = useState(() => soundPreferences.get().soundEnabled?.value ?? true)
@@ -282,7 +283,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
     }}>{t.skip}</a>
     <Header runtime={runtime} page={navPage} lang={lang} setLang={setLang} sound={sound} />
     <main id="main-content" tabIndex={-1} class="site-shell" ref={main}>
-      <div class="route-view" key={routeKey}>{content}</div>
+      <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={routeKey}>{content}</div>
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
       project={project} runtime={runtime} failed={failed} onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}
@@ -300,7 +301,7 @@ function AppShell({ route, runtime, failed, lang, setLang }: {
 }
 
 export function App() {
-  const route = useHashRoute()
+  const navigation = useHashRoute()
   const [lang, setLang] = useState(getInitialLanguage)
   const [runtime, setRuntime] = useState<Runtime>()
   const [failed, setFailed] = useState(false)
@@ -330,6 +331,6 @@ export function App() {
   }, [])
 
   return <LanguageContext.Provider value={lang}>
-    <AppShell route={route} runtime={runtime} failed={failed} lang={lang} setLang={setLang} />
+    <AppShell navigation={navigation} runtime={runtime} failed={failed} lang={lang} setLang={setLang} />
   </LanguageContext.Provider>
 }

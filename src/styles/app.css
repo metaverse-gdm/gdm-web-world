@@ -1427,10 +1427,10 @@ main:has(.garden-page) { width: min(100% - 32px, 1360px); }
 }
 
 /* 3D garden plaza */
-.garden-hero { view-transition-name: garden-plaza; }
+.garden-hero, .plaza-page { view-transition-name: garden-plaza; }
 .garden-hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .garden-hero-actions .button { white-space: nowrap; }
-:root[data-plaza-transition] .route-view { animation: none; }
+.route-view.route-view--garden-plaza { animation: none; }
 ::view-transition-group(garden-plaza) { animation-duration: 420ms; animation-timing-function: var(--ease-out); }
 
 main:has(.plaza-page) { width: 100%; padding: 0; }
@@ -1442,7 +1442,7 @@ main:has(.plaza-page) ~ .site-footer { display: none; }
 .plaza-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%; display: block;
   background: radial-gradient(ellipse at 50% 80%, var(--rose-soft), var(--aurora-pearl));
-  touch-action: none; cursor: grab; view-transition-name: garden-plaza;
+  touch-action: none; cursor: grab;
 }
 .plaza-canvas:active { cursor: grabbing; }
 .plaza-canvas:focus-visible { outline-offset: -4px; }
