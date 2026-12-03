@@ -67,7 +67,9 @@ it('renders the garden, activity-ordered members, six works and linked notices; 
   expect(host.querySelector('.garden-presence-chip')?.getAttribute('href')).toBe(`#/u/${reviewer.did}`)
   expect(host.querySelectorAll('.garden-member-row li')).toHaveLength(4)
   expect(host.querySelector('.garden-member-row .garden-member-name')?.textContent).toBe('楓')
-  expect(host.querySelectorAll('.work-grid > li')).toHaveLength(6)
+  expect(host.querySelector('.garden-hero a[href^="http"]')).toBeNull()
+  expect([...host.querySelectorAll('.garden-works .work-grid > li .card-title')].map(card => card.textContent))
+    .toEqual(['art 6', 'tool 5', 'game 4', 'uncategorized 3', 'art 2', 'tool 1'])
   expect(host.querySelector('.garden-all-works')?.getAttribute('href')).toBe('#/works')
   expect(host.querySelector('.garden-news h2')?.textContent).toBe('庭園からのお便り')
   expect(host.querySelector('.garden-narration p')?.textContent).toBe('ようこそ！庭園をのぞいてみよう')
@@ -85,25 +87,14 @@ it('renders the garden, activity-ordered members, six works and linked notices; 
   expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)
 })
 
-it.each([
-  ['ja', 'TC Papers でサンプル論文を開く', 'サンプル論文を開いて、研究の流れを図でたどれます。'],
-  ['en', 'Open sample in TC Papers', 'Open a sample paper and trace the research in a diagram.'],
-  ['zh', '在 TC Papers 中打开示例论文', '打开一篇示例论文，通过图解了解研究过程。'],
-] as const)('renders the %s featured app cards while the catalog is syncing', async (language, action, description) => {
+it('shows catalog placeholders without external app launch links while syncing', async () => {
   const { host, runtime, catalog } = await setup(true)
   catalog.projects.clear()
   vi.spyOn(runtime, 'getNetwork').mockReturnValue({ ...runtime.getNetwork(), peers: 0 })
-  act(() => render(<LanguageContext.Provider value={language}><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
 
-  expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
-  const links = [...host.querySelectorAll<HTMLAnchorElement>('.garden-hero .featured-apps li a')]
-  expect(links.map(link => link.textContent)).toEqual([action])
-  for (const link of links) {
-    expect(link.protocol).toBe('https:')
-    expect(link.target).toBe('_blank')
-    expect(link.relList.contains('noopener')).toBe(true)
-    expect(document.getElementById(link.getAttribute('aria-describedby')!)?.textContent).toBe(description)
-  }
+  expect(host.querySelector('.garden-works .catalog-placeholder-grid')).not.toBeNull()
+  expect(host.querySelector('.garden-hero a[href^="http"]')).toBeNull()
 })
 
 it('shares category filters between garden and catalog and keeps unclassified works in All', async () => {
