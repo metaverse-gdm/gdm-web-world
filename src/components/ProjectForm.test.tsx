@@ -2,7 +2,8 @@ import { render } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { LanguageContext } from '../i18n'
+import { LanguageContext, languages, messages } from '../i18n'
+import type { Language } from '../i18n'
 import { emptyLlmConfig, saveLlmConfig } from '@tik-choco/mistai/llm-config'
 import { createLocalPreferences, emptyDraft } from '../lib/localPreferences'
 import type { Draft } from '../lib/localPreferences'
@@ -63,7 +64,7 @@ it.each([
   expect(host.querySelector('form')).toBeNull()
 })
 
-function setup(project?: ProjectRecord, draft?: Draft) {
+function setup(project?: ProjectRecord, draft?: Draft, language: Language = 'en') {
   const preferences = createLocalPreferences()
   if (draft) preferences.setDraft(project?.projectId ?? 'new', draft)
   const saveProject = vi.fn<Runtime['saveProject']>(async () => PROJECT_ID)
@@ -76,7 +77,7 @@ function setup(project?: ProjectRecord, draft?: Draft) {
   function Harness() {
     const [, refresh] = useState(0)
     useEffect(() => preferences.subscribe(() => refresh(n => n + 1)), [])
-    return <LanguageContext.Provider value="en"><ProjectForm runtime={runtime} project={project} /></LanguageContext.Provider>
+    return <LanguageContext.Provider value={language}><ProjectForm runtime={runtime} project={project} /></LanguageContext.Provider>
   }
   act(() => render(<Harness />, host))
   return { preferences, saveProject, startDeveloping, stopDeveloping }
@@ -330,6 +331,18 @@ it('commits a focused tag on blur when moving to another section, without losing
   expect(sectionPanel('basic').querySelector('.tag-chip > span')?.textContent).toBe('Blur tag')
 })
 
+it('explains the tag limit and keeps the existing cap', async () => {
+  const { saveProject } = setup(undefined, { ...emptyDraft(), title: 'Title', summary: 'Summary' })
+  const tags = Array.from({ length: LIMITS.tags + 1 }, (_, i) => `Tag ${i}`)
+  type('.tag-input input', tags.join(','))
+  const input = host.querySelector<HTMLInputElement>('.tag-input input')!
+  expect(input.readOnly).toBe(true)
+  expect(input.getAttribute('aria-describedby')?.split(' ').map(id => document.getElementById(id)?.textContent))
+    .toContain(messages.en.tagLimitReached(LIMITS.tags))
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tags: tags.slice(0, LIMITS.tags) }), undefined)
+})
+
 it('marks all invalid sections and reveals and focuses the first invalid field in section order', async () => {
   const { saveProject } = setup()
   type('input[type="url"]', 'invalid')
@@ -424,7 +437,35 @@ it('still rejects a malformed URL when one is entered', async () => {
   type('input[type="url"]', 'not a URL')
   await submit()
   expect(saveProject).not.toHaveBeenCalled()
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Enter a valid URL.')
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(messages.en.invalidProjectLink(messages.en.projectUrl))
+})
+
+it.each(languages)('shows both required messages inline in %s and focuses the title', async language => {
+  const { saveProject } = setup(undefined, { ...emptyDraft(), lang: 'en' }, language)
+  const t = messages[language]
+  openSection('links')
+  await submit()
+  const title = host.querySelector<HTMLInputElement>(activePanel + ' input')!
+  const summary = host.querySelector<HTMLTextAreaElement>(activePanel + ' textarea')!
+  expect(saveProject).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(title)
+  for (const [field, label] of [[title, t.title], [summary, t.summary]] as const) {
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(field.parentElement?.querySelector('[role="alert"]')?.textContent).toBe(t.missingPostField('English', label))
+    expect(field.parentElement?.querySelector('[role="alert"]')?.id).toBe(field.getAttribute('aria-describedby'))
+  }
+})
+
+it.each(languages)('shows the gallery URL HTTPS requirement inline in %s', async language => {
+  const { saveProject } = setup(undefined, { ...emptyDraft(), title: 'Game', summary: 'Summary' }, language)
+  type('.media-editor-url input', 'http://example.com/cover.png')
+  openSection('links')
+  await submit()
+  const input = host.querySelector<HTMLInputElement>('.media-editor-url input')!
+  expect(saveProject).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(input)
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe(messages[language].invalidMediaUrl)
 })
 
 it('allows editing a project without a URL and removing an existing URL', async () => {

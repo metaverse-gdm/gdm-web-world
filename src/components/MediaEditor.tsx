@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { useMessages } from '../i18n'
+import { actionError, messages, useMessages } from '../i18n'
 import { useAction } from '../hooks/useAction'
 import { describeMedia, mediaKey, providerNames } from '../lib/media'
-import { loadMediaImage, loadThumbnail, saveMediaImage, saveThumbnail } from '../lib/thumbnails'
+import { ImageUploadValidationError, loadMediaImage, loadThumbnail, MAX_IMAGE_UPLOAD_MB, saveMediaImage, saveThumbnail } from '../lib/thumbnails'
 import { isHttpUrl, isHttpsUrl, LIMITS } from '../lib/wires'
 import type { MediaItem } from '../lib/wires'
 import { ErrorText } from './common'
@@ -77,7 +77,13 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
   const [urlError, setUrlError] = useState<UrlError>()
   const [duplicateImage, setDuplicateImage] = useState(false)
   const [progress, setProgress] = useState({ done: 0, total: 0 })
-  const upload = useAction()
+  const upload = useAction((error, language) => {
+    const copy = messages[language]
+    if (error instanceof ImageUploadValidationError) {
+      return error.reason === 'size' ? copy.mediaUploadSize(MAX_IMAGE_UPLOAD_MB) : copy.mediaUploadFormat
+    }
+    return copy.mediaUploadError(actionError(error, language))
+  })
   const uploading = useRef(false)
   const mounted = useRef(true)
   const latestItems = useRef(items)
@@ -88,7 +94,8 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
   const full = items.length >= LIMITS.media
   const locked = disabled || upload.busy
   const pending = !!url.trim()
-  const pendingWarning = pending && showPendingUrlWarning
+  const displayedUrlError = urlError ?? (pending && showPendingUrlWarning && !isHttpsUrl(url.trim()) ? 'invalidMediaUrl' : undefined)
+  const pendingWarning = pending && showPendingUrlWarning && !displayedUrlError
 
   useLayoutEffect(() => {
     mounted.current = true
@@ -211,8 +218,8 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
     </div>
     <div class="media-editor-url">
       <label><span class="field-label"><Icon name="link" />{t.mediaUrl}</span><input ref={input} type="text" inputMode="url" placeholder="https://" maxLength={LIMITS.url}
-        value={url} disabled={locked || full} aria-invalid={urlError || pendingWarning ? true : undefined}
-        aria-describedby={[urlError ? `${id}-url-error` : '', pendingWarning ? `${id}-url-pending` : ''].filter(Boolean).join(' ') || undefined}
+        value={url} disabled={locked || full} aria-invalid={displayedUrlError || pendingWarning ? true : undefined}
+        aria-describedby={[displayedUrlError ? `${id}-url-error` : '', pendingWarning ? `${id}-url-pending` : ''].filter(Boolean).join(' ') || undefined}
         onInput={event => editUrl(event.currentTarget.value)}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.isComposing) return
@@ -220,15 +227,15 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
           addUrl()
         }} /></label>
       <button type="button" disabled={locked || full} onClick={addUrl}><Icon name="plus" />{t.addMedia}</button>
-      {urlError && <p id={`${id}-url-error`} class="error" role="alert">{t[urlError]}</p>}
+      {displayedUrlError && <p id={`${id}-url-error`} class="error" role="alert">{t[displayedUrlError]}</p>}
       {pending && <div class="media-url-pending row-between">
         {pendingWarning && <p id={`${id}-url-pending`} class="error" role="alert">{t.projectForm.mediaPending}</p>}
         <button type="button" class="media-editor-discard" disabled={locked} onClick={() => { editUrl(''); input.current?.focus() }}><Icon name="close" />{t.projectForm.discard}</button>
       </div>}
     </div>
-    <FilePicker choose={t.chooseImages} hint={t.dropImages} accept={imageTypes} multiple disabled={locked || full} onPickMany={saveImages} />
+    <FilePicker choose={t.chooseImages} hint={t.dropImages} accept={imageTypes} multiple disabled={locked || full}
+      error={upload.error} onPickMany={saveImages} />
     {upload.busy && <p class="muted" role="status">{t.savingImages(progress.done, progress.total)}</p>}
-    <ErrorText message={upload.error} />
     <ErrorText message={duplicateImage ? t.duplicateMedia : ''} />
     {full && <p class="muted" role="status">{t.mediaFull(LIMITS.media)}</p>}
     {items.length === 0 && isHttpUrl(autoPreviewUrl) && <div class="media-editor-empty">

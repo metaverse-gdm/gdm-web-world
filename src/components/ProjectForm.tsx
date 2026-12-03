@@ -78,7 +78,7 @@ type TextIssue = { language: Language; field: 'title' | 'summary' }
 const sections = ['basic', 'media', 'links', 'recruitment'] as const
 const sectionIcons = { basic: 'edit', media: 'image', links: 'link', recruitment: 'users' } as const
 type Section = typeof sections[number]
-const linkFields = ['url', 'gameUrl', 'repoUrl', 'bgmUrl'] as const
+const linkFields = ['bgmUrl', 'url', 'gameUrl', 'repoUrl'] as const
 type LinkField = typeof linkFields[number]
 const invalidLink = (draft: Draft, field: LinkField) => {
   const value = draft[field]?.trim()
@@ -242,10 +242,10 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const currentText = textFor(draft, primary, tab)
   const highlightCount = splitHighlights(draft.highlights ?? '').length
   const highlightCountId = `${ids}-highlights-count`
-  const textIssueId = ids + '-text-error'
   const automatic = autoUrl && autoPreview === autoUrl ? autoPreview : undefined
   const issues = validated ? textIssues(draftToFields(draft, primary), primary) : []
-  const issue = issues.find(entry => entry.language === tab)
+  const missingText = (field: TextIssue['field']) => issues.some(entry => entry.language === tab && entry.field === field)
+  const textIssueId = (field: TextIssue['field']) => panelId(tab) + '-' + field + '-error'
   const required = tab === primary || hasText(currentText)
   function languageStatus(language: Language): LanguageStatus {
     const text = textFor(draft, primary, language)
@@ -356,16 +356,19 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
             {languages.map(language => <div key={language} role="tabpanel" id={panelId(language)}
               aria-labelledby={tabId(language)} hidden={language !== tab}>
               {language === tab && <div class="form-stack post-language-fields">
-                {issue?.language === tab && <p id={textIssueId} class="error" role="alert">{t.missingPostField(languageNames[tab], t[issue.field])}</p>}
                 <div class="field-label muted"><span><span class="required-mark" aria-hidden="true">*</span> {required ? t.projectForm.required : t.projectForm.optionalRequired}</span><InfoHint>{t.projectForm.requiredHint}</InfoHint></div>
                 <label><span class="field-label"><Icon name="text" />{t.title}<span class="required-mark" aria-hidden="true">*</span></span><input id={panelId(tab) + '-title'} lang={documentLanguages[tab]} maxLength={LIMITS.title} required={required}
-                  aria-invalid={issue?.language === tab && issue.field === 'title' || undefined}
-                  aria-describedby={issue?.language === tab && issue.field === 'title' ? textIssueId : undefined}
-                  value={currentText.title} onInput={e => editText('title', e.currentTarget.value)} /></label>
+                  aria-invalid={missingText('title') || undefined}
+                  aria-describedby={missingText('title') ? textIssueId('title') : undefined}
+                  value={currentText.title} onInput={e => editText('title', e.currentTarget.value)} />
+                  {missingText('title') && <small id={textIssueId('title')} class="error" role="alert">{t.missingPostField(languageNames[tab], t.title)}</small>}
+                </label>
                 <label><span class="field-label"><Icon name="alignLeft" />{t.summary}<span class="required-mark" aria-hidden="true">*</span></span><textarea ref={summaryTextarea} class="project-summary-textarea" id={panelId(tab) + '-summary'} lang={documentLanguages[tab]} rows={2} maxLength={LIMITS.summary} required={required}
-                  aria-invalid={issue?.language === tab && issue.field === 'summary' || undefined}
-                  aria-describedby={issue?.language === tab && issue.field === 'summary' ? textIssueId : undefined}
-                  value={currentText.summary} onInput={e => editText('summary', e.currentTarget.value)} /></label>
+                  aria-invalid={missingText('summary') || undefined}
+                  aria-describedby={missingText('summary') ? textIssueId('summary') : undefined}
+                  value={currentText.summary} onInput={e => editText('summary', e.currentTarget.value)} />
+                  {missingText('summary') && <small id={textIssueId('summary')} class="error" role="alert">{t.missingPostField(languageNames[tab], t.summary)}</small>}
+                </label>
                 <div class="project-description-field">
                   <div class="row-between"><div class="field-label"><label for={`${panelId(tab)}-description`}><span class="field-label"><Icon name="alignLeft" />{t.projectForm.description}</span></label><InfoHint>{t.projectForm.markdown}</InfoHint></div>
                     <span class="muted text-count" id={`${panelId(tab)}-count`}>{currentText.description.length}/{LIMITS.description}</span></div>
@@ -385,7 +388,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
             </div>
           </div>
           <TagInput tags={mergeTags([], draft.tags)} pending={pendingTag} onPendingChange={setPendingTag}
-            placeholder={t.projectForm.addTag} hint={t.projectForm.tagHint} labelIcon="tag"
+            placeholder={t.projectForm.addTag} hint={t.projectForm.tagHint} limitMessage={t.tagLimitReached(LIMITS.tags)} labelIcon="tag"
             onChange={tags => update({ tags: tags.join(', ') })} />
           <div class="project-description-field project-highlights">
             <div class="row-between">
@@ -419,7 +422,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
                 value={draft.bgmUrl ?? ''} onInput={event => update({ bgmUrl: event.currentTarget.value || undefined })} />
               <BgmPreview key={draft.bgmUrl?.trim()} url={draft.bgmUrl?.trim()} active={section === 'media' && !previewing} />
             </div>
-            {validated && invalidLinks.includes('bgmUrl') && <small id={linkId('bgmUrl') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}
+            {validated && invalidLinks.includes('bgmUrl') && <small id={linkId('bgmUrl') + '-error'} class="error" role="alert">{t.invalidProjectLink(t.bgm)}</small>}
           </div>
         </div>
         <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('links')}
@@ -432,7 +435,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
                 aria-invalid={validated && invalidLinks.includes('url') || undefined}
                 aria-describedby={validated && invalidLinks.includes('url') ? linkId('url') + '-error' : undefined}
                 value={draft.url} onInput={e => update({ url: e.currentTarget.value })} />
-              {validated && invalidLinks.includes('url') && <small id={linkId('url') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}
+              {validated && invalidLinks.includes('url') && <small id={linkId('url') + '-error'} class="error" role="alert">{t.invalidProjectLink(t.projectUrl)}</small>}
             </div>
             <div class="project-description-field">
               <div class="field-label"><label for={linkId('gameUrl')}><span class="field-label"><Icon name="play" />{t.gameUrl}</span></label>
@@ -443,13 +446,13 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
                 aria-invalid={validated && invalidLinks.includes('gameUrl') || undefined}
                 aria-describedby={validated && invalidLinks.includes('gameUrl') ? linkId('gameUrl') + '-error' : undefined}
                 value={draft.gameUrl ?? ''} onInput={e => update({ gameUrl: e.currentTarget.value })} />
-              {validated && invalidLinks.includes('gameUrl') && <small id={linkId('gameUrl') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}
+              {validated && invalidLinks.includes('gameUrl') && <small id={linkId('gameUrl') + '-error'} class="error" role="alert">{t.invalidProjectLink(t.gameUrl)}</small>}
             </div>
             <label><span class="field-label"><Icon name="repo" />{t.projectForm.repository}</span><input id={linkId('repoUrl')} type="url" maxLength={LIMITS.url} placeholder="https://"
               aria-invalid={validated && invalidLinks.includes('repoUrl') || undefined}
               aria-describedby={validated && invalidLinks.includes('repoUrl') ? linkId('repoUrl') + '-error' : undefined}
               value={draft.repoUrl} onInput={e => update({ repoUrl: e.currentTarget.value })} />
-              {validated && invalidLinks.includes('repoUrl') && <small id={linkId('repoUrl') + '-error'} class="error" role="alert">{t.invalidUrl}</small>}</label>
+              {validated && invalidLinks.includes('repoUrl') && <small id={linkId('repoUrl') + '-error'} class="error" role="alert">{t.invalidProjectLink(t.projectForm.repository)}</small>}</label>
           </div>
           {myGroups.length > 0 && <Select label={t.group} labelIcon="users" value={groupId ?? ''} onChange={value => update({ groupId: value || undefined })}
             options={[{ value: '', label: t.noGroup }, ...myGroups.map(group => ({ value: group.record.groupId, label: group.record.name }))]} />}

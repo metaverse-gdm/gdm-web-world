@@ -2,11 +2,11 @@ import { useId, useState } from 'preact/hooks'
 import { Icon } from './Icon'
 
 type Props = {
-  label?: string; choose: string; hint: string; accept: string; fileName?: string; disabled?: boolean; multiple?: boolean
+  label?: string; choose: string; hint: string; accept: string; fileName?: string; error?: string; disabled?: boolean; multiple?: boolean
 } & ({ onPick(file: File): void; onPickMany?(files: File[]): void }
   | { onPick?(file: File): void; onPickMany(files: File[]): void })
 
-export function FilePicker({ label, choose, hint, accept, fileName, disabled, multiple, onPick, onPickMany }: Props) {
+export function FilePicker({ label, choose, hint, accept, fileName, error, disabled, multiple, onPick, onPickMany }: Props) {
   const id = useId()
   const [dragging, setDragging] = useState(false)
 
@@ -34,7 +34,8 @@ export function FilePicker({ label, choose, hint, accept, fileName, disabled, mu
       }}>
       <input class="sr-only" type="file" accept={accept} disabled={disabled} multiple={multiple}
         aria-labelledby={label ? `${id}-label ${id}-choose` : `${id}-choose`}
-        aria-describedby={`${id}-hint ${id}-file`}
+        aria-invalid={!!error || undefined}
+        aria-describedby={`${id}-hint ${id}-file${error ? ` ${id}-error` : ''}`}
         onChange={event => {
           const input = event.currentTarget
           const files = Array.from(input.files ?? [])
@@ -45,5 +46,6 @@ export function FilePicker({ label, choose, hint, accept, fileName, disabled, mu
       <span class="muted" id={`${id}-hint`}>{hint}</span>
     </span>
     <span class="file-name" id={`${id}-file`} role="status">{fileName}</span>
+    {error && <small class="error" id={`${id}-error`} role="alert">{error}</small>}
   </label>
 }

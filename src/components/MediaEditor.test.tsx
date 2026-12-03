@@ -2,14 +2,15 @@ import { render } from 'preact'
 import { useState } from 'preact/hooks'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { LanguageContext } from '../i18n'
-import { loadMediaImage, loadThumbnail, saveMediaImage, saveThumbnail } from '../lib/thumbnails'
+import { LanguageContext, messages } from '../i18n'
+import { ImageUploadValidationError, loadMediaImage, MAX_IMAGE_UPLOAD_MB, loadThumbnail, saveMediaImage, saveThumbnail } from '../lib/thumbnails'
 import { resolvePreviewImage } from '../lib/linkPreview'
 import { LIMITS } from '../lib/wires'
 import type { MediaItem } from '../lib/wires'
 import { MediaEditor } from './MediaEditor'
 
-vi.mock('../lib/thumbnails', () => ({
+vi.mock('../lib/thumbnails', async importOriginal => ({
+  ...await importOriginal<typeof import('../lib/thumbnails')>(),
   loadMediaImage: vi.fn(), loadThumbnail: vi.fn(), saveMediaImage: vi.fn(), saveThumbnail: vi.fn(),
 }))
 vi.mock('../lib/linkPreview', () => ({ resolvePreviewImage: vi.fn(), resolveScreenshot: vi.fn() }))
@@ -197,12 +198,18 @@ it('uploads sequentially, appends each result, reports progress, and stops at th
   expect(addButton().disabled).toBe(false)
 })
 
-it('reports upload errors and unlocks the editor while retaining previous images', async () => {
+it.each([
+  ['size', messages.en.mediaUploadSize(MAX_IMAGE_UPLOAD_MB)],
+  ['format', messages.en.mediaUploadFormat],
+] as const)('reports the %s upload error and unlocks the editor while retaining previous images', async (reason, expected) => {
   const { onChange, onBusyChange } = setup()
-  vi.mocked(saveMediaImage).mockResolvedValueOnce(cid1).mockRejectedValueOnce(new Error('Upload failed'))
+  vi.mocked(saveMediaImage).mockResolvedValueOnce(cid1).mockRejectedValueOnce(new ImageUploadValidationError(reason))
   const files = ['one', 'two'].map(name => new File(['image'], `${name}.png`, { type: 'image/png' }))
   await act(async () => pickFiles(files))
-  await vi.waitFor(() => expect(alert()).toBe('Upload failed'))
+  await vi.waitFor(() => expect(alert()).toBe(expected))
+  const input = host.querySelector('input[type="file"]')!
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(host.querySelector('[role="alert"]')?.id)
   expect(onChange).toHaveBeenCalledExactlyOnceWith([{ cid: cid1, thumb: thumb1 }])
   expect(onBusyChange.mock.calls).toEqual([[true], [false]])
   expect(addButton().disabled).toBe(false)

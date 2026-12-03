@@ -1,6 +1,7 @@
 import { getBlob, pinBlob } from './mistClient'
 
-const MAX_FILE = 12 * 1024 * 1024
+export const MAX_IMAGE_UPLOAD_MB = 12
+const MAX_FILE = MAX_IMAGE_UPLOAD_MB * 1024 * 1024
 const MAX_BYTES = 200 * 1024
 const DIMENSION = 720
 // Gallery images are shown large on the detail view, so they keep more pixels.
@@ -17,9 +18,19 @@ function imageType(bytes: Uint8Array) {
 export const saveThumbnail = (file: File) => saveImage(file, DIMENSION, MAX_BYTES, 'gdm-world-thumbnail')
 export const saveMediaImage = (file: File) => saveImage(file, MEDIA_DIMENSION, MEDIA_BYTES, 'gdm-world-media')
 
+export class ImageUploadValidationError extends Error {
+  readonly reason: 'size' | 'format'
+
+  constructor(reason: 'size' | 'format') {
+    super('JPEG・PNG・WebP の画像を 12 MB 以下で選んでください。')
+    this.reason = reason
+  }
+}
+
 async function saveImage(file: File, dimension: number, maxBytes: number, name: string) {
-  if (!file.size || file.size > MAX_FILE || !imageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))) {
-    throw new Error('JPEG・PNG・WebP の画像を 12 MB 以下で選んでください。')
+  if (file.size > MAX_FILE) throw new ImageUploadValidationError('size')
+  if (!file.size || !imageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))) {
+    throw new ImageUploadValidationError('format')
   }
   const bitmap = await createImageBitmap(file)
   try {

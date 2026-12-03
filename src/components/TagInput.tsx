@@ -12,11 +12,11 @@ export function mergeTags(tags: readonly string[], input: string): string[] {
   return [...new Set([...tags, ...additions])].slice(0, LIMITS.tags)
 }
 
-export function TagInput({ tags, pending, onChange, onPendingChange, label, placeholder, labelIcon, hint,
+export function TagInput({ tags, pending, onChange, onPendingChange, label, placeholder, labelIcon, hint, limitMessage,
   maxLength = LIMITS.tag, maxCount = LIMITS.tags, merge = mergeTags, display = tag => tag,
   removeLabel, suggestions }: {
   tags: string[]; pending: string; onChange(tags: string[]): void; onPendingChange(text: string): void
-  label?: string; placeholder?: string; maxLength?: number; maxCount?: number; labelIcon?: ComponentProps<typeof Icon>['name']; hint?: string
+  label?: string; placeholder?: string; maxLength?: number; maxCount?: number; labelIcon?: ComponentProps<typeof Icon>['name']; hint?: string; limitMessage?: string
   merge?(tags: readonly string[], input: string): string[]; display?(tag: string): string
   removeLabel?(label: string): string; suggestions?: readonly string[]
 }) {
@@ -27,6 +27,7 @@ export function TagInput({ tags, pending, onChange, onPendingChange, label, plac
   const [selected, setSelected] = useState<string>()
   const [leaving, setLeaving] = useState<{ tag: string; index: number }[]>([])
   const atLimit = tags.length >= maxCount
+  const limit = atLimit && limitMessage
 
   function commit(text: string) {
     const next = merge(tags, text)
@@ -63,7 +64,7 @@ export function TagInput({ tags, pending, onChange, onPendingChange, label, plac
         <span>{display(tag)}</span><button type="button" aria-label={(removeLabel ?? t.removeTag)(display(tag))} disabled={removed}
           onClick={() => remove(tag)}><Icon name="close" /></button>
       </span>)}
-      <input id={id} ref={input} value={pending} placeholder={atLimit ? undefined : placeholder} maxLength={maxLength} readOnly={atLimit} aria-describedby={id + '-count'}
+      <input id={id} ref={input} value={pending} placeholder={atLimit ? undefined : placeholder} maxLength={maxLength} readOnly={atLimit} aria-describedby={limit ? `${id}-count ${id}-limit` : id + '-count'}
         onInput={event => edit(event.currentTarget.value, composing.current || event.isComposing)}
         onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={event => { composing.current = false; edit(event.currentTarget.value) }}
@@ -90,6 +91,7 @@ export function TagInput({ tags, pending, onChange, onPendingChange, label, plac
         }} />
       <span class="tag-count muted" id={id + '-count'}>{tags.length}/{maxCount}</span>
     </div>
+    {limit && <small id={id + '-limit'} role="status">{limit}</small>}
     {suggestions && <div class="tag-suggestions">
       {suggestions.map(tag => <button type="button" key={tag} value={tag}
         disabled={atLimit || merge(tags, tag).length === tags.length}
