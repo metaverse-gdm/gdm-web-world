@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { getPreviousVisit, isNewSinceVisit } from '../lib/lastVisit'
@@ -13,10 +14,10 @@ import { Select } from './Select'
 import { matchesKind, ProjectKindTabs } from './ProjectKindTabs'
 import type { KindFilter } from './ProjectKindTabs'
 
-export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, runtime, initialSearch, publicCatalog }: {
+export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, emptyActions, runtime, initialSearch, publicCatalog }: {
   projects: ReadonlyMap<string, ProjectRecord>
   groupFor(project: ProjectRecord): GroupView | undefined
-  trackProject(id: string, metric: StatsMetric): void; impressionsActive: boolean; label?: string; emptyMessage?: string
+  trackProject(id: string, metric: StatsMetric): void; impressionsActive: boolean; label?: string; emptyMessage?: string; emptyActions?: ComponentChildren
   runtime: Runtime; initialSearch?: string; publicCatalog?: boolean
 }) {
   const t = useMessages()
@@ -102,7 +103,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
       trackProject={trackProject} impressionsActive={impressionsActive} runtime={runtime} />
     {catalogEmpty && <EmptyCatalog runtime={runtime} />}
     {!catalogEmpty && shown.length === 0 && (entries.length === 0
-      ? <EmptyState message={emptyMessage ?? t.noProjects} />
+      ? <EmptyState message={emptyMessage ?? t.noProjects}>{emptyActions}</EmptyState>
       : <EmptyState message={t.catalogNoMatches}>
           <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false); setSort('updatedAt'); setKind('all') }}>{t.clearFilters}</button>
         </EmptyState>)}

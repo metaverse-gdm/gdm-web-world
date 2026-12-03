@@ -4,7 +4,7 @@ import { getDisplayName, getProfile, updateMyProfile } from '../lib/identity'
 import type { Runtime } from '../lib/runtime'
 import { personId } from '../lib/wires'
 import { CatalogPage } from './Catalog'
-import { BackLink, CopyDid } from './common'
+import { BackLink, CopyDid, EmptyWorksActions } from './common'
 import { GroupLink } from './Groups'
 import { useProfileWrites } from './InlineProfileEdit'
 import { PersonStatus } from './MemberStatus'
@@ -58,6 +58,7 @@ export function PersonPage({ did, runtime, impressionsActive }: { did: string; r
       <h2 class="person-projects-heading">{t.personProjects}<span class="muted">{projects.size}</span></h2>
     </section>
     <CatalogPage runtime={runtime} projects={projects} groupFor={runtime.groupFor} trackProject={runtime.trackProject}
-      impressionsActive={impressionsActive} label={t.personProjects} emptyMessage={t.noPersonProjects} />
+      impressionsActive={impressionsActive} label={t.personProjects} emptyMessage={t.noPersonProjects}
+      emptyActions={<EmptyWorksActions canPost={canEdit} />} />
   </>
 }

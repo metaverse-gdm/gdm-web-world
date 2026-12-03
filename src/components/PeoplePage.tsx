@@ -1,6 +1,6 @@
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
-import { BackLink, EmptyState } from './common'
+import { BackLink, EmptyState, EmptyWorksActions } from './common'
 import { GardenMemberCard, useGardenMembers } from './GardenMembers'
 import { GroupsPage } from './Groups'
 import { Icon } from './Icon'
@@ -33,6 +33,6 @@ export function PeoplePage({ runtime }: { runtime: Runtime }) {
   return <section class="screen-stack people-page">
     {members.length ? <ul class="people-grid" aria-label={t.garden.members}>
       {members.map(member => <li key={member.did}><GardenMemberCard member={member} runtime={runtime} bio /></li>)}
-    </ul> : <EmptyState message={t.garden.noMembers} />}
+    </ul> : <EmptyState message={t.garden.noMembers}><EmptyWorksActions /></EmptyState>}
   </section>
 }

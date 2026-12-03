@@ -178,6 +178,14 @@ export function EmptyState({ message, children }: { message: string; children?: 
   return <div class="empty-state"><p>{message}</p>{children}</div>
 }
 
+export function EmptyWorksActions({ canPost = false }: { canPost?: boolean }) {
+  const t = useMessages()
+  return <div class="actions">
+    {canPost && <a class="button primary" href="#/new">{t.newProject}</a>}
+    <a class="button" href="#/works">{t.garden.seeWorks}</a>
+  </div>
+}
+
 export function ErrorText({ message }: { message: string }) {
   return message ? <p class="error" role="alert">{message}</p> : null
 }

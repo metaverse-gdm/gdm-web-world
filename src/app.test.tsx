@@ -1558,7 +1558,8 @@ it("shows only the chosen person's projects and an empty state for others", asyn
   await setup()
   expect(host.querySelector('.profile-panel h1')!.textContent).toBe('No name set')
   expect(host.querySelector('.work-grid > li')).toBeNull()
-  expect(host.querySelector('.empty-state')!.textContent).toBe('No public projects yet.')
+  expect(host.querySelector('.empty-state > p')?.textContent).toBe('No public projects yet.')
+  expect(host.querySelector('.empty-state a[href="#/works"]')?.textContent).toBe('See all works')
 })
 
 const GROUP_ID = '7c1e3d0a-5b2f-4c8d-9e6a-1f2b3c4d5e6f'

@@ -11,7 +11,7 @@ import { LIMITS } from '../lib/wires'
 import { CatalogPage } from './Catalog'
 import { Avatar } from './Avatar'
 import { AvatarEditor } from './AvatarEditor'
-import { AuthorLink, BackLink, ConfirmDialog, EmptyState, ErrorText } from './common'
+import { AuthorLink, BackLink, ConfirmDialog, EmptyState, EmptyWorksActions, ErrorText } from './common'
 import { Icon } from './Icon'
 import { MarkdownView } from './MarkdownView'
 import { useProfileWrites } from './InlineProfileEdit'
@@ -82,7 +82,7 @@ export function GroupsPage({ runtime }: { runtime: Runtime }) {
       ? <ul class="group-grid" aria-label={t.groups.title}>
           {groups.map(group => <li key={group.record.groupId}><GroupCard runtime={runtime} group={group} /></li>)}
         </ul>
-      : <EmptyState message={t.groups.empty} />}
+      : <EmptyState message={t.groups.empty}><EmptyWorksActions /></EmptyState>}
   </section>
 }
 
@@ -160,7 +160,8 @@ export function GroupPage({ groupId, runtime, impressionsActive }: { groupId: st
       {group.members.includes(self) && <p class="muted">{t.groups.projectsHint}</p>}
     </section>
     <CatalogPage runtime={runtime} projects={projects} groupFor={runtime.groupFor} trackProject={runtime.trackProject}
-      impressionsActive={impressionsActive} label={t.groups.projects} emptyMessage={t.groups.noProjects} />
+      impressionsActive={impressionsActive} label={t.groups.projects} emptyMessage={t.groups.noProjects}
+      emptyActions={<EmptyWorksActions canPost={owner} />} />
     {opener && <ConfirmDialog message={t.groups.confirmRemove} confirm={t.groups.remove} opener={opener} onClose={accepted => {
       setOpener(undefined)
       if (accepted) void action.run(async () => {

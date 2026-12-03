@@ -487,6 +487,7 @@ main:focus { outline: none; box-shadow: none; }
   background: var(--surface); color: var(--text); overflow-wrap: anywhere;
 }
 .empty-state > :is(button, a) { margin-top: 8px; }
+.empty-state > .actions { justify-content: center; margin-top: 8px; }
 .catalog-recovery { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; margin-top: 8px; }
 .loading.catalog-loading { padding-block: 0; }
 .catalog-placeholder-grid { pointer-events: none; }

@@ -3,7 +3,7 @@ import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import { projectsForTag } from '../lib/tags'
 import type { ProjectRecord } from '../lib/wires'
-import { BackLink, EmptyState } from './common'
+import { BackLink, EmptyState, EmptyWorksActions } from './common'
 import { ProjectGrid } from './ProjectGrid'
 
 export function TagPage({ tag, runtime, impressionsActive }: { tag: string; runtime: Runtime; impressionsActive: boolean }) {
@@ -18,7 +18,7 @@ export function TagPage({ tag, runtime, impressionsActive }: { tag: string; runt
     <section class="tag-section" aria-labelledby="tag-heading">
       <h1 id="tag-heading">{t.tagProjects(tag)}</h1>
       <p class="muted" role="status">{t.results(matches.length)}</p>
-      {matches.length ? grid(matches, t.tagProjects(tag)) : <EmptyState message={t.noTagProjects} />}
+      {matches.length ? grid(matches, t.tagProjects(tag)) : <EmptyState message={t.noTagProjects}><EmptyWorksActions /></EmptyState>}
     </section>
     {similar.length > 0 && <section class="tag-section" aria-labelledby="similar-heading">
       <h2 id="similar-heading">{t.similarProjects}</h2>
