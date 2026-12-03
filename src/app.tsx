@@ -16,10 +16,10 @@ import { StatusDialog, StatusMenuButton } from './components/MemberStatus'
 import { CatalogPage } from './components/Catalog'
 import { GardenPage } from './components/GardenPage'
 import { PlazaPage } from './components/PlazaPage'
-import { PeoplePage, PeopleDirectoryNav } from './components/PeoplePage'
+import { PeopleDirectory } from './components/PeoplePage'
 import { PersonPage } from './components/PersonPage'
 import { TagPage } from './components/TagPage'
-import { GroupForm, GroupPage, GroupsPage } from './components/Groups'
+import { GroupForm, GroupPage } from './components/Groups'
 import { ProjectDialog } from './components/ProjectDialog'
 import { ApprovalPrompt, ProjectForm } from './components/ProjectForm'
 import { AdminPage } from './components/Admin'
@@ -198,6 +198,7 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
   const backgroundPage = background?.slice(0, separator)
   const backgroundId = background?.slice(separator + 1) ?? ''
   const routeKey = catalogRoute ? background ?? 'catalog:' : `${route.page}:${route.id ?? ''}`
+  const directoryRoute = route.page === 'people' || route.page === 'groups'
   const navPage = route.page === 'detail' ? backgroundPage ?? 'catalog' : route.page
   const detailId = route.page === 'detail' ? route.id : undefined
   const [modalId, setModalId] = useState(detailId)
@@ -249,8 +250,8 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
                   initialSearch={backgroundPage === 'catalog' ? backgroundId : undefined}
                   trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
       case 'plaza': content = <PlazaPage runtime={runtime} />; break
-      case 'people': content = <PeoplePage runtime={runtime} />; break
-      case 'groups': content = <><PeopleDirectoryNav groups /><GroupsPage runtime={runtime} /></>; break
+      case 'people':
+      case 'groups': content = <PeopleDirectory runtime={runtime} groups={route.page === 'groups'} />; break
       case 'group-new': content = role ? <GroupForm runtime={runtime} />
         : <EmptyState message={t.groups.needsMember}><BackLink href="#/groups" label={t.groups.all} /></EmptyState>; break
       case 'group-edit': {
@@ -283,7 +284,7 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
     }}>{t.skip}</a>
     <Header runtime={runtime} page={navPage} lang={lang} setLang={setLang} sound={sound} />
     <main id="main-content" tabIndex={-1} class="site-shell" ref={main}>
-      <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={routeKey}>{content}</div>
+      <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={directoryRoute ? 'directory' : routeKey}>{content}</div>
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
       project={project} runtime={runtime} failed={failed} onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}

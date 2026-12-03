@@ -776,6 +776,7 @@ time { font-variant-numeric: tabular-nums; }
 }
 .project-tab-active { flex: 0 0 7px; height: 7px; border-radius: 50%; background-color: var(--connected); }
 .post-languages { display: grid; gap: 12px; }
+.set-original-language[inert] { visibility: hidden; }
 .field-label { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
 .field-label > svg, .project-form-tabs button > svg, .project-form-actions button > svg,
 .post-languages button > svg, .tag-suggestions button > svg { width: 16px; height: 16px; flex-shrink: 0; }
@@ -1126,7 +1127,11 @@ time { font-variant-numeric: tabular-nums; }
 }
 .directory-switcher a[aria-current="page"] { background: var(--primary); color: var(--on-primary); }
 .directory-switcher svg { width: 16px; height: 16px; }
-.directory-switcher + .groups-page { margin-block-start: 20px; }
+/* Keep the shared row as tall as either view needs, including when its controls wrap. */
+.directory-heading { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+.directory-heading > * { grid-area: 1 / 1; }
+.directory-heading > .garden-section-heading { margin-block-end: 0; }
+.directory-heading > [inert] { visibility: hidden; }
 
 /* Drop a real image in public/garden/hero.webp and set --garden-hero-image to its deployed URL (e.g. url('/worlds/garden/hero.webp')). */
 main:has(.garden-page) { width: min(100% - 32px, 1360px); }

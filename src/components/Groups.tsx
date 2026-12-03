@@ -70,10 +70,6 @@ export function GroupsPage({ runtime }: { runtime: Runtime }) {
   const invitations = groups.filter(group => group.invited.includes(self))
   return <section class="screen-stack groups-page" aria-labelledby={headingId}>
     <h1 id={headingId} class="sr-only">{t.groups.title}</h1>
-    <div class="row-between">
-      <BackLink />
-      {catalog.roles.get(self) && <a class="button primary" href="#/g/new"><Icon name="plus" />{t.groups.create}</a>}
-    </div>
     {invitations.length > 0 && <section class="panel invitations" aria-label={t.groups.invitations}>
       <h2>{t.groups.invitations}</h2>
       <ul class="invitation-list">

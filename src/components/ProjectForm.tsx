@@ -331,8 +331,8 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
             </div>
             <div class="row-between">
               <strong><span class="language-original-mark" aria-hidden="true">◆</span> {t.projectForm.original(languageNames[primary])}</strong>
-              {tab !== primary && <button type="button" disabled={translation.busy}
-                onClick={() => setOriginal(tab)}><Icon name="check" />{t.projectForm.setOriginal}</button>}
+              <button type="button" disabled={translation.busy || tab === primary} inert={tab === primary}
+                class="set-original-language" onClick={() => setOriginal(tab)}><Icon name="check" />{t.projectForm.setOriginal}</button>
             </div>
             <div class="post-translation" onKeyDown={event => {
               if (event.key === 'Escape' && translateOpen) { event.stopPropagation(); setTranslateOpen(false); translateButton.current?.focus() }

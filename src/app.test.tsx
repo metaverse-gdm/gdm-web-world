@@ -232,9 +232,20 @@ it('navigates between the garden, works, people and the existing groups director
   await vi.waitFor(() => expect(host.querySelector('.people-grid .garden-member-name')?.textContent).toBe('Team Sakura'))
   expect(host.querySelector('.garden-member-bio')?.textContent).toBe('We make **games**.')
   expect(nav().querySelector('[aria-current="page"]')?.textContent).toBe('People')
-  act(() => host.querySelector<HTMLAnchorElement>('.directory-switcher a[href="#/groups"]')!.click())
+  const switcher = host.querySelector('.directory-switcher')!
+  const heading = switcher.previousElementSibling!
+  expect(heading.querySelector('.garden-section-heading')?.hasAttribute('inert')).toBe(false)
+  expect(heading.querySelector('.row-between')?.hasAttribute('inert')).toBe(true)
+  act(() => switcher.querySelector<HTMLAnchorElement>('a[href="#/groups"]')!.click())
   await vi.waitFor(() => expect(host.querySelector('.groups-page')).toBeTruthy())
-  expect(host.querySelector('.directory-switcher [aria-current="page"]')?.getAttribute('href')).toBe('#/groups')
+  expect(host.querySelector('.directory-switcher')).toBe(switcher)
+  expect(switcher.previousElementSibling).toBe(heading)
+  expect(heading.querySelector('.garden-section-heading')?.hasAttribute('inert')).toBe(true)
+  expect(heading.querySelector('.row-between')?.hasAttribute('inert')).toBe(false)
+  expect(switcher.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe('#/groups')
+  act(() => switcher.querySelector<HTMLAnchorElement>('a[href="#/people"]')!.click())
+  await vi.waitFor(() => expect(switcher.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe('#/people'))
+  expect(host.querySelector('.directory-switcher')).toBe(switcher)
 })
 
 it('consolidates account actions with a profile link, invitation badge and keyboard/outside dismissal', async () => {
@@ -1440,8 +1451,8 @@ it('keeps the groups page heading accessible without displaying a redundant titl
   const heading = page.querySelector('h1.sr-only')!
   expect(heading.textContent).toBe('Groups')
   expect(page.getAttribute('aria-labelledby')).toBe(heading.id)
-  expect(page.querySelector('.row-between .back-link')).not.toBeNull()
-  expect(page.querySelector('.row-between a[href="#/g/new"]')).not.toBeNull()
+  expect(host.querySelector('.directory-heading .row-between .back-link')).not.toBeNull()
+  expect(host.querySelector('.directory-heading .row-between a[href="#/g/new"]')).not.toBeNull()
   expect(page.querySelector('.group-card h2')!.textContent).toBe('Sakura Circle')
 })
 
