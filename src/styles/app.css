@@ -477,6 +477,7 @@ main:focus { outline: none; box-shadow: none; }
 }
 .search-clear svg { width: 16px; height: 16px; }
 .empty-state, .loading { padding-block: 32px; text-align: center; color: var(--text-muted); }
+.loading-intro { display: grid; justify-items: center; gap: 8px; margin-bottom: 16px; color: var(--text); }
 .empty-state > :is(button, a) { margin-top: 8px; }
 .catalog-spinner {
   display: inline-block;

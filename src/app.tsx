@@ -219,7 +219,13 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
   let project: ProjectRecord | undefined
   const mcpApproval = runtime?.mcp.getApproval()
   if (failed) content = <ErrorText message={t.startupError} />
-  else if (!runtime) content = <p class="loading" role="status">{t.loading}</p>
+  else if (!runtime) content = <div class="loading">
+    {route.page === 'garden' && <div class="loading-intro">
+      <p>{t.loadingIntro}</p>
+      <a class="button" href="#/works">{t.exploreWorks}</a>
+    </div>}
+    <p role="status">{t.loading}</p>
+  </div>
   else {
     const catalog = runtime.getCatalog()
     const self = runtime.getSelf()

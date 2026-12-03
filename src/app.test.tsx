@@ -84,7 +84,8 @@ afterEach(() => {
 
 async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public',
   groupsFor: (self: string) => Map<string, GroupView> = () => new Map(), avatarCid?: string,
-  initialLinks?: Parameters<Runtime['saveProfile']>[0]['links'], vrmRef?: string) {
+  initialLinks?: Parameters<Runtime['saveProfile']>[0]['links'], vrmRef?: string,
+  initialization?: Promise<void>) {
   const listeners = new Set<() => void>()
   const refresh = () => listeners.forEach(listener => listener())
   const deleteProject = vi.fn(async () => {
@@ -142,7 +143,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     refresh()
   })
   let network: NetworkView = { status: 'joined', peers: 0 }
-  vi.mocked(createRuntime).mockResolvedValue({
+  const runtime = {
     identity: { did: id },
     getSelf: () => ({ id }),
     vrm: { own: () => undefined },
@@ -173,7 +174,9 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     deleteProject,
     trackProject,
     getProjectStats,
-  } as unknown as Runtime)
+  } as unknown as Runtime
+  if (initialization) vi.mocked(createRuntime).mockImplementation(() => initialization.then(() => runtime))
+  else vi.mocked(createRuntime).mockResolvedValue(runtime)
   await act(async () => render(<App />, host))
   return {
     deleteProject,
@@ -209,6 +212,34 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
 function press(target: HTMLElement) {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
 }
+
+it.each([
+  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す'],
+  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works'],
+  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品'],
+])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label) => {
+  localStorage.setItem('gdm-world:language', language)
+  history.replaceState(null, '', '#/')
+  let finishInitialization!: () => void
+  const initialization = new Promise<void>(resolve => { finishInitialization = resolve })
+  await setup('public', undefined, undefined, undefined, undefined, initialization)
+
+  expect(host.querySelector('.loading-intro p')?.textContent).toBe(description)
+  const link = host.querySelector<HTMLAnchorElement>('main a[href="#/works"]')!
+  expect(link.textContent).toBe(label)
+  expect(link.tabIndex).toBe(0)
+  link.focus()
+  expect(document.activeElement).toBe(link)
+  expect(host.querySelector('.loading [role="status"]')).not.toBeNull()
+  expect(host.querySelector('.garden-hero')).toBeNull()
+
+  await act(async () => {
+    finishInitialization()
+    await initialization
+  })
+  expect(host.querySelector('.garden-hero h1')).not.toBeNull()
+  expect(host.querySelector('.loading')).toBeNull()
+})
 
 it('navigates between the garden, works, people and the existing groups directory', async () => {
   history.replaceState(null, '', '#/')
