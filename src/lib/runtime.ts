@@ -294,6 +294,10 @@ export async function createRuntime() {
     saveDisplayName,
     saveProfile,
     getRequests: () => isAdmin(localPerson.get().id) ? pendingRequests(requests.get(), store.get(), current().roles) : [],
+    hasPendingApprovalRequest: () => {
+      const self = localPerson.get().id
+      return pendingRequests(requests.get(), store.get(), current().roles).some(request => personId(request) === self)
+    },
     getKnownLeaves() {
       const leaves = new Map<string, Set<string>>()
       const roles = current().roles

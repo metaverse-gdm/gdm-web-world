@@ -15,6 +15,7 @@ import type { ProjectFields, ProjectRecord, ProjectText } from '../lib/wires'
 import { useAction } from '../hooks/useAction'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { aiConfigured, subscribeAiSettings } from '../lib/ai/settings'
+import { PostingApprovalNotice } from './PostingApprovalNotice'
 import { BackLink, ErrorText } from './common'
 import { InfoHint } from './InfoHint'
 import { BgmPreview } from './BgmPreview'
@@ -35,12 +36,14 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
   const action = useAction()
   const showToast = useContext(ToastContext)
   const self = runtime.getSelf()
+  const pending = runtime.hasPendingApprovalRequest()
+  const publicNoteId = useId()
   return <section class="content-width">
     <BackLink />
     <div class="panel">
-      <p>{t.requestNotice}</p>
+      <PostingApprovalNotice linked={!!self.delegation} pending={pending} publicNoteId={publicNoteId} />
       {!self.delegation && <p class="muted"><a href="#/settings" onClick={showAdvancedSettings}>{t.shareApproval}</a></p>}
-      <ValidatedForm class="form-stack section-divider" onSubmit={event => {
+      {!pending && <ValidatedForm class="form-stack section-divider" onSubmit={event => {
         event.preventDefault()
         const form = event.currentTarget
         const data = new FormData(form)
@@ -52,11 +55,10 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
       }}>
         <label>{t.displayName}<input name="name" required maxLength={LIMITS.displayName} defaultValue={runtime.preferences.get().displayName?.value ?? ''} /></label>
         <label>{t.message}<textarea name="message" rows={4} maxLength={LIMITS.request}
-          aria-describedby="public-message" /></label>
-        <p class="muted" id="public-message">{t.publicRequest}</p>
+          aria-describedby={publicNoteId} /></label>
         <ErrorText message={action.error} />
         <div><button type="submit" class="primary" disabled={action.busy}>{t.requestAccess}</button></div>
-      </ValidatedForm>
+      </ValidatedForm>}
     </div>
   </section>
 }

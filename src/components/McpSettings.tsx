@@ -3,12 +3,15 @@ import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import { ErrorText } from './common'
 import { Icon } from './Icon'
+import { PostingApprovalNotice } from './PostingApprovalNotice'
 import { InfoHint } from './InfoHint'
 
 export function McpSettings({ runtime }: { runtime: Runtime }) {
   const t = useMessages().mcp
   const enabled = runtime.preferences.get().mcpEnabled?.value ?? false
   const status = runtime.mcp.get()
+  const self = runtime.getSelf()
+  const writeEnabled = runtime.preferences.get().mcpWriteEnabled?.value ?? false
   const [code, setCode] = useState('')
   const canPair = status.ready && !status.fingerprint && (status.state === 'unpaired' || status.state === 'error')
 
@@ -22,12 +25,14 @@ export function McpSettings({ runtime }: { runtime: Runtime }) {
     </label>
     {enabled && <div class="mcp-actions">
       <label class="check-row">
-        <input type="checkbox" role="switch" checked={runtime.preferences.get().mcpWriteEnabled?.value ?? false}
+        <input type="checkbox" role="switch" checked={writeEnabled}
           onChange={event => runtime.preferences.setMcpWriteEnabled(event.currentTarget.checked)} />
         <Icon name="edit" />{t.enableWrite}
       </label>
       <InfoHint>{t.writeHint}</InfoHint>
     </div>}
+    {enabled && writeEnabled && !runtime.getCatalog().roles.get(self.id) &&
+      <PostingApprovalNotice linked={!!self.delegation} pending={runtime.hasPendingApprovalRequest()} linkToForm />}
     <p class="muted" role="status">{t.status}: {t.states[status.state]}</p>
     {enabled && status.fingerprint && <div class="settings-identity mcp-fingerprint">
       <span>{t.fingerprint}</span><code>{status.fingerprint}</code>

@@ -10,7 +10,7 @@ import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { LIMITS } from '../lib/wires'
 import { PROJECT_ID, projectFields } from '../test/fixtures'
-import { ProjectForm } from './ProjectForm'
+import { ApprovalPrompt, ProjectForm } from './ProjectForm'
 import { translateProjectText } from '../lib/ai/translate'
 import { generateHighlights } from '../lib/ai/highlights'
 import { saveMediaImage, saveThumbnail } from '../lib/thumbnails'
@@ -36,6 +36,32 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement('div'))
 })
 afterEach(() => { act(() => render(null, host)); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+it.each([
+  ['ja', '管理者にメンバーとして承認', '投稿の承認を申請', '申請は公開されます。', 'mistl のルート DID', '管理者の承認をお待ちください。'],
+  ['en', 'An administrator must approve you as a member', 'Request posting access', 'Your request is public.', 'mistl root DID', 'Waiting for an administrator'],
+  ['zh', '需要管理员批准你成为成员', '申请发布权限', '你的申请是公开的。', 'mistl 根 DID', '正在等待管理员批准'],
+] as const)('explains posting approval in %s and shows when a request is pending', (language, requirement, action, publicNote, root, waiting) => {
+  const hasPendingApprovalRequest = vi.fn(() => false)
+  const getSelf = vi.fn(() => ({ delegation: undefined as object | undefined }))
+  const runtime = { getSelf, hasPendingApprovalRequest, preferences: createLocalPreferences() } as unknown as Runtime
+  const draw = () => act(() => render(<LanguageContext.Provider value={language}>
+    <ApprovalPrompt runtime={runtime} />
+  </LanguageContext.Provider>, host))
+
+  draw()
+  expect(host.textContent).toContain(requirement)
+  expect(host.textContent).toContain(publicNote)
+  expect(host.textContent).not.toContain(root)
+  expect(host.querySelector('button[type="submit"]')?.textContent).toBe(action)
+
+  getSelf.mockReturnValue({ delegation: {} })
+  hasPendingApprovalRequest.mockReturnValue(true)
+  draw()
+  expect(host.textContent).toContain(root)
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(waiting)
+  expect(host.querySelector('form')).toBeNull()
+})
 
 function setup(project?: ProjectRecord, draft?: Draft) {
   const preferences = createLocalPreferences()
