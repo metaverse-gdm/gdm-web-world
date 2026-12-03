@@ -12,12 +12,13 @@ export function BgmPreview({ url, active = true }: { url?: string; active?: bool
   const [playing, setPlaying] = useState(false)
   const [failed, setFailed] = useState(false)
   useLayoutEffect(() => {
-    if (!active) { setPlaying(false); setFailed(false) }
+    setPlaying(false)
+    setFailed(false)
     return () => { track.current?.dispose(); track.current = undefined }
   }, [active, url])
   const label = playing ? t.bgmStopPreview : t.bgmPlayPreview
   return <>
-    <button type="button" class="icon-button" aria-label={label} data-tooltip={label} disabled={!active || !isHttpUrl(url)}
+    <button type="button" class="icon-button" aria-label={t.bgmPlayPreview} aria-pressed={playing} data-tooltip={label} disabled={!active || !isHttpUrl(url)}
       onClick={() => {
         if (track.current) {
           track.current.dispose()

@@ -156,7 +156,7 @@ function GardenNews({ runtime }: { runtime: Runtime }) {
   return <aside class="garden-news" aria-labelledby="garden-news-title">
     <h2 id="garden-news-title"><Icon name="mail" />{t.garden.news}</h2>
     <div class="garden-narration">
-          <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} large />
+      <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} name={profile?.displayName} large />
       <p>{configured && generated?.key === narrationKey ? generated.text : fallback}</p>
     </div>
     {visible.length > 0 && <ul class="garden-feed" id={feedId}>

@@ -230,11 +230,11 @@ it('auditions the BGM only on request and stops when leaving the media tab', asy
   expect(play).not.toHaveBeenCalled()
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Preview BGM"]')!.click())
   expect(play).toHaveBeenCalledOnce()
-  expect(host.querySelector('[aria-label="Stop BGM preview"]')).not.toBeNull()
+  expect(host.querySelector('button[aria-label="Preview BGM"][aria-pressed="true"]')).not.toBeNull()
   openSection('basic')
   expect(pause).toHaveBeenCalledOnce()
   openSection('media')
-  expect(host.querySelector('[aria-label="Preview BGM"]')).not.toBeNull()
+  expect(host.querySelector('button[aria-label="Preview BGM"][aria-pressed="false"]')).not.toBeNull()
 })
 
 it('shows only the selected section and keeps common actions available in every section', () => {
