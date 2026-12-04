@@ -43,6 +43,7 @@ async function setup(statuses: (now: number) => [number, StatusFields & { setAt:
   const setStatus = vi.fn<(fields: StatusFields) => Promise<void>>(async () => {})
   const runtime = {
     getNetwork: () => ({ status: 'joined', peers: 1 }),
+    scopeVault: { getView: () => ({ status: 'upToDate' }), subscribe: () => () => {} },
     getCatalog: () => catalog, getSelf: () => ({ id: viewer.did }), setStatus,
     getPresence: () => undefined,
     displayNameFor: () => undefined, subscribe: () => () => {}, preferences: createLocalPreferences(),

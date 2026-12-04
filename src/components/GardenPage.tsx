@@ -13,7 +13,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
 import { omitDids } from '../lib/standin/context'
 import { Avatar } from './Avatar'
-import { CatalogSyncStatus, EmptyCatalog } from './EmptyCatalog'
+import { CatalogSyncStatus, EmptyCatalog, useCatalogWaiting } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { ActivityBadge, GardenMemberCard, useGardenMembers } from './GardenMembers'
 import { GardenConverse } from './GardenConverse'
@@ -190,6 +190,7 @@ function GardenNews({ runtime }: { runtime: Runtime }) {
 export function GardenPage({ runtime, impressionsActive = true }: { runtime: Runtime; impressionsActive?: boolean }) {
   const t = useMessages()
   const members = useGardenMembers(runtime, true)
+  const { waitingForPeers, waitingForVault } = useCatalogWaiting(runtime)
   return <div class="garden-page">
     <GardenHero members={members} />
     <RecentWorks runtime={runtime} />
@@ -199,11 +200,11 @@ export function GardenPage({ runtime, impressionsActive = true }: { runtime: Run
         <section aria-labelledby="garden-members-title">
           <div class="garden-section-heading">
             <h2 id="garden-members-title">{t.garden.members}</h2><InfoHint>{t.garden.activityHint}</InfoHint>
-            <a class="garden-section-link" href="#/people">{t.garden.seeAll}<Icon name="arrowRight" /></a>
+            {members.length > 0 && <a class="garden-section-link" href="#/people">{t.garden.seeAll}<Icon name="arrowRight" /></a>}
           </div>
           {members.length ? <ul class="garden-member-row" aria-label={t.garden.members}>
             {members.slice(0, 4).map(member => <li key={member.did}><GardenMemberCard member={member} runtime={runtime} /></li>)}
-          </ul> : <EmptyState message={t.garden.noMembers} />}
+          </ul> : !waitingForPeers && !waitingForVault && <EmptyState message={t.garden.noMembers} />}
           <GardenConverse members={members} runtime={runtime} />
           <a class="button" href="#/plaza" onClick={plazaLink}><Icon name="garden" />{t.plaza.enter}<Icon name="arrowRight" /></a>
         </section>

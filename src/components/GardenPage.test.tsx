@@ -169,7 +169,31 @@ it('keeps the garden welcoming when there are no members, works or notices', asy
   act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
   expect(host.querySelector('.garden-presence-chip')).toBeNull()
   expect(host.querySelector('.garden-main .empty-state')?.textContent).toBe('Friends will gather here soon.')
+  expect(host.querySelector('.garden-section-link')).toBeNull()
   expect(host.querySelector('.garden-feed')).toBeNull()
   expect(host.querySelector('.garden-feed-toggle')).toBeNull()
   expect(host.querySelector('.garden-works .empty-state')).not.toBeNull()
+})
+
+it.each([
+  ['joining the network', 'joining', 0, 'upToDate'],
+  ['waiting for peers', 'joined', 0, 'upToDate'],
+  ['restoring saved data', 'joined', 1, 'restoring'],
+] as const)('withholds the friends empty state and See all while %s', async (_, status, peers, restore) => {
+  const { host, runtime, catalog } = await setup()
+  catalog.roles.clear()
+  catalog.projects.clear()
+  catalog.approvedAt.clear()
+  vi.spyOn(runtime, 'getNetwork').mockReturnValue({ ...runtime.getNetwork(), status, peers })
+  vi.spyOn(runtime.scopeVault, 'getView').mockReturnValue({ ...runtime.scopeVault.getView(), status: restore })
+  act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  expect(host.querySelector('.garden-works .catalog-placeholder-grid')).not.toBeNull()
+  expect(host.textContent).not.toContain('Friends will gather here soon.')
+  expect(host.querySelector('.garden-section-link')).toBeNull()
+})
+
+it('links to all friends when the catalog has members', async () => {
+  const { host, runtime } = await setup()
+  act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  expect(host.querySelector('.garden-section-link')?.getAttribute('href')).toBe('#/people')
 })

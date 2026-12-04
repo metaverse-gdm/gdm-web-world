@@ -47,8 +47,8 @@ export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
     : null
 }
 
-export function EmptyCatalog({ runtime }: { runtime: Runtime }) {
-  const t = useMessages()
+/** Whether the catalog may still be arriving from peers or from the vault restore. */
+export function useCatalogWaiting(runtime: Runtime) {
   const vault = runtime.scopeVault
   const [restoreStatus, setRestoreStatus] = useState(() => vault.getView().status)
   const network = runtime.getNetwork()
@@ -63,9 +63,16 @@ export function EmptyCatalog({ runtime }: { runtime: Runtime }) {
     return unsubscribe
   }, [vault])
 
+  return { waitingForPeers, waitingForVault }
+}
+
+export function EmptyCatalog({ runtime }: { runtime: Runtime }) {
+  const t = useMessages()
+  const { waitingForPeers, waitingForVault } = useCatalogWaiting(runtime)
+
   function retry() {
     if (waitingForPeers) runtime.retryConnection()
-    if (waitingForVault) void vault.restoreNow()
+    if (waitingForVault) void runtime.scopeVault.restoreNow()
   }
 
   if (waitingForPeers || waitingForVault) return <div class="loading catalog-loading"><CatalogLoading retry={retry} /></div>
