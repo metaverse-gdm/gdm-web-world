@@ -7,7 +7,6 @@ import {
   storage_add, storage_get, storage_add_pinned, storage_kv_get, storage_kv_set,
 } from '@tik-choco/mistlib-web'
 import type { MistNodeLike } from '@tik-choco/mistvault'
-import { GLOBAL_ROOM_ID } from '../config'
 import type { SharedStorageBackend } from '../crypto/didIdentity'
 import type { Replica } from './mirror'
 import { mistSignalingConfig } from './mistSignaling'
@@ -144,34 +143,49 @@ export async function pinBlob(name: string, bytes: Uint8Array) {
 }
 
 const IDENTITY_FETCH_TIMEOUT_MS = 10_000
-const IDENTITY_PEER_TIMEOUT_MS = 20_000
+const IDENTITY_RETRY_DELAYS_MS = [5_000, 10_000]
 
-export function createIdentityRecovery() {
-  let lease: ReturnType<typeof acquireRoom> | undefined
+export function createIdentityRecovery(restore: (backend: SharedStorageBackend, signal: AbortSignal) => Promise<void>) {
+  const controller = new AbortController()
+  let attempts = 0
+  let running = false
+  let complete = false
+  let peerAvailable = false
+  let retry: ReturnType<typeof setTimeout> | undefined
   const backend: SharedStorageBackend = {
-    store: bytes => addBlob('tc-shared-did-identity.json', bytes),
-    async retrieve(cid) {
-      try {
-        const bytes = await withTimeout(getBlob(cid), IDENTITY_FETCH_TIMEOUT_MS)
-        if (bytes?.byteLength) return bytes
-      } catch { /* Retry once when the room has a peer. */ }
-
-      // Identity resolution precedes catalog startup. Hold this lease until
-      // the catalog network can take over the existing room and its peers.
-      const room = lease ??= acquireRoom(GLOBAL_ROOM_ID)
-      let unsubscribe = () => {}
-      const connected = new Promise<void>((resolve, reject) => {
-        const check = () => { if (room.peers().length) resolve() }
-        unsubscribe = subscribeEvent((type, _from, _payload, roomId) => {
-          if (type === EVENT_PEER_CONNECTED && roomId === GLOBAL_ROOM_ID) check()
-        })
-        void room.ready.then(check, reject)
-      })
-      await withTimeout(connected, IDENTITY_PEER_TIMEOUT_MS).finally(unsubscribe)
-      return withTimeout(getBlob(cid), IDENTITY_FETCH_TIMEOUT_MS)
+    store: bytes => withTimeout(addBlob('tc-shared-did-identity.json', bytes), IDENTITY_FETCH_TIMEOUT_MS),
+    retrieve: cid => withTimeout(getBlob(cid), IDENTITY_FETCH_TIMEOUT_MS),
+  }
+  function schedule() {
+    const delay = IDENTITY_RETRY_DELAYS_MS[attempts - 1]
+    if (controller.signal.aborted || complete || running || !peerAvailable || retry !== undefined || delay === undefined) return
+    retry = setTimeout(() => { retry = undefined; void attempt() }, delay)
+  }
+  async function attempt() {
+    running = true
+    attempts++
+    try {
+      await restore(backend, controller.signal)
+      complete = true
+    } catch {
+      // The app can keep using its locally saved identity.
+    } finally {
+      running = false
+      schedule()
+    }
+  }
+  return {
+    start() { void attempt() },
+    setPeerAvailable(available: boolean) {
+      peerAvailable = available
+      if (available) schedule()
+      else { clearTimeout(retry); retry = undefined }
+    },
+    dispose() {
+      controller.abort()
+      clearTimeout(retry)
     },
   }
-  return { backend, release: () => lease?.release() }
 }
 
 export function opfsReplica(key: string): Replica {

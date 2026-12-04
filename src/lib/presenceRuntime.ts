@@ -28,11 +28,12 @@ export function createPresenceRuntime(options: {
     if (disposed || !options.joined() || !options.isMember(selfId)) return
     const author = selfId
     const activity = state
+    const identity = options.identity
     const sentAt = lastSentAt = Math.max(Date.now(), lastSentAt + 1)
     try {
-      const wire = await makeWire(options.identity, { type: 'gdmw:presence', ...activity, sentAt })
+      const wire = await makeWire(identity, { type: 'gdmw:presence', ...activity, sentAt })
       // Pairing, approval, or activity may have changed while signing.
-      if (!disposed && options.joined() && options.selfId() === author && options.isMember(author)
+      if (!disposed && options.identity === identity && options.joined() && options.selfId() === author && options.isMember(author)
         && state === activity && local.current(Date.now()) === activity && personId(wire) === author) options.send(to, wire)
     } catch (error) { console.warn('gdm-world presence', error) }
   }

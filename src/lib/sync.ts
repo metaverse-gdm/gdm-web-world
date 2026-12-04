@@ -55,8 +55,9 @@ export function createHistorySync(options: {
   isPeer: (id: string) => boolean
 }) {
   async function send(to: string | null, payload: WirePayload) {
-    const wire = await makeWire(options.identity, payload)
-    if (to === null || options.isPeer(to)) options.send(to, wire)
+    const identity = options.identity
+    const wire = await makeWire(identity, payload)
+    if (options.identity === identity && (to === null || options.isPeer(to))) options.send(to, wire)
   }
   async function announce(to: string | null) {
     const keys: string[] = []

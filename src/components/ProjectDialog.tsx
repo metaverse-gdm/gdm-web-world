@@ -4,16 +4,15 @@ import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { CATALOG_GRACE_MS } from './EmptyCatalog'
-import { FeaturedApps } from './FeaturedApps'
 import { Icon } from './Icon'
 import { ProjectDetail } from './ProjectDetail'
 import { SoundToggle } from './SoundToggle'
 import type { SoundControl } from './SoundToggle'
 import { ToastContext } from './Toast'
 
-export function ProjectDialog({ projectId, project, active, runtime, failed, retryIdentity, onExit, sound }: {
+export function ProjectDialog({ projectId, project, active, runtime, failed, onExit, sound }: {
   projectId: string; project?: ProjectRecord; active: boolean; runtime?: Runtime; failed: boolean;
-  retryIdentity?(): void; onExit(): void; sound?: SoundControl
+  onExit(): void; sound?: SoundControl
 }) {
   const t = useMessages()
   const showToast = useContext(ToastContext)
@@ -109,15 +108,13 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, ret
         ? <ProjectDetail project={project} runtime={runtime} variant="modal" titleId={titleId} onDeleted={dismiss} />
         : <div class="project-dialog-message">
             <p id={titleId} role={failed ? 'alert' : 'status'}>
-              {retryIdentity ? t.sharedIdentityUnavailable : failed ? t.startupError : timedOut ? t.missingProject : t.findingProject}
+              {failed ? t.startupError : timedOut ? t.missingProject : t.findingProject}
             </p>
-            {retryIdentity && <button type="button" onClick={retryIdentity}>{t.connectionNotice.retry}</button>}
             {!failed && timedOut && <div class="catalog-recovery">
               <a href="#/works">{t.exploreWorks}</a>
               <a href="#/">{t.plaza.back}</a>
             </div>}
           </div>}
-      <FeaturedApps />
     </div>
   </dialog>
 }

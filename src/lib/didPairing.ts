@@ -8,22 +8,23 @@ import { messages, type Language } from '../i18n'
 import { CLOCK_SKEW_MS, DAY_MS, verifyDelegationSync } from './delegation'
 import { createMistNode } from './mistClient'
 
-function persist(delegation: DelegationV1) {
+function persist(delegation: DelegationV1, isCurrent: () => boolean) {
+  if (!isCurrent()) throw new MistaiError('PAIRING_INVALID_DELEGATION', 'The browser identity changed during pairing')
   saveDelegation(delegation)
   if (loadDelegation()?.sig !== delegation.sig) throw new DOMException('Delegation storage unavailable', 'StorageError')
 }
 
-export async function pairDidDelegation(code: string, leaf: string) {
+export async function pairDidDelegation(code: string, leaf: string, isCurrent: () => boolean) {
   const delegation = await requestDelegation({ code, leaf, app: APP_ID, createNode: createMistNode })
-  persist(delegation)
+  persist(delegation, isCurrent)
 }
 
-export async function importDidDelegation(json: string, leaf: string) {
+export async function importDidDelegation(json: string, leaf: string, isCurrent: () => boolean = () => true) {
   const delegation = parseDelegation(json)
   if (!delegation || !await verifyDelegation(delegation, { leaf })) {
     throw new MistaiError('PAIRING_INVALID_DELEGATION', 'Invalid delegation')
   }
-  persist(delegation)
+  persist(delegation, isCurrent)
 }
 
 export function classifyPairingError(error: unknown) {
@@ -85,6 +86,7 @@ export function createLocalPerson(leaf: string, changed: () => void) {
         && now <= Date.parse(delegation.exp) + CLOCK_SKEW_MS ? delegation : undefined
       return { id: active?.root ?? leaf, delegation: active, expiresSoon: !!active && Date.parse(active.exp) - now <= 7 * DAY_MS }
     },
+    setLeaf(next: string) { leaf = next; refresh() },
     refresh,
     dispose() {
       clearTimeout(timer)

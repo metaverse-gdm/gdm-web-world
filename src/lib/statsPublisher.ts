@@ -7,10 +7,11 @@ import type { StatsMetric, StatsRecord } from './wires'
 const PUBLISH_INTERVAL_MS = 60_000
 type Pending = { person: string; day: string; at: number; views: Map<string, number> }
 
-export function createStatsPublisher({ identity, selfId, store, ready, publish }: {
+export function createStatsPublisher(options: {
   identity: DidIdentity; selfId(): string; store: ReturnType<typeof createStatsStore>
   ready: Promise<void>; publish(wire: StatsRecord): void
 }) {
+  const { selfId, store, ready, publish } = options
   const pending = new Map<string, Pending>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false
@@ -48,12 +49,14 @@ export function createStatsPublisher({ identity, selfId, store, ready, publish }
         if (!views.has(id)) views.set(id, flags)
       }
       const now = Date.now()
+      const identity = options.identity
       const wire = await makeWire(identity, {
         type: 'gdmw:stats', day: batch.day, views: Object.fromEntries(views),
         updatedAt: batch.day === utcDay(now) ? now : batch.at,
       })
       if (disposed) return
       if (selfId() !== batch.person || personId(wire) !== batch.person) { pending.delete(key); return }
+      if (options.identity !== identity) return
       const latest = store.views(batch.person, batch.day)
       if ([...views].some(([id, flags]) => ((latest?.get(id) ?? 0) & flags) !== flags)) publish(wire)
       for (const [id, flags] of batch.views) {

@@ -3,7 +3,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Scene } from 'three'
 import { App } from './app'
-import { createDidIdentity, SharedIdentityUnavailableError } from './crypto/didIdentity'
+import { createDidIdentity } from './crypto/didIdentity'
 import { createLocalPreferences } from './lib/localPreferences'
 import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
@@ -239,10 +239,10 @@ function press(target: HTMLElement) {
 }
 
 it.each([
-  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す', 'TC アプリを試す', 'TC アプリ', 'サンプル論文を読む'],
-  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works', 'Try a TC app', 'TC apps', 'Read a sample paper'],
-  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品', '试用 TC 应用', 'TC 应用', '阅读示例论文'],
-])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label, shortcutLabel, appsHeading, taskLabel) => {
+  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す'],
+  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works'],
+  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品'],
+])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label) => {
   localStorage.clear()
   sessionStorage.clear()
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue([language])
@@ -251,31 +251,14 @@ it.each([
   const initialization = new Promise<void>(resolve => { finishInitialization = resolve })
   await setup('public', undefined, undefined, undefined, undefined, initialization)
 
-  const expectLaunchSection = () => {
-    const section = host.querySelector('.featured-app-section')!
-    expect(section.querySelector('h2')?.textContent).toBe(appsHeading)
-    const cardLink = section.querySelector('.featured-apps a[href="https://tik-choco.github.io/tc-papers/"]')
-    expect(cardLink).not.toBeNull()
-    const task = section.querySelector<HTMLAnchorElement>('.featured-app-tasks a')!
-    expect(task.textContent).toBe(taskLabel)
-    expect(task.getAttribute('href')).toBe(cardLink!.getAttribute('href'))
-    expect(task.tabIndex).toBe(0)
-  }
-  expectLaunchSection()
   expect(host.querySelector('.loading-intro p')?.textContent).toBe(description)
   const link = host.querySelector<HTMLAnchorElement>('main a[href="#/works"]')!
   expect(link.textContent).toBe(label)
   expect(link.tabIndex).toBe(0)
   link.focus()
   expect(document.activeElement).toBe(link)
-  const shortcut = host.querySelector<HTMLButtonElement>('.loading-intro button')!
-  const heading = host.querySelector<HTMLElement>('.featured-app-section h2')!
-  const scrollIntoView = vi.spyOn(heading, 'scrollIntoView')
-  expect(shortcut.textContent).toBe(shortcutLabel)
-  shortcut.click()
-  expect(document.activeElement).toBe(heading)
-  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
   expect(location.hash).toBe('#/')
+  expect(host.querySelector('.featured-app-section, main a[href*="/tc-"]')).toBeNull()
   expect(host.querySelector('.loading .sr-only[role="status"]')).not.toBeNull()
   expect(host.querySelectorAll('.catalog-placeholder-grid .work-card')).toHaveLength(6)
   expect(host.querySelector('.garden-hero')).toBeNull()
@@ -284,157 +267,29 @@ it.each([
     finishInitialization()
     await initialization
   })
-  expectLaunchSection()
+  expect(host.querySelector('.featured-app-section, main a[href*="/tc-"]')).toBeNull()
   expect(host.querySelector('.garden-hero h1')).not.toBeNull()
   expect(card().textContent).toBe('Train timetable')
   expect(host.querySelector('.loading')).toBeNull()
 })
 
-it('shows TC apps on a direct works link before and after initialization', async () => {
+it('keeps app launch cards out of Works before and after initialization', async () => {
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en'])
   history.replaceState(null, '', '#/works')
   let finishInitialization!: () => void
   const initialization = new Promise<void>(resolve => { finishInitialization = resolve })
   await setup('public', undefined, undefined, undefined, undefined, initialization)
 
-  const expectLaunchSection = () => {
-    const section = host.querySelector('main .featured-app-section')
-    expect(section?.querySelector('h2')?.textContent).toBe('TC apps')
-    expect(section?.querySelector('a[href^="https://"], a[href^="http://"]')).toBeTruthy()
-  }
-  expectLaunchSection()
+  expect(host.querySelector('.featured-app-section, main a[href*="/tc-"]')).toBeNull()
   await act(async () => {
     finishInitialization()
     await initialization
   })
-  expectLaunchSection()
+  expect(host.querySelector('.featured-app-section, main a[href*="/tc-"]')).toBeNull()
   expect(card().textContent).toBe('Train timetable')
 })
 
-it.each([
-  ['ja', 'TC Papers のリンクをコピー', 'TC Papers でサンプル論文を開く'],
-  ['en', 'Copy link to TC Papers', 'Open sample in TC Papers'],
-  ['zh-Hans', '复制 TC Papers 链接', '在 TC Papers 中打开示例论文'],
-])('opens the copied Garden app card while the catalog loads in %s', async (language, copyLabel, launchLabel) => {
-  localStorage.removeItem('gdm-world:language')
-  vi.spyOn(navigator, 'languages', 'get').mockReturnValue([language])
-  const width = window.innerWidth
-  window.innerWidth = 390
-  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
-  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
-  let finishInitialization!: () => void
-  const initialization = new Promise<void>(resolve => { finishInitialization = resolve })
-  const pathname = location.pathname
-  projects = new Map()
-  try {
-    history.replaceState(null, '', '/worlds/#/works')
-    await setup('public', undefined, undefined, undefined, undefined, initialization)
-    const copy = host.querySelector<HTMLButtonElement>('.featured-app-copy')!
-    expect(copy.textContent).toBe(copyLabel)
-    await act(async () => copy.click())
-    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${location.origin}/worlds/#/apps/tc-papers`)
-    const [url] = writeText.mock.calls[0]
-
-    act(() => render(null, host))
-    history.replaceState(null, '', url)
-    const { setNetwork } = await setup('public', undefined, undefined, undefined, undefined, initialization)
-    expect(document.documentElement.lang).toBe(language)
-    expect(window.innerWidth).toBe(390)
-    expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
-    const selected = host.querySelector<HTMLElement>('[data-featured-app="tc-papers"]')!
-    const [launch, copyAgain] = selected.querySelectorAll<HTMLElement>('a[href], button')
-    expect(document.activeElement).toBe(launch)
-    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
-    expect(scroll.mock.contexts).toContain(selected)
-    expect(launch.textContent).toBe(launchLabel)
-    expect(launch.getAttribute('href')).toBe('https://tik-choco.github.io/tc-papers/')
-    expect(launch.getAttribute('target')).toBe('_blank')
-    expect(selected.querySelector('p')?.id).toBe(launch.getAttribute('aria-describedby'))
-    expect([launch.tabIndex, copyAgain.tabIndex]).toEqual([0, 0])
-    copyAgain.focus()
-    expect(document.activeElement).toBe(copyAgain)
-    await act(async () => copyAgain.click())
-    expect(writeText).toHaveBeenLastCalledWith(url)
-
-    const outbound = vi.fn((event: Event) => event.preventDefault())
-    launch.addEventListener('click', outbound)
-    act(() => launch.click())
-    expect(outbound).toHaveBeenCalledOnce()
-    expect(location.href).toBe(url)
-
-    await act(async () => {
-      finishInitialization()
-      await initialization
-    })
-    setNetwork({ status: 'joining', peers: 0 })
-    expect(host.querySelector('.garden-page [data-featured-app] a')).toBe(document.activeElement)
-    expect(host.querySelector('.garden-page [data-featured-app] a')?.textContent).toBe(launchLabel)
-  } finally {
-    window.innerWidth = width
-    history.replaceState(null, '', pathname)
-  }
-})
-
-it('copies a Garden app link under a custom base and falls back to the Garden for an unknown app', async () => {
-  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
-  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
-  const pathname = location.pathname
-  try {
-    history.replaceState(null, '', '/custom/garden/?ref=chat#/apps/unknown-app')
-    await setup('public', undefined, undefined, undefined, undefined, new Promise(() => {}))
-    expect(host.querySelector('.loading-intro')).not.toBeNull()
-    const copy = host.querySelector<HTMLButtonElement>('.featured-app-copy')!
-    expect(document.activeElement).toBe(document.body)
-    expect(scroll).not.toHaveBeenCalled()
-    await act(async () => copy.click())
-    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${location.origin}/custom/garden/#/apps/tc-papers`)
-  } finally {
-    history.replaceState(null, '', pathname)
-  }
-})
-
-it.each([
-  ['ja', '作品を読み込んでいる間に、サンプルをお試しいただけます。', 'TC Papers のサンプルを見る'],
-  ['en', 'Try a sample while the catalog loads.', 'Go to the TC Papers sample'],
-  ['zh', '作品目录加载期间，可以先试用示例。', '前往 TC Papers 示例'],
-])('offers the Works sample after the catalog grace period in %s', async (language, guidance, action) => {
-  localStorage.setItem('gdm-world:language', language)
-  projects = new Map()
-  history.replaceState(null, '', '#/')
-  const { setProjects } = await setup()
-  vi.useFakeTimers()
-  try {
-    act(() => {
-      history.replaceState(null, '', '#/works')
-      window.dispatchEvent(new HashChangeEvent('hashchange'))
-    })
-    const sampleLink = () => host.querySelector<HTMLAnchorElement>('.catalog-loading a[href="#works-tc-apps"]')
-    act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS - 1) })
-    expect(sampleLink()).toBeNull()
-    act(() => { vi.advanceTimersByTime(1) })
-    const link = sampleLink()!
-    expect(link.textContent).toBe(action)
-    expect(link.parentElement?.textContent).toContain(guidance)
-    expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
-
-    link.focus()
-    expect(document.activeElement).toBe(link)
-    act(() => link.click())
-    const heading = document.querySelector('.catalog-featured-apps h2')
-    expect(document.activeElement).toBe(heading)
-    expect(heading?.parentElement?.querySelector('a[href$="/tc-papers/"]')).not.toBeNull()
-    expect(location.hash).toBe('#/works')
-
-    setProjects(new Map([[PROJECT_ID, project]]))
-    expect(sampleLink()).toBeNull()
-    expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()
-    expect(card().textContent).toBe(project.title)
-  } finally {
-    vi.useRealTimers()
-  }
-})
-
-it('offers retry and a TC Papers link when the Garden catalog stalls', async () => {
+it('offers catalog retry when the Garden catalog stalls', async () => {
   projects = new Map()
   await setup()
   vi.useFakeTimers()
@@ -446,7 +301,7 @@ it('offers retry and a TC Papers link when the Garden catalog stalls', async () 
     act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS) })
     const recovery = host.querySelector('.garden-works .catalog-recovery')
     expect(recovery?.querySelector('button')?.textContent).toBe('Retry')
-    expect(recovery?.querySelector('a')?.getAttribute('href')).toBe('#/apps/tc-papers')
+    expect(recovery?.querySelector('a')).toBeNull()
   } finally {
     vi.useRealTimers()
   }
@@ -1384,26 +1239,13 @@ it('updates a waiting deep-linked project when it arrives and closes with the ic
   expect(location.hash).toBe('#/works')
 })
 
-it.each(['#/works', detailHash])('offers startup retry for a saved identity at %s', async route => {
+it.each(['#/works', detailHash])('shows a fatal startup error at %s', async route => {
   history.replaceState(null, '', route)
-  const startup = vi.mocked(createRuntime)
-  startup.mockClear().mockRejectedValueOnce(new SharedIdentityUnavailableError())
+  vi.mocked(createRuntime).mockRejectedValueOnce(new Error('Local identity is unavailable'))
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  let finishRetry!: () => void
-  const loading = new Promise<void>(resolve => { finishRetry = resolve })
-  await setup('public', undefined, undefined, undefined, undefined, loading)
-  const content = () => route === detailHash ? dialog() : host.querySelector('main')!
-
-  await vi.waitFor(() => expect(content().querySelector('[role="alert"]')?.textContent).toMatch(/Could not load your saved identity/))
-  const retry = [...content().querySelectorAll('button')].find(button => button.textContent === 'Retry')!
-  await act(async () => retry.click())
-  expect(startup).toHaveBeenCalledTimes(2)
-  expect(location.hash).toBe(route)
-  expect(content().querySelector('[role="alert"]')).toBeNull()
-  expect(content().querySelector('[role="status"]')?.textContent).toMatch(/Loading catalog|Finding this work/)
-
-  await act(async () => { finishRetry(); await loading })
-  expect(content().textContent).toContain(project.title)
+  await setup()
+  const content = route === detailHash ? dialog() : host.querySelector('main')!
+  await vi.waitFor(() => expect(content.querySelector('[role="alert"]')?.textContent).toContain('could not start'))
 })
 
 it('closes to the catalog after a successful delete', async () => {

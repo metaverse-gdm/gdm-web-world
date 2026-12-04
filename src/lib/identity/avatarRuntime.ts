@@ -23,6 +23,7 @@ export function createAvatarRuntime(o: Options) {
   async function send(to: string) {
     const self = o.self(), peerId = o.nodeId()
     if (disposed || !o.approved(self.id) || !o.peers().includes(to)) return
+    const identity = o.identity
     const local = own()
     const model = local && !blockedVrm(o.blocks(), local.vrmRef, local.sha256) ? local : undefined
     const recipient = permitted(to)
@@ -30,13 +31,13 @@ export function createAvatarRuntime(o: Options) {
     const now = ts = Math.max(Date.now(), ts + 1)
     // An initial key-free handshake binds an approved signer to this room's transport peer.
     const [policy, avatar] = await Promise.all([
-      makeWire(o.identity, { type: 'gdmw:avatar-rights', peerId, sentAt: now, standinVrm: !!share && share.standin,
+      makeWire(identity, { type: 'gdmw:avatar-rights', peerId, sentAt: now, standinVrm: !!share && share.standin,
         attested: !!share && share.verdict !== 'redistributable', ...(share && { sha256: share.sha256 }),
         ...(recipient && local !== undefined && !model && { cleared: true as const }) }),
-      share ? buildAvatarMessage(o.identity, { roomId: GLOBAL_ROOM_ID, peerId, toPeerId: to, now, delegation: self.delegation,
+      share ? buildAvatarMessage(identity, { roomId: GLOBAL_ROOM_ID, peerId, toPeerId: to, now, delegation: self.delegation,
         body: { vrmRef: share.vrmRef, vrmChecksum: share.sha256 } }) : undefined,
     ])
-    if (disposed || !o.peers().includes(to) || !o.approved(self.id) || self.id !== o.self().id || personId(policy) !== self.id
+    if (disposed || o.identity !== identity || !o.peers().includes(to) || !o.approved(self.id) || self.id !== o.self().id || personId(policy) !== self.id
       || JSON.stringify(local) !== JSON.stringify(own()) || recipient !== permitted(to)
       || model && blockedVrm(o.blocks(), model.vrmRef, model.sha256)) return
     o.sendRights(to, policy)

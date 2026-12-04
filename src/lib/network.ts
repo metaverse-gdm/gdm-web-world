@@ -58,7 +58,7 @@ export function createNetwork(options: Options) {
       if (bytes.byteLength <= PROFILE_ENVELOPE_MAX_BYTES) node.sendMessage(to, bytes, DELIVERY_RELIABLE, GLOBAL_ROOM_ID)
     } catch (error) { report(error) }
   }
-  const sync = createHistorySync({ ...options, send, isPeer })
+  const sync = createHistorySync({ ...options, get identity() { return options.identity }, send, isPeer })
   function announce(to: string | null) {
     if (status !== 'joined' || (to === null ? !peers.size : !isPeer(to))) return
     void sync.announce(to).catch(report)

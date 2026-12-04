@@ -2,9 +2,8 @@ import { expect, it, vi } from 'vitest'
 import { buildAvatarMessage, buildProfileEnvelope } from '@tik-choco/mistseed/profile'
 import { computePairingMac, pairingMacKey, pairingRoomId, requestDelegation, signDelegation } from '@tik-choco/mistai/identity'
 import { GLOBAL_ROOM_ID } from '../config'
-import { SharedIdentityUnavailableError } from '../crypto/didIdentity'
 import { identities, upsert } from '../test/fixtures'
-import { acquireRoom, createMistNode, EVENT_PEER_CONNECTED, EVENT_RAW, localNodeId } from './mistClient'
+import { acquireRoom, createMistNode, EVENT_PEER_CONNECTED, EVENT_PEER_DISCONNECTED, EVENT_RAW, localNodeId } from './mistClient'
 import { createNetwork } from './network'
 import { createRuntime } from './runtime'
 import { decodeFrame, encodeFrame, recordChunks } from './sync'
@@ -251,65 +250,149 @@ it('completes the mistai pairing exchange over the shared room adapter', async (
   await vi.waitFor(() => expect(mist.rooms.has(room)).toBe(false))
 })
 
-it.each([false, true])('retries the saved identity once after a catalog peer connects (second read fails: %s)', async failsAgain => {
-  const [saved, different] = await identities()
-  const pointer = 'tc-shared-did-identity-cid-v1'
-  const mirror = 'gdm-world-did-identity-v1'
-  const cid = 'saved-identity'
-  const previousMirror = JSON.stringify(different)
-  localStorage.setItem(pointer, cid)
-  localStorage.setItem(mirror, previousMirror)
-  mist.join.mockClear()
-  mist.storageGet.mockReset().mockRejectedValue(new Error('No reachable peers'))
-  mist.storageAdd.mockClear()
-  if (!failsAgain) {
-    mist.storageGet.mockRejectedValueOnce(new Error('No reachable peers'))
-      .mockResolvedValueOnce(new TextEncoder().encode(JSON.stringify(saved)))
-  }
-  const startup = createRuntime()
-  const result = startup.catch(error => error as unknown)
-  try {
-    await vi.waitFor(() => expect(mist.rooms.has(GLOBAL_ROOM_ID)).toBe(true))
-    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid)
-    mist.listener?.(EVENT_PEER_CONNECTED, 'other-peer', null, 'different-room')
-    await Promise.resolve()
-    expect(mist.storageGet).toHaveBeenCalledTimes(1)
+const pointer = 'tc-shared-did-identity-cid-v1'
+const mirror = 'gdm-world-did-identity-v1'
+const cid = 'saved-identity'
+const identityBytes = (identity: Awaited<ReturnType<typeof identities>>[number]) => new TextEncoder().encode(JSON.stringify(identity))
+const connectPeer = (peer: string, room = GLOBAL_ROOM_ID) => mist.listener?.(EVENT_PEER_CONNECTED, peer, null, room)
 
-    mist.listener?.(EVENT_PEER_CONNECTED, 'catalog-peer', null, GLOBAL_ROOM_ID)
-    if (failsAgain) {
-      await expect(result).resolves.toBeInstanceOf(SharedIdentityUnavailableError)
-      expect(localStorage.getItem(mirror)).toBe(previousMirror)
-    } else {
-      const app = await startup
-      expect(app.getSelf().id).toBe(saved.did)
-      await vi.waitFor(() => expect(app.getNetwork()).toEqual({ status: 'joined', peers: 1 }))
-      expect(mist.join.mock.calls.filter(([room]) => room === GLOBAL_ROOM_ID)).toHaveLength(1)
-    }
-    mist.listener?.(EVENT_PEER_CONNECTED, 'another-peer', null, GLOBAL_ROOM_ID)
+it('starts with a local identity during a pre-connection timeout and switches after connecting', async () => {
+  const [saved, local] = await identities()
+  localStorage.setItem(pointer, cid)
+  localStorage.setItem(mirror, JSON.stringify(local))
+  mist.join.mockClear()
+  mist.send.mockClear()
+  mist.storageAdd.mockClear()
+  mist.storageGet.mockReset().mockImplementationOnce(() => new Promise(() => {}))
+    .mockResolvedValueOnce(identityBytes(saved))
+  vi.useFakeTimers()
+  const app = await createRuntime()
+  const observedIdentity = vi.fn(() => app.getSelf().id)
+  const off = app.subscribe(observedIdentity)
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid)
+    expect(app.getSelf().id).toBe(local.did)
+    expect(app.getNetwork()).toEqual({ status: 'joined', peers: 0 })
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    connectPeer('pairing-peer', 'different-room')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid)
+    expect(app.identity.did).toBe(local.did)
+
+    connectPeer('catalog-peer')
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(app.identity.did).toBe(saved.did)
+    expect(app.getSelf().id).toBe(saved.did)
+    expect(observedIdentity).toHaveLastReturnedWith(saved.did)
+    expect(localStorage.getItem(mirror)).toBe(JSON.stringify(saved))
+
+    await expect(app.requestApproval('Visitor', '')).resolves.toBe(true)
+    const sent = mist.send.mock.calls.map(([, data]) => readWire(decodeFrame(data)))
+    expect(sent).toContainEqual(expect.objectContaining({ type: 'gdmw:approval-request', fromId: saved.did }))
+
+    connectPeer('another-catalog-peer')
+    await vi.advanceTimersByTimeAsync(30_000)
     expect(mist.storageGet.mock.calls).toEqual([[cid], [cid]])
+    expect(mist.join.mock.calls.filter(([room]) => room === GLOBAL_ROOM_ID)).toHaveLength(1)
     expect(localStorage.getItem(pointer)).toBe(cid)
     expect(mist.storageAdd).not.toHaveBeenCalled()
   } finally {
-    mist.listener?.(EVENT_PEER_CONNECTED, 'cleanup-peer', null, GLOBAL_ROOM_ID)
-    await startup.then(app => app.dispose(), () => {})
+    off()
+    app.dispose()
     localStorage.clear()
-    await vi.waitFor(() => expect(mist.rooms.has(GLOBAL_ROOM_ID)).toBe(false))
+    await vi.advanceTimersByTimeAsync(0)
+    vi.useRealTimers()
   }
 })
 
-it('bounds the wait for a peer when the saved identity is unavailable', async () => {
-  vi.useFakeTimers()
-  localStorage.setItem('tc-shared-did-identity-cid-v1', 'saved-identity')
+it('keeps the local identity and caps failed reads even when peers reconnect', async () => {
+  const [local] = await identities()
+  const previousMirror = JSON.stringify(local)
+  localStorage.setItem(pointer, cid)
+  localStorage.setItem(mirror, previousMirror)
   mist.storageGet.mockReset().mockRejectedValue(new Error('No reachable peers'))
-  const result = createRuntime().catch(error => error as unknown)
+  mist.storageAdd.mockClear()
+  vi.useFakeTimers()
+  const app = await createRuntime()
   try {
-    await vi.advanceTimersByTimeAsync(20_000)
-    await expect(result).resolves.toBeInstanceOf(SharedIdentityUnavailableError)
-    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith('saved-identity')
-    expect(mist.rooms.has(GLOBAL_ROOM_ID)).toBe(false)
-    expect(localStorage.getItem('gdm-world-did-identity-v1')).toBeNull()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid)
+    connectPeer('catalog-peer')
+    await vi.advanceTimersByTimeAsync(4_999)
+    mist.listener?.(EVENT_PEER_DISCONNECTED, 'catalog-peer', null, GLOBAL_ROOM_ID)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid)
+
+    connectPeer('new-catalog-peer')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(mist.storageGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(mist.storageGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mist.storageGet).toHaveBeenCalledTimes(3)
+    connectPeer('another-catalog-peer')
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(mist.storageGet.mock.calls).toEqual([[cid], [cid], [cid]])
+    expect(app.getSelf().id).toBe(local.did)
+    expect(localStorage.getItem(mirror)).toBe(previousMirror)
+    expect(localStorage.getItem(pointer)).toBe(cid)
+    expect(mist.storageAdd).not.toHaveBeenCalled()
+  } finally {
+    app.dispose()
+    localStorage.clear()
+    await vi.advanceTimersByTimeAsync(0)
+    vi.useRealTimers()
+  }
+})
+
+it('does not retry shared storage when the room cannot connect', async () => {
+  localStorage.setItem(pointer, cid)
+  mist.storageGet.mockReset().mockRejectedValue(new Error('No reachable peers'))
+  mist.join.mockImplementation(async room => {
+    if (room === GLOBAL_ROOM_ID) throw new Error('Public relay connection failed')
+    mist.rooms.add(room)
+  })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.useFakeTimers()
+  const app = await createRuntime()
+  try {
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(app.getNetwork()).toEqual({ status: 'offline', peers: 0 })
+    expect(app.getSelf().id).toBe(app.identity.did)
+    expect(localStorage.getItem(mirror)).toBe(JSON.stringify(app.identity))
+    expect(localStorage.getItem(pointer)).toBe(cid)
+    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid)
+  } finally {
+    app.dispose()
+    mist.join.mockReset().mockImplementation(async room => { mist.rooms.add(room) })
+    localStorage.clear()
+    await vi.advanceTimersByTimeAsync(0)
+    vi.useRealTimers()
+    warn.mockRestore()
+  }
+})
+
+it('discards an identity whose storage response arrives after disposal', async () => {
+  const [saved, local] = await identities()
+  localStorage.setItem(pointer, cid)
+  localStorage.setItem(mirror, JSON.stringify(local))
+  let resolveRead!: (bytes: Uint8Array) => void
+  const read = new Promise<Uint8Array>(resolve => { resolveRead = resolve })
+  mist.storageGet.mockReset().mockReturnValue(read)
+  const app = await createRuntime()
+  try {
+    await vi.waitFor(() => expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid))
+    app.dispose()
+    resolveRead(identityBytes(saved))
+    await vi.waitFor(() => expect(mist.rooms.has(GLOBAL_ROOM_ID)).toBe(false))
+    expect(app.identity.did).toBe(local.did)
+    expect(localStorage.getItem(mirror)).toBe(JSON.stringify(local))
   } finally {
     localStorage.clear()
-    vi.useRealTimers()
   }
 })

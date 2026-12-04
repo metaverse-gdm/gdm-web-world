@@ -96,14 +96,14 @@ it.each([
   }
 })
 
-it('shows busy and localized errors, saves a successful pairing and unlinks it', async () => {
-  const [root, leaf] = await identities()
+it('shows pairing errors, discards a reply for a replaced identity, and saves and unlinks a valid pairing', async () => {
+  const [root, leaf, replacement] = await identities()
   const delegation = await signDelegation(root, leaf.did)
   const host = document.body.appendChild(document.createElement('div'))
   const localPerson = createLocalPerson(leaf.did, () => draw())
-  function draw() {
-    render(<MistlPairing runtime={{ identity: leaf, getSelf: localPerson.get, refreshDelegation: localPerson.refresh }} />, host)
-  }
+  let identity = leaf
+  const runtime = { get identity() { return identity }, getSelf: localPerson.get, refreshDelegation: localPerson.refresh }
+  function draw() { render(<MistlPairing runtime={runtime} />, host) }
   const code = '0123-4567-89AB-CDEF'
   function submit() {
     host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -123,6 +123,20 @@ it('shows busy and localized errors, saves a successful pairing and unlinks it',
     await act(async () => { rejectPairing(new MistaiError('PAIRING_TIMEOUT', 'timeout')) })
     await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe(messages.ja.pairing.timeoutError))
     expect(loadDelegation()).toBeUndefined()
+
+    let resolvePairing!: (value: typeof delegation) => void
+    vi.mocked(requestDelegation).mockReturnValueOnce(new Promise(resolve => { resolvePairing = resolve }))
+    act(submit)
+    expect(requestDelegation).toHaveBeenCalledTimes(2)
+    act(() => {
+      identity = replacement
+      localPerson.setLeaf(replacement.did)
+    })
+    await act(async () => { resolvePairing(delegation) })
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe(messages.ja.pairing.invalidDelegation))
+    expect(loadDelegation()).toBeUndefined()
+    identity = leaf
+    act(() => localPerson.setLeaf(leaf.did))
 
     vi.mocked(requestDelegation).mockResolvedValueOnce(delegation)
     await act(async () => { submit() })

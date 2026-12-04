@@ -20,6 +20,7 @@ export function MistlPairing({ runtime, headingRef }: {
   const [json, setJson] = useState('')
   const self = runtime.getSelf()
   const leaf = runtime.identity.did
+  const isCurrent = () => runtime.identity.did === leaf
   function run(update: () => Promise<void>) {
     void action.run(async () => {
       await update()
@@ -45,7 +46,7 @@ export function MistlPairing({ runtime, headingRef }: {
     </div>}
     <ValidatedForm class="form-stack" onSubmit={event => {
       event.preventDefault()
-      run(async () => { await pairDidDelegation(code, leaf); setCode('') })
+      run(async () => { await pairDidDelegation(code, leaf, isCurrent); setCode('') })
     }}>
       {!self.delegation && <ol class="pairing-steps">
         <li>{t.installStep}{' '}<a href={MISTL_RELEASES_URL} target="_blank" rel="noopener noreferrer">{getMistl}</a></li>
@@ -67,7 +68,7 @@ export function MistlPairing({ runtime, headingRef }: {
       <div class="pairing-manual-body">
         <ValidatedForm class="form-stack" onSubmit={event => {
           event.preventDefault()
-          run(async () => { await importDidDelegation(json, leaf); setJson('') })
+          run(async () => { await importDidDelegation(json, leaf, isCurrent); setJson('') })
         }}>
           <div class="muted" id="mistl-json-hint"><p>{t.manualHint}</p><code>mistl key delegate --leaf &lt;did:key&gt;</code></div>
           <textarea rows={4} aria-label={t.manual} aria-describedby="mistl-json-hint" value={json} required spellcheck={false}

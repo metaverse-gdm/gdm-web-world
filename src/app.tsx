@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import { SharedIdentityUnavailableError } from './crypto/didIdentity'
 import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
 import { getDisplayName, getProfile, subscribeProfiles } from './lib/identity'
@@ -10,7 +9,7 @@ import { createBgmController } from './lib/bgm'
 import { localizedProject } from './lib/localizedProject'
 import type { ProjectRecord } from './lib/wires'
 import { isHttpUrl, personId } from './lib/wires'
-import { isCatalogRoute, personHref, useHashRoute, WORKS_SAMPLE_HEADING_ID } from './hooks/useHashRoute'
+import { isCatalogRoute, personHref, useHashRoute } from './hooks/useHashRoute'
 import { BackLink, CopyDid, EmptyState, ErrorText } from './components/common'
 import { Avatar } from './components/Avatar'
 import { InfoHint } from './components/InfoHint'
@@ -18,7 +17,6 @@ import { ProfileLinks } from './components/ProfileLinks'
 import { StatusDialog, StatusMenuButton } from './components/MemberStatus'
 import { CatalogPage } from './components/Catalog'
 import { CatalogLoading } from './components/EmptyCatalog'
-import { FeaturedApps } from './components/FeaturedApps'
 import { GardenPage } from './components/GardenPage'
 import { PlazaPage } from './components/PlazaPage'
 import { PeopleDirectory } from './components/PeoplePage'
@@ -174,9 +172,9 @@ function Header({ runtime, page, lang, setLang, sound }: {
   </header>
 }
 
-function AppShell({ navigation, runtime, startupFailure, retryIdentity, lang, setLang }: {
-  navigation: ReturnType<typeof useHashRoute>; runtime?: Runtime; startupFailure?: 'identity' | 'other';
-  retryIdentity(): void; lang: Language; setLang(language: Language): void
+function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
+  navigation: ReturnType<typeof useHashRoute>; runtime?: Runtime; startupFailure: boolean;
+  lang: Language; setLang(language: Language): void
 }) {
   const { route, betweenGardenAndPlaza } = navigation
   const t = useMessages()
@@ -251,37 +249,20 @@ function AppShell({ navigation, runtime, startupFailure, retryIdentity, lang, se
     main.current?.focus({ preventScroll: true })
     window.scrollTo(0, 0)
   }, [routeKey])
-  const featuredAppId = route.page === 'garden' ? route.featuredAppId : undefined
-  useLayoutEffect(() => {
-    if (!featuredAppId) return
-    const card = main.current?.querySelector(`[data-featured-app="${featuredAppId}"]`)
-    card?.querySelector('a')?.focus({ preventScroll: true })
-    card?.scrollIntoView({ block: 'start' })
-  }, [featuredAppId, runtime])
   let content: ComponentChildren
   let canRequest = false
   let project: ProjectRecord | undefined
   const mcpApproval = runtime?.mcp.getApproval()
-  if (startupFailure === 'identity') content = <div class="loading">
-    <ErrorText message={t.sharedIdentityUnavailable} />
-    <button type="button" onClick={retryIdentity}>{t.connectionNotice.retry}</button>
-  </div>
-  else if (startupFailure) content = <ErrorText message={t.startupError} />
+  if (startupFailure) content = <ErrorText message={t.startupError} />
   else if (!runtime) content = <div class="loading">
     {route.page === 'garden' && <div class="loading-intro">
       <p>{t.loadingIntro}</p>
       <div class="actions">
         <a class="button" href="#/works">{t.exploreWorks}</a>
-        <button type="button" onClick={() => {
-          const heading = document.getElementById('garden-tc-apps')
-          heading?.focus({ preventScroll: true })
-          heading?.scrollIntoView({ block: 'start' })
-        }}>{t.tryTcApp}</button>
       </div>
     </div>}
-    {(route.page === 'garden' || route.page === 'catalog' || route.page === 'tag') && <FeaturedApps showTaskShortcuts={route.page === 'garden'} headingId={route.page === 'garden' ? 'garden-tc-apps' : route.page === 'catalog' ? WORKS_SAMPLE_HEADING_ID : undefined} />}
     {route.page === 'garden' || route.page === 'catalog'
-      ? <CatalogLoading startup offerSample={route.page === 'catalog'} retry={() => window.location.reload()} />
+      ? <CatalogLoading startup retry={() => window.location.reload()} />
       : <p role="status">{t.loading}</p>}
   </div>
   else {
@@ -344,7 +325,7 @@ function AppShell({ navigation, runtime, startupFailure, retryIdentity, lang, se
     // Start in the actual click handler when a browser requires a gesture.
     bgm.current?.set(bgmUrl, enabled)
   } }
-  return <ToastProvider connectionNotice={<ConnectionNotice status={runtime?.getNetwork().status} failed={startupFailure === 'other'} />}>
+  return <ToastProvider connectionNotice={<ConnectionNotice status={runtime?.getNetwork().status} failed={startupFailure} />}>
     <a class="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()
       main.current?.focus({ preventScroll: true })
@@ -355,7 +336,7 @@ function AppShell({ navigation, runtime, startupFailure, retryIdentity, lang, se
       <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={directoryRoute ? 'directory' : routeKey}>{content}</div>
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
-      project={project} runtime={runtime} failed={!!startupFailure} retryIdentity={startupFailure === 'identity' ? retryIdentity : undefined}
+      project={project} runtime={runtime} failed={startupFailure}
       onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}
     {mcpApproval && <McpWriteDialog key={mcpApproval.approvalId} approval={mcpApproval}
       onClose={accepted => runtime?.mcp.decide(mcpApproval, accepted)} />}
@@ -374,12 +355,7 @@ export function App() {
   const navigation = useHashRoute()
   const [lang, setLang] = useState(getInitialLanguage)
   const [runtime, setRuntime] = useState<Runtime>()
-  const [startupFailure, setStartupFailure] = useState<'identity' | 'other'>()
-  const [startupAttempt, setStartupAttempt] = useState(0)
-  const retryIdentity = useCallback(() => {
-    setStartupFailure(undefined)
-    setStartupAttempt(attempt => attempt + 1)
-  }, [])
+  const [startupFailure, setStartupFailure] = useState(false)
   const [, refresh] = useState(0)
   useLayoutEffect(() => { persistLanguage(lang) }, [lang])
   useEffect(() => {
@@ -400,12 +376,12 @@ export function App() {
       setRuntime(next)
     }).catch(reason => {
       console.error('app startup', reason)
-      if (active) setStartupFailure(reason instanceof SharedIdentityUnavailableError ? 'identity' : 'other')
+      if (active) setStartupFailure(true)
     })
     return () => { active = false; stop?.() }
-  }, [startupAttempt])
+  }, [])
 
   return <LanguageContext.Provider value={lang}>
-    <AppShell navigation={navigation} runtime={runtime} startupFailure={startupFailure} retryIdentity={retryIdentity} lang={lang} setLang={setLang} />
+    <AppShell navigation={navigation} runtime={runtime} startupFailure={startupFailure} lang={lang} setLang={setLang} />
   </LanguageContext.Provider>
 }

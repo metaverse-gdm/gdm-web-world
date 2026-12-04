@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { LanguageContext, type Language } from '../i18n'
+import { LanguageContext } from '../i18n'
 import { deriveCatalog, projectGroup, projectReactions } from '../lib/catalogStore'
 import { initLastVisit } from '../lib/lastVisit'
 import { createLocalPreferences } from '../lib/localPreferences'
@@ -9,9 +9,7 @@ import type { Runtime } from '../lib/runtime'
 import { makeWire } from '../lib/wires'
 import { approve, identities, PROJECT_ID, upsert } from '../test/fixtures'
 import { CatalogPage } from './Catalog'
-import { FeaturedApps } from './FeaturedApps'
 import { GardenPage } from './GardenPage'
-import { ToastProvider } from './Toast'
 
 let host: HTMLDivElement | undefined
 let stopVisit: (() => void) | undefined
@@ -61,86 +59,6 @@ async function setup(compact = false) {
   return { host, runtime, catalog, reviewer }
 }
 
-it.each([
-  ['ja', '研究の問い：光は植物の成長に影響する？', '根拠：光の量を変えて植物の成長を測定'],
-  ['en', 'Research question: Does light affect plant growth?', 'Evidence: Growth measurements at different light levels'],
-  ['zh', '研究问题：光照会影响植物生长吗？', '证据：不同光照条件下的生长测量结果'],
-] as const)('renders the TC Papers preview as two ordered steps in %s', (language, question, evidence) => {
-  const container = host = document.body.appendChild(document.createElement('div'))
-  act(() => render(<LanguageContext.Provider value={language}><FeaturedApps /></LanguageContext.Provider>, container))
-
-  const steps = container.querySelectorAll('ol.featured-app-diagram > li')
-  expect(steps).toHaveLength(2)
-  expect(steps[0].textContent).toBe(question)
-  const arrow = steps[1].querySelector('span')
-  expect(arrow?.textContent).toBe('→')
-  expect(arrow?.getAttribute('aria-hidden')).toBe('true')
-  expect(steps[1].lastChild?.textContent).toBe(evidence)
-})
-
-it.each([
-  ['ja', '以下のリンクを選択して、手動でコピーしてください。'],
-  ['en', 'Select and copy the link below.'],
-  ['zh', '请选择下方链接并手动复制。'],
-] as const)('offers manual copying in %s when clipboard access fails', async (language, instruction) => {
-  const container = host = document.body.appendChild(document.createElement('div'))
-  const availableClipboard = navigator.clipboard
-  const writeText = vi.spyOn(availableClipboard, 'writeText')
-    .mockRejectedValue(new DOMException('Clipboard denied', 'NotAllowedError'))
-  const clipboard = vi.spyOn(navigator, 'clipboard', 'get')
-  const url = new URL('#/apps/tc-papers', location.origin + location.pathname).href
-  for (const api of [undefined, availableClipboard]) {
-    clipboard.mockReturnValue(api!)
-    act(() => render(<LanguageContext.Provider value={language}><FeaturedApps /></LanguageContext.Provider>, container))
-    const copy = container.querySelector<HTMLButtonElement>('.featured-app-copy')!
-    copy.focus()
-    await act(async () => copy.click())
-    const input = copy.parentElement?.querySelector('input')
-    expect(input?.labels?.[0].textContent).toBe(instruction)
-    expect(input?.value).toBe(url)
-    expect(input?.readOnly).toBe(true)
-    expect(input?.tabIndex).toBe(0)
-    input?.focus()
-    expect(document.activeElement).toBe(input)
-    expect(input?.selectionStart).toBe(0)
-    expect(input?.selectionEnd).toBe(url.length)
-    act(() => render(null, container))
-  }
-  expect(writeText).toHaveBeenCalledExactlyOnceWith(url)
-})
-
-it('confirms a successful sample link copy and clears the manual field', async () => {
-  const container = host = document.body.appendChild(document.createElement('div'))
-  const writeText = vi.spyOn(navigator.clipboard, 'writeText')
-    .mockRejectedValueOnce(new DOMException('Clipboard denied', 'NotAllowedError'))
-    .mockResolvedValueOnce(undefined)
-  act(() => render(<LanguageContext.Provider value="en"><ToastProvider><FeaturedApps /></ToastProvider></LanguageContext.Provider>, container))
-  const copy = container.querySelector<HTMLButtonElement>('.featured-app-copy')!
-  await act(async () => copy.click())
-  const url = container.querySelector('input')?.value
-  expect(url).toBeTruthy()
-  await act(async () => copy.click())
-  expect(writeText).toHaveBeenLastCalledWith(url)
-  expect(container.querySelector('input')).toBeNull()
-  expect(container.querySelector('[role="status"]')?.textContent).toBe('Copied')
-})
-
-it.each([
-  ['ja', 'TC Papers でサンプル論文を開く', 'サンプル論文で研究の問いを見つけ、図で根拠までたどってみましょう。'],
-  ['en', 'Open sample in TC Papers', 'Find the research question in the sample paper and follow it through the diagram to the evidence.'],
-  ['zh', '在 TC Papers 中打开示例论文', '在示例论文中找到研究问题，再沿着图示找到证据。'],
-] as const)('shows the sample task next to the Garden launch link in %s', async (language, label, instruction) => {
-  const { host, runtime } = await setup()
-  act(() => render(<LanguageContext.Provider value={language}><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
-
-  const link = host.querySelector('.featured-apps > li > a')!
-  expect(link.textContent).toBe(label)
-  expect(link.getAttribute('href')).toBe('https://tik-choco.github.io/tc-papers/')
-  const description = link.nextElementSibling
-  expect(description?.textContent).toBe(instruction)
-  expect(link.getAttribute('aria-describedby')).toBe(description?.id)
-})
-
 it('renders the garden, activity-ordered members, six works and linked notices; expands the feed', async () => {
   const { runtime, host, reviewer } = await setup()
   act(() => render(<LanguageContext.Provider value="ja"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
@@ -169,76 +87,30 @@ it('renders the garden, activity-ordered members, six works and linked notices; 
   expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)
 })
 
-it('keeps launch cards separate from the works list before and after catalog sync', async () => {
+it('keeps the Garden and Works free of app launch cards while the catalog syncs', async () => {
   const { host, runtime, catalog } = await setup(true)
   const projects = [...catalog.projects]
   catalog.projects.clear()
   const network = runtime.getNetwork()
   const getNetwork = vi.spyOn(runtime, 'getNetwork').mockReturnValue({ ...network, peers: 0 })
   const renderGarden = () => act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
-  const expectLaunchCards = () => {
-    const section = host.querySelector('section.featured-app-section')!
-    expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('TC apps')
-    const cards = [...section.querySelectorAll('.featured-apps > li')]
-    expect(cards.length).toBeGreaterThan(0)
-    for (const card of cards) {
-      expect(card.querySelector('a')?.getAttribute('href')).toMatch(/^https?:\/\//)
-    }
-    expect(section.querySelector('.featured-apps a[href$="/tc-papers/"]')?.textContent).toBe('Open sample in TC Papers')
-    expect(host.querySelector('.garden-works')?.textContent).not.toContain('TC Papers')
-    expect(host.querySelector('.garden-works .featured-app-section')).toBeNull()
-  }
 
   renderGarden()
   expect(host.querySelector('.garden-works .catalog-placeholder-grid')).not.toBeNull()
-  expectLaunchCards()
+  expect(host.querySelector('.featured-app-section, a[href*="/tc-"]')).toBeNull()
 
   for (const [id, project] of projects) catalog.projects.set(id, project)
   getNetwork.mockReturnValue(network)
   renderGarden()
   expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()
   expect(host.querySelectorAll('.garden-works .work-grid > li')).toHaveLength(6)
-  expectLaunchCards()
+  expect(host.querySelector('.featured-app-section, a[href*="/tc-"]')).toBeNull()
 
   act(() => render(<LanguageContext.Provider value="en"><CatalogPage runtime={runtime} projects={catalog.projects}
     trackProject={runtime.trackProject} groupFor={runtime.groupFor} impressionsActive /></LanguageContext.Provider>, host))
   expect(host.querySelectorAll('.work-grid > li')).toHaveLength(projects.length)
   expect(host.querySelector('.featured-app-section')).toBeNull()
   expect(host.textContent).not.toContain('TC Papers')
-})
-
-it('reopens the last featured app after remounting with a localized link', async () => {
-  const { host, runtime } = await setup()
-  const mountGarden = (language: Language) =>
-    act(() => render(<LanguageContext.Provider value={language}><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
-  const taskLinks = () => host.querySelectorAll<HTMLAnchorElement>('.featured-app-tasks a')
-
-  mountGarden('en')
-  expect(taskLinks()).toHaveLength(1)
-  const sample = host.querySelector<HTMLAnchorElement>('.featured-apps a')!
-  const destination = sample.href
-  const navigate = vi.fn((event: MouseEvent) => event.preventDefault())
-  sample.addEventListener('click', navigate)
-  act(() => sample.click())
-  expect(navigate).toHaveBeenCalledOnce()
-
-  for (const [language, name] of [
-    ['ja', 'TC Papers をもう一度開く'],
-    ['en', 'Reopen TC Papers'],
-    ['zh', '重新打开 TC Papers'],
-  ] as const) {
-    act(() => render(null, host))
-    mountGarden(language)
-    expect(taskLinks()).toHaveLength(2)
-    const reopen = taskLinks()[1]
-    expect(reopen.textContent).toBe(name)
-    expect(reopen.href).toBe(destination)
-  }
-
-  act(() => render(null, host))
-  localStorage.setItem('gdm-world:last-featured-app:v1', 'removed-app')
-  mountGarden('en')
-  expect(taskLinks()).toHaveLength(1)
 })
 
 it('shares category filters between garden and catalog and keeps unclassified works in All', async () => {

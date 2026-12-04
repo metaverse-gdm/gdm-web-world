@@ -15,7 +15,6 @@ import { omitDids } from '../lib/standin/context'
 import { Avatar } from './Avatar'
 import { CatalogSyncStatus, EmptyCatalog } from './EmptyCatalog'
 import { EmptyState } from './common'
-import { FeaturedApps } from './FeaturedApps'
 import { ActivityBadge, GardenMemberCard, useGardenMembers } from './GardenMembers'
 import { GardenConverse } from './GardenConverse'
 import type { GardenMember } from './GardenMembers'
@@ -196,7 +195,6 @@ export function GardenPage({ runtime, impressionsActive = true }: { runtime: Run
   const members = useGardenMembers(runtime, true)
   return <div class="garden-page">
     <GardenHero members={members} />
-    <FeaturedApps showTaskShortcuts />
     <RecentWorks runtime={runtime} />
     <div class="garden-columns">
       <GardenNews runtime={runtime} />

@@ -1,5 +1,5 @@
 import { ROOT_ADMIN_DIDS } from '../config'
-import { ensureSharedDidIdentity } from '../crypto/didIdentity'
+import { ensureDidIdentity, ensureSharedDidIdentity } from '../crypto/didIdentity'
 import type { DidIdentity } from '../crypto/didIdentity'
 import { policyTime } from './authz'
 import { createRecordStore, deriveCatalog, projectGroup, projectReactions, reactionOrder } from './catalogStore'
@@ -33,20 +33,17 @@ import type {
 
 const transientIdentity = new Map<string, string>()
 const identityStorage = {
-  getItem(key: string) { try { return localStorage.getItem(key) ?? transientIdentity.get(key) ?? null } catch { return transientIdentity.get(key) ?? null } },
+  getItem(key: string) { try { return transientIdentity.get(key) ?? localStorage.getItem(key) } catch { return null } },
   setItem(key: string, value: string) {
-    transientIdentity.set(key, value)
-    try { localStorage.setItem(key, value) } catch { /* This session still has its identity. */ }
+    try {
+      localStorage.setItem(key, value)
+      transientIdentity.delete(key)
+    } catch { transientIdentity.set(key, value) }
   },
 }
 
 export async function createRuntime() {
-  const recovery = createIdentityRecovery()
-  try {
-    return startRuntime(await ensureSharedDidIdentity({ backend: recovery.backend, storage: identityStorage }))
-  } finally {
-    recovery.release()
-  }
+  return startRuntime(await ensureDidIdentity(identityStorage))
 }
 
 function startRuntime(identity: DidIdentity) {
@@ -73,7 +70,7 @@ function startRuntime(identity: DidIdentity) {
     presence.refresh()
     updateCatalog()
   })
-  const profiles = createProfileRuntime({ identity, self: localPerson.get, catalog: () => current(),
+  const profiles = createProfileRuntime({ get identity() { return identity }, self: localPerson.get, catalog: () => current(),
     legacyReady: mirror.ready, preferredName: () => preferences.get().displayName?.value,
     publishLegacy: wire => publish(wire), sendProfile: raw => network.sendProfile(null, raw), changed: updateCatalog })
   function updateCatalog() {
@@ -139,7 +136,7 @@ function startRuntime(identity: DidIdentity) {
 
   let previouslyWriter = false
   const network = createNetwork({
-    identity,
+    get identity() { return identity },
     snapshot: () => [...store.get(), ...requests.get(), ...stats.get()],
     has: key => store.has(key) || stats.has(key) || requests.get().some(record => record.signature === key),
     receive,
@@ -164,6 +161,7 @@ function startRuntime(identity: DidIdentity) {
       const peerAvailable = view.status === 'joined' && view.peers > 0
         && (networkView.status !== 'joined' || view.peers > networkView.peers)
       networkView = view
+      identityRecovery.setPeerAvailable(view.status === 'joined' && view.peers > 0)
       if (peerAvailable) void profiles.retrySharedProfile()
       presence.refresh()
       const writer = network.isWriter()
@@ -172,17 +170,31 @@ function startRuntime(identity: DidIdentity) {
       emit()
     },
   })
-  const sharedVault = createSharedVault({
-    identity, adapter: createCatalogAdapter(store, mirror.ready, profiles),
+  const vaultAdapter = createCatalogAdapter(store, mirror.ready, profiles)
+  const openSharedVault = () => createSharedVault({
+    identity, adapter: vaultAdapter,
     isWriter: () => network.isWriter() && store.get().length > 0,
     isAdmin,
     selfId: () => localPerson.get().id,
     send: network.send,
   })
-  const presence = createPresenceRuntime({ identity, selfId: () => localPerson.get().id,
+  let sharedVault = openSharedVault()
+  const identityRecovery = createIdentityRecovery(async (backend, signal) => {
+    const shared = await ensureSharedDidIdentity({ backend, storage: identityStorage, signal })
+    if (signal.aborted || shared.did === identity.did && shared.privateKeyPkcs8 === identity.privateKeyPkcs8) return
+    const leafChanged = shared.did !== identity.did
+    identity = shared
+    if (leafChanged) {
+      // The vault SDK captures the leaf DID for new configurations.
+      sharedVault.dispose()
+      sharedVault = openSharedVault()
+    }
+    localPerson.setLeaf(shared.did)
+  })
+  const presence = createPresenceRuntime({ get identity() { return identity }, selfId: () => localPerson.get().id,
     isMember: did => !!current().roles.get(did), joined: () => networkView.status === 'joined',
     send: network.send, changed: emit })
-  const avatarSharing = createAvatarRuntime({ identity, self: localPerson.get, nodeId: () => localNodeId(),
+  const avatarSharing = createAvatarRuntime({ get identity() { return identity }, self: localPerson.get, nodeId: () => localNodeId(),
     approved: did => !!current().roles.get(did), blocks: () => current().avatarBlocks,
     peers: () => networkView.status === 'joined' ? network.avatarPeers() : [],
     sendRights: network.send, sendAvatar: network.sendProfile, changed: updateCatalog })
@@ -190,7 +202,8 @@ function startRuntime(identity: DidIdentity) {
     receive([wire], false)
     network.send(null, wire)
   }
-  const statsPublisher = createStatsPublisher({ identity, selfId: () => localPerson.get().id, store: stats, ready: statsMirror.ready, publish })
+  const statsPublisher = createStatsPublisher({ get identity() { return identity }, selfId: () => localPerson.get().id,
+    store: stats, ready: statsMirror.ready, publish })
   async function saveDisplayName(value: string) {
     const name = value.trim()
     if (!bounded(name, LIMITS.displayName, true)) throw new Error('入力内容を確認してください。')
@@ -220,8 +233,8 @@ function startRuntime(identity: DidIdentity) {
     return id
   }
   function requireSamePerson(wire: VerifiedRecord, id: string) {
-    if (localPerson.get().id !== id || personId(wire) !== id) {
-      throw new Error('mistl の連携状態が変わりました。確認してからもう一度お試しください。')
+    if (localPerson.get().id !== id || wire.fromId !== identity.did || personId(wire) !== id) {
+      throw new Error('ユーザー情報が変わりました。確認してからもう一度お試しください。')
     }
   }
   function canLeaveStandinNote(subject: string) {
@@ -264,9 +277,12 @@ function startRuntime(identity: DidIdentity) {
     avatars.prune(true)
     updateCatalog()
   })
+  identityRecovery.start()
   network.start()
   return {
-    identity, preferences, mcp, scopeVault: sharedVault.panel,
+    get identity() { return identity },
+    get scopeVault() { return sharedVault.panel },
+    preferences, mcp,
     vrm: { own: avatarSharing.own, save: avatarSharing.save, remove: avatarSharing.remove, standin: avatarSharing.standin },
     async blockAvatar(target: { sha256: string } | { cid: string }, reason?: string) {
       const admin = requireAdmin()
@@ -613,6 +629,7 @@ function startRuntime(identity: DidIdentity) {
     },
     dispose() {
       disposed = true
+      identityRecovery.dispose()
       void mcp.dispose()
       sharedVault.dispose()
       presence.dispose()

@@ -93,13 +93,15 @@ export async function ensureDidIdentity(storage: JsonStorage = localStorage): Pr
  * Preserve an unresolved pointer and the mirror for the next restore attempt.
  */
 export async function ensureSharedDidIdentity(
-  options: { backend?: SharedStorageBackend; storage?: JsonStorage } = {},
+  options: { backend?: SharedStorageBackend; storage?: JsonStorage; signal?: AbortSignal } = {},
 ): Promise<DidIdentity> {
   const storage = options.storage ?? localStorage
-  const backend = options.backend
+  const { backend, signal } = options
+  const getSharedCid = () => storage.getItem(sharedIdentityCidKey)?.trim()
+  signal?.throwIfAborted()
 
   if (backend) {
-    const cid = storage.getItem(sharedIdentityCidKey)?.trim()
+    const cid = getSharedCid()
     if (cid) {
       let fromShared: DidIdentity | undefined
       try {
@@ -108,16 +110,18 @@ export async function ensureSharedDidIdentity(
       } catch (cause) {
         throw new SharedIdentityUnavailableError({ cause })
       }
-      if (!fromShared) throw new SharedIdentityUnavailableError()
+      signal?.throwIfAborted()
+      if (!fromShared || getSharedCid() !== cid) throw new SharedIdentityUnavailableError()
       storage.setItem(identityKey, JSON.stringify(fromShared))
       return fromShared
     }
 
     const identity = await ensureDidIdentity(storage)
-    try {
-      const sharedCid = await backend.store(jsonEncoder.encode(JSON.stringify(identity)))
-      storage.setItem(sharedIdentityCidKey, sharedCid)
-    } catch { /* A new identity remains available locally if publishing fails. */ }
+    if (getSharedCid()) throw new SharedIdentityUnavailableError()
+    const sharedCid = await backend.store(jsonEncoder.encode(JSON.stringify(identity))).catch(() => undefined)
+    signal?.throwIfAborted()
+    if (getSharedCid()) throw new SharedIdentityUnavailableError()
+    if (sharedCid) storage.setItem(sharedIdentityCidKey, sharedCid)
     return identity
   }
   return ensureDidIdentity(storage)

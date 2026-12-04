@@ -76,16 +76,11 @@ it.each(['error', 'noProvider'] as const)('offers a catalog restore retry after 
   expect(host.querySelector('.empty-state')?.textContent).toContain('There are no works yet.')
 })
 
-it('shows TC apps on the works catalog while loading and after restore', () => {
+it('keeps the works catalog focused on works while loading and after restore', () => {
   const { state, draw, notifyRestore } = setup()
-  const expectLaunchSection = () => {
-    const section = host.querySelector('.featured-app-section')
-    expect(section?.querySelector('h2')?.textContent).toBe('TC apps')
-    expect(section?.querySelector('a[href^="https://"], a[href^="http://"]')).toBeTruthy()
-  }
   state.network = { status: 'joining', peers: 0 }
   draw()
-  expectLaunchSection()
+  expect(host.querySelector('.featured-app-section, a[href*="/tc-"]')).toBeNull()
   expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
   expect(host.textContent).toContain('Connecting to other users and loading the catalog…')
 
@@ -99,7 +94,7 @@ it('shows TC apps on the works catalog while loading and after restore', () => {
   notifyRestore()
   expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()
   expect(host.querySelector('.empty-state')?.textContent).toContain('There are no works yet.')
-  expectLaunchSection()
+  expect(host.querySelector('.featured-app-section, a[href*="/tc-"]')).toBeNull()
 })
 
 it.each([

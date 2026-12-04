@@ -9,7 +9,7 @@ import type { SharedProfile } from './sharedProfiles'
 import type { ProfilePatch } from './types'
 
 /** Serializes local edits and startup migration against verified profile winners. */
-export function createProfileRuntime({ identity, self, catalog, legacyReady, preferredName, publishLegacy, sendProfile, changed }: {
+export function createProfileRuntime(options: {
   identity: DidIdentity
   self(): { id: string; delegation?: DelegationV1 }
   catalog(): Catalog
@@ -19,6 +19,7 @@ export function createProfileRuntime({ identity, self, catalog, legacyReady, pre
   sendProfile(raw: string): void
   changed(): void
 }) {
+  const { self, catalog, legacyReady, preferredName, publishLegacy, sendProfile, changed } = options
   const shared = createSharedProfiles(() => self().id, changed)
   let disposed = false
   let writes = Promise.resolve()
@@ -38,9 +39,10 @@ export function createProfileRuntime({ identity, self, catalog, legacyReady, pre
     return next
   }
   async function mirrorLegacy(did: string, profile: SharedProfile) {
+    const identity = options.identity
     await publishLegacyProfile(identity, did, profile.record.body, {
       current: () => catalog().profiles.get(did),
-      eligible: () => eligible(did) && shared.winner(did) === profile, publish: publishLegacy,
+      eligible: () => options.identity === identity && eligible(did) && shared.winner(did) === profile, publish: publishLegacy,
     })
   }
   /** Write complete v2 snapshots, keeping v1 as a separate compatible copy. */
@@ -85,11 +87,13 @@ export function createProfileRuntime({ identity, self, catalog, legacyReady, pre
         await shared.announceShared(previous)
         return
       }
+      if (!eligible(did)) return
+      const identity = options.identity
       const signed = await signSharedProfile(identity, did, self().delegation, content, previous)
       await shared.settled()
       if (!eligible(did)) return
       // Rebase if the same person published elsewhere during the async signing.
-      if (shared.winner(did) !== previous || catalog().profiles.get(did)?.signature !== legacy?.signature) continue
+      if (options.identity !== identity || shared.winner(did) !== previous || catalog().profiles.get(did)?.signature !== legacy?.signature) continue
       shared.merge([signed])
       sendProfile(signed.raw)
       await mirrorLegacy(did, signed)
