@@ -34,17 +34,21 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
         {requests.length === 0 ? <p class="muted">{t.noRequests}</p>
           : <ul class="admin-list">{requests.map(request => {
             const person = personId(request)
+            const name = request.displayName.trim()
             return <li key={request.signature}>
               <div class="row-between">
-                <PersonName did={person} name={request.displayName.trim()} />
+                <PersonName did={person} name={name} />
                 <DateText at={request.requestedAt} />
               </div>
               {person !== request.fromId && <div class="muted">{t.browserDid} <code>{request.fromId}</code></div>}
               {request.message && <p class="request-message">{request.message}</p>}
               <div class="actions">
-                <button disabled={action.busy} onClick={() => { void action.run(() => runtime.approve(person, 'member', request.signature)) }}>{t.approveMember}</button>
-                <button disabled={action.busy} onClick={() => { void action.run(() => runtime.approve(person, 'admin', request.signature)) }}>{t.approveAdmin}</button>
-                <button class="danger" disabled={action.busy} onClick={() => { void action.run(() => runtime.reject(person, request.signature)) }}>{t.reject}</button>
+                <button disabled={action.busy} aria-label={t.requestAction(t.approveMember, name || person)}
+                  onClick={() => { void action.run(() => runtime.approve(person, 'member', request.signature)) }}>{t.approveMember}</button>
+                <button disabled={action.busy} aria-label={t.requestAction(t.approveAdmin, name || person)}
+                  onClick={() => { void action.run(() => runtime.approve(person, 'admin', request.signature)) }}>{t.approveAdmin}</button>
+                <button class="danger" disabled={action.busy} aria-label={t.requestAction(t.reject, name || person)}
+                  onClick={() => { void action.run(() => runtime.reject(person, request.signature)) }}>{t.reject}</button>
               </div>
             </li>
           })}</ul>}

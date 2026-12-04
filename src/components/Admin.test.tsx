@@ -35,3 +35,23 @@ it.each(['ja', 'en', 'zh'] as const)('shows an invalid DID beside the field in %
   expect(document.activeElement).toBe(input)
   expect(approve).not.toHaveBeenCalled()
 })
+
+it('names each pending request action with its requester', () => {
+  const names = ['Ada Lovelace', 'Grace Hopper']
+  const runtime = {
+    getCatalog: () => deriveCatalog([], [], 0),
+    getKnownLeaves: () => new Map(),
+    getRequests: () => names.map((name, index) => ({
+      displayName: ` ${name} `,
+      fromId: `did:key:requester${index}`,
+      signature: `request-${index}`,
+      requestedAt: 1,
+    })),
+  } as unknown as Runtime
+  document.body.append(host)
+  act(() => render(<LanguageContext.Provider value="en"><AdminPage runtime={runtime} /></LanguageContext.Provider>, host))
+
+  const rows = Array.from(host.querySelectorAll('.admin-list > li'))
+  expect(rows.map(row => Array.from(row.querySelectorAll('.actions button'), button => button.getAttribute('aria-label'))))
+    .toEqual(names.map(name => [`Approve as member (${name})`, `Approve as admin (${name})`, `Reject (${name})`]))
+})
