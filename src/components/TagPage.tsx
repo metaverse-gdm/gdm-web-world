@@ -4,6 +4,7 @@ import type { Runtime } from '../lib/runtime'
 import { projectsForTag } from '../lib/tags'
 import type { ProjectRecord } from '../lib/wires'
 import { BackLink, EmptyState, EmptyWorksActions } from './common'
+import { FeaturedApps } from './FeaturedApps'
 import { ProjectGrid } from './ProjectGrid'
 
 export function TagPage({ tag, runtime, impressionsActive }: { tag: string; runtime: Runtime; impressionsActive: boolean }) {
@@ -24,5 +25,6 @@ export function TagPage({ tag, runtime, impressionsActive }: { tag: string; runt
       <h2 id="similar-heading">{t.similarProjects}</h2>
       {grid(similar, t.similarProjects)}
     </section>}
+    <FeaturedApps />
   </div>
 }

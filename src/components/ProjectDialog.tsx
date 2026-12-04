@@ -3,6 +3,7 @@ import { closeProjectRoute, readRoute } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
+import { FeaturedApps } from './FeaturedApps'
 import { Icon } from './Icon'
 import { ProjectDetail } from './ProjectDetail'
 import { SoundToggle } from './SoundToggle'
@@ -98,6 +99,7 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
         : <p id={titleId} class="project-dialog-message" role={failed ? 'alert' : 'status'}>
             {failed ? t.startupError : runtime ? t.missingProject : t.loading}
           </p>}
+      <FeaturedApps />
     </div>
   </dialog>
 }

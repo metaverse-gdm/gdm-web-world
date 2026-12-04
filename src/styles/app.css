@@ -479,6 +479,7 @@ main:focus { outline: none; box-shadow: none; }
 .empty-state, .loading { padding-block: 32px; text-align: center; color: var(--text-muted); }
 .loading-intro { display: grid; justify-items: center; gap: 8px; margin-bottom: 16px; color: var(--text); }
 .loading .featured-app-section { max-width: 420px; margin: 0 auto 16px; }
+.catalog-featured-apps { margin-block: 12px 16px; }
 .featured-apps {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
   width: 100%; max-width: 420px; padding: 0; margin: 0; list-style: none;
@@ -1023,6 +1024,7 @@ time { font-variant-numeric: tabular-nums; }
 .project-dialog-controls button { pointer-events: auto; }
 .project-dialog-controls { gap: 4px; }
 .project-dialog .detail-panel { border: 0; box-shadow: none; }
+.project-dialog .featured-app-section { padding: 0 var(--panel-padding) var(--panel-padding); }
 .project-dialog .detail-heading { min-height: 44px; padding-inline-end: 100px; }
 .project-dialog[data-has-sound="true"] .detail-heading { padding-inline-end: 144px; }
 .project-dialog-message {

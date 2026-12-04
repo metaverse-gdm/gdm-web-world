@@ -277,6 +277,27 @@ it.each([
   expect(host.querySelector('.loading')).toBeNull()
 })
 
+it('shows TC apps on a direct works link before and after initialization', async () => {
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en'])
+  history.replaceState(null, '', '#/works')
+  let finishInitialization!: () => void
+  const initialization = new Promise<void>(resolve => { finishInitialization = resolve })
+  await setup('public', undefined, undefined, undefined, undefined, initialization)
+
+  const expectLaunchSection = () => {
+    const section = host.querySelector('main .featured-app-section')
+    expect(section?.querySelector('h2')?.textContent).toBe('TC apps')
+    expect(section?.querySelector('a[href^="https://"], a[href^="http://"]')).toBeTruthy()
+  }
+  expectLaunchSection()
+  await act(async () => {
+    finishInitialization()
+    await initialization
+  })
+  expectLaunchSection()
+  expect(card().textContent).toBe('Train timetable')
+})
+
 it('replaces the Garden placeholders when works arrive from the catalog', async () => {
   history.replaceState(null, '', '#/')
   projects = new Map()

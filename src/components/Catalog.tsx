@@ -8,6 +8,7 @@ import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
 import { CatalogSyncStatus, EmptyCatalog } from './EmptyCatalog'
 import { EmptyState } from './common'
+import { FeaturedApps } from './FeaturedApps'
 import { Icon } from './Icon'
 import { ProjectGrid } from './ProjectGrid'
 import { Select } from './Select'
@@ -98,6 +99,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
         </div>
       </div>
     </div>
+    {publicCatalog && <div class="catalog-featured-apps"><FeaturedApps /></div>}
     {!catalogEmpty && <span class="sr-only" role="status">{t.results(shown.length)}</span>}
     <ProjectGrid projects={shown} newProjects={newProjects} order={order} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject} impressionsActive={impressionsActive} runtime={runtime} />

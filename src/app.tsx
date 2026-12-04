@@ -259,7 +259,7 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
       <p>{t.loadingIntro}</p>
       <a class="button" href="#/works">{t.exploreWorks}</a>
     </div>}
-    {route.page === 'garden' && <FeaturedApps />}
+    {(route.page === 'garden' || route.page === 'catalog' || route.page === 'tag') && <FeaturedApps />}
     {route.page === 'garden' || route.page === 'catalog'
       ? <CatalogLoading startup retry={() => window.location.reload()} />
       : <p role="status">{t.loading}</p>}
