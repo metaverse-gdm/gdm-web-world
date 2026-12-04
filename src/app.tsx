@@ -325,7 +325,9 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     // Start in the actual click handler when a browser requires a gesture.
     bgm.current?.set(bgmUrl, enabled)
   } }
-  return <ToastProvider connectionNotice={<ConnectionNotice status={runtime?.getNetwork().status} failed={startupFailure} />}>
+  const connection = runtime?.getNetwork()
+  return <ToastProvider connectionNotice={<ConnectionNotice status={connection?.status} failed={startupFailure}
+    retryExhausted={connection?.retryExhausted} retry={runtime?.retryConnection} />}>
     <a class="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()
       main.current?.focus({ preventScroll: true })

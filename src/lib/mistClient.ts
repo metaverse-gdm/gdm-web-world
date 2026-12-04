@@ -10,6 +10,7 @@ import type { MistNodeLike } from '@tik-choco/mistvault'
 import type { SharedStorageBackend } from '../crypto/didIdentity'
 import type { Replica } from './mirror'
 import { mistSignalingConfig } from './mistSignaling'
+import { createConnectionBudget } from './reconnect'
 
 export {
   DELIVERY_RELIABLE, EVENT_RAW, EVENT_PEER_CONNECTED, EVENT_PEER_DISCONNECTED,
@@ -18,11 +19,14 @@ export {
 export const localNodeId = () => nodeId ??= crypto.randomUUID()
 let nodeId: string | undefined
 let initializing: Promise<MistNode> | undefined
+const initializationBudget = createConnectionBudget()
 type EventListener = (type: number, from: string, payload: unknown, roomId: string) => void
 const listeners = new Set<EventListener>()
 
 export function getNode(): Promise<MistNode> {
-  return initializing ??= (async () => {
+  if (initializing) return initializing
+  if (!initializationBudget.take()) return Promise.reject(new Error('Mist initialization retry is unavailable'))
+  return initializing = (async () => {
     const node = new MistNode(localNodeId(), mistSignalingConfig())
     await node.init()
     node.onEvent((type, from, payload, roomId) => {
@@ -36,7 +40,10 @@ export function getNode(): Promise<MistNode> {
       }
     })
     return node
-  })().catch(error => { initializing = undefined; throw error })
+  })().catch(error => { initializationBudget.finished(); initializing = undefined; throw error })
+}
+export function retryNodeInitialization() {
+  if (initializationBudget.exhausted()) initializationBudget.reset()
 }
 export function subscribeEvent(listener: EventListener) {
   listeners.add(listener)
@@ -48,10 +55,12 @@ const rooms = new Map<string, Lease>()
 export function acquireRoom(roomId: string) {
   let lease = rooms.get(roomId)
   if (!lease) {
-    lease = { refs: 0, peers: new Set(), ready: getNode().then(async node => {
+    const entry: Lease = { refs: 0, peers: new Set(), ready: getNode().then(async node => {
+      if (!entry.refs) throw new DOMException('Room lease released', 'AbortError')
       if (!node.isRoomJoined(roomId)) await node.joinRoomAsync(roomId)
       return node
     }) }
+    lease = entry
     rooms.set(roomId, lease)
   }
   const held = lease
@@ -175,7 +184,7 @@ export function createIdentityRecovery(restore: (backend: SharedStorageBackend, 
     }
   }
   return {
-    start() { void attempt() },
+    start() { if (!attempts && !controller.signal.aborted) void attempt() },
     setPeerAvailable(available: boolean) {
       peerAvailable = available
       if (available) schedule()

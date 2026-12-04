@@ -6,8 +6,8 @@ import { Icon } from './Icon'
 export const CONNECTION_GRACE_MS = 8000
 const RECOVERY_NOTICE_MS = 3000
 
-export function ConnectionNotice({ status, failed = false, retry = () => window.location.reload() }: {
-  status?: NetworkView['status']; failed?: boolean; retry?: () => void
+export function ConnectionNotice({ status, failed = false, retryExhausted = false, retry = () => window.location.reload() }: {
+  status?: NetworkView['status']; failed?: boolean; retryExhausted?: boolean; retry?: () => void
 }) {
   const t = useMessages()
   const [online, setOnline] = useState(() => navigator.onLine)
@@ -45,15 +45,15 @@ export function ConnectionNotice({ status, failed = false, retry = () => window.
     }
   }, [failed, unavailable, notice])
 
-  // Room joins retry indefinitely. Only a rejected runtime startup is terminal.
   const message = failed ? (!online ? t.offline : t.connectionNotice.startupFailed)
-    : notice === 'lost' ? (online ? t.connectionNotice.reconnecting : t.offline)
+    : retryExhausted ? t.offline
+      : notice === 'lost' ? (online ? t.connectionNotice.reconnecting : t.offline)
       : notice === 'restored' ? t.connectionNotice.restored : undefined
   return <div role="status" aria-live="polite" aria-atomic="true">
     {message && <div class="toast connection-toast">
       <Icon name={notice === 'restored' && !failed ? 'check' : 'connectionLost'} />
       <span>{message}</span>
-      {failed && <button type="button" onClick={() => retry()}>{t.connectionNotice.retry}</button>}
+      {(failed || retryExhausted) && <button type="button" onClick={() => retry()}>{t.connectionNotice.retry}</button>}
     </div>}
   </div>
 }

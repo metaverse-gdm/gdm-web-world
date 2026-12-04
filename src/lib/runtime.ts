@@ -159,10 +159,9 @@ function startRuntime(identity: DidIdentity) {
     announceAvatar: peer => avatarSharing.announce(peer),
     changed(view) {
       const peerAvailable = view.status === 'joined' && view.peers > 0
-        && (networkView.status !== 'joined' || view.peers > networkView.peers)
       networkView = view
-      identityRecovery.setPeerAvailable(view.status === 'joined' && view.peers > 0)
-      if (peerAvailable) void profiles.retrySharedProfile()
+      identityRecovery.setPeerAvailable(peerAvailable)
+      profiles.setPeerAvailable(peerAvailable)
       presence.refresh()
       const writer = network.isWriter()
       if (writer && !previouslyWriter && store.get().length) sharedVault.panel.changed()

@@ -17,13 +17,22 @@ function OrdinaryToast() {
   const showToast = useContext(ToastContext)
   return <button type="button" onClick={() => showToast({ message: 'Copied', kind: 'status' })}>Copy</button>
 }
-function show(status?: NetworkView['status'], failed = false) {
+function show(status?: NetworkView['status'], failed = false, retryExhausted = false) {
   act(() => render(<LanguageContext.Provider value="en">
-    <ToastProvider connectionNotice={<ConnectionNotice status={status} failed={failed} retry={retry} />}>
+    <ToastProvider connectionNotice={<ConnectionNotice status={status} failed={failed} retryExhausted={retryExhausted} retry={retry} />}>
       <main><OrdinaryToast /></main>
     </ToastProvider>
   </LanguageContext.Provider>, host))
 }
+
+it('offers manual recovery once automatic attempts are exhausted', () => {
+  show('offline', false, true)
+  expect(message()).toBe('Offline')
+  const button = toast()?.querySelector('button')
+  expect(button?.textContent).toBe('Retry')
+  button?.click()
+  expect(retry).toHaveBeenCalledOnce()
+})
 function setOnline(value: boolean) {
   online = value
   act(() => { window.dispatchEvent(new Event(value ? 'online' : 'offline')) })

@@ -83,6 +83,37 @@ it('restores enabled preference and uses an async shared room join', async () =>
   expect(joinRoom).not.toHaveBeenCalled()
 })
 
+it('bounds reconnect attempts to a gateway room and blocks them after disabling publication', async () => {
+  const preferences = createLocalPreferences()
+  const join = vi.fn().mockRejectedValue(new Error('Public relay unavailable'))
+  vi.mocked(fromSharedNodeScope).mockReturnValue({ selfNodeId: 'shared-node', join,
+    leave: vi.fn(), send: vi.fn(), onMessage: vi.fn(), onPeer: vi.fn() })
+  vi.mocked(createProvider).mockReturnValue(fakeProvider())
+  const app = create(preferences)
+  preferences.setMcpEnabled(true)
+  await vi.waitFor(() => expect(app.get().ready).toBe(true))
+  const { transport } = vi.mocked(createProvider).mock.calls[0][0]
+  vi.useFakeTimers()
+  try {
+    await expect(transport.join('gateway-room')).rejects.toThrow('Public relay unavailable')
+    for (const [index, delay] of [5_000, 10_000, 20_000, 40_000].entries()) {
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      await expect(transport.join('gateway-room')).rejects.toThrow('Room retry is unavailable')
+      expect(join).toHaveBeenCalledTimes(index + 1)
+      await vi.advanceTimersByTimeAsync(1)
+      await expect(transport.join('gateway-room')).rejects.toThrow('Public relay unavailable')
+    }
+    await vi.advanceTimersByTimeAsync(180_000)
+    await expect(transport.join('gateway-room')).rejects.toThrow('Room retry is unavailable')
+    expect(join).toHaveBeenCalledTimes(5)
+    await expect(transport.join('new-gateway-room')).rejects.toThrow('Public relay unavailable')
+    preferences.setMcpEnabled(false)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await expect(transport.join('new-gateway-room')).rejects.toThrow('Room released')
+    expect(join).toHaveBeenCalledTimes(6)
+  } finally { vi.useRealTimers() }
+})
+
 it('does not create a disabled provider after an in-flight SDK load', async () => {
   const preferences = createLocalPreferences()
   const app = create(preferences)

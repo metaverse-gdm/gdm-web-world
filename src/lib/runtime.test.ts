@@ -354,11 +354,16 @@ it('retries an in-flight startup profile failure after a peer connects', async (
   await vi.waitFor(() => expect(getBlob).toHaveBeenCalledExactlyOnceWith('profile'))
 
   const { changed } = network().mock.calls.at(-1)![0]
-  changed({ status: 'joined', peers: 1 })
-  failStartup(new Error('No reachable peers'))
-
-  await vi.waitFor(() => expect(app.displayNameFor(self.did)).toBe('Recovered profile'))
-  expect(vi.mocked(getBlob).mock.calls).toEqual([['profile'], ['profile']])
+  vi.useFakeTimers()
+  try {
+    changed({ status: 'joined', peers: 1 })
+    failStartup(new Error('No reachable peers'))
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(getBlob).toHaveBeenCalledExactlyOnceWith('profile')
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.waitFor(() => expect(app.displayNameFor(self.did)).toBe('Recovered profile'))
+    expect(vi.mocked(getBlob).mock.calls).toEqual([['profile'], ['profile']])
+  } finally { vi.useRealTimers() }
 })
 
 it('publishes stats for a public viewer and exposes totals after they become an admin', async () => {

@@ -2,6 +2,7 @@ import type { Provider, ProviderStatus } from '@tik-choco/mistlib-mcp'
 import type { Catalog } from '../catalogStore'
 import type { createLocalPreferences } from '../localPreferences'
 import { createMistNode, localNodeId } from '../mistClient'
+import { createConnectionBudget } from '../reconnect'
 import { createProjectWriter } from './write'
 import type { ProjectApproval, ProjectWriteAccess } from './write'
 
@@ -62,10 +63,26 @@ export function createMcpController(preferences: ReturnType<typeof createLocalPr
       await teardown
       const [sdk, tools] = await Promise.all([import('@tik-choco/mistlib-mcp'), import('./tools')])
       if (disposed || !enabled || generation !== token) return
-      const transport = sdk.fromSharedNodeScope(() => {
+      const source = sdk.fromSharedNodeScope(() => {
         const handle = createMistNode()
         return { ...handle, joinRoom: handle.joinRoomAsync }
       }, localNodeId())
+      let room: string | undefined
+      let budget = createConnectionBudget()
+      const transport: typeof source = {
+        ...source,
+        async join(requestedRoom) {
+          if (disposed || !enabled || generation !== token) throw new Error('Room released')
+          if (requestedRoom !== room) {
+            room = requestedRoom
+            budget = createConnectionBudget()
+          }
+          const attempt = budget
+          if (!attempt.take()) throw new Error('Room retry is unavailable')
+          try { await source.join(requestedRoom) }
+          finally { attempt.finished() }
+        },
+      }
       const next = sdk.createProvider({ namespace: tools.MCP_NAMESPACE, title: 'GDM World', transport,
         confirm: request => provider === next && next.status.state === 'connected'
           ? writer?.confirm(request, next.status.fingerprint ?? '') ?? false : false })
@@ -75,6 +92,7 @@ export function createMcpController(preferences: ReturnType<typeof createLocalPr
       syncWrites()
       offStatus = next.onStatus(status => {
         if (provider === next) {
+          if (status.state === 'connected' || status.state === 'unpaired') budget.reset()
           if (status.state !== 'connected' || (view.fingerprint && status.fingerprint !== view.fingerprint)) writer?.cancelAll()
           update({ state: status.state, fingerprint: status.fingerprint })
         }

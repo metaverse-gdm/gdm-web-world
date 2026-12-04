@@ -4,13 +4,15 @@ import type { DidIdentity } from '../crypto/didIdentity'
 import {
   acquireRoom, DELIVERY_RELIABLE, EVENT_ALL_CONNECTIONS_LOST, EVENT_PEER_CONNECTED,
   EVENT_PEER_DISCONNECTED, EVENT_RAW, EVENT_ROOM_JOIN_FAILED, EVENT_ROOM_LEFT,
-  localNodeId, subscribeEvent,
+  localNodeId, retryNodeInitialization, subscribeEvent,
 } from './mistClient'
+import { RECONNECT_DELAYS_MS } from './reconnect'
 import { createHistorySync, decodeFrame, encodeFrame } from './sync'
 import { isObject, isRecord, LIMITS, readWire } from './wires'
 import type { AvatarRightsWire, PresenceWire, Verified, VerifiedRecord } from './wires'
 
-export type NetworkView = { status: 'joining' | 'joined' | 'offline'; peers: number }
+export type NetworkView = { status: 'joining' | 'joined' | 'offline'; peers: number; retryExhausted?: true }
+const STABLE_JOIN_MS = 60_000
 type ConfigWire = Extract<Verified, { type: 'gdmw:vault-config' }>
 type Options = {
   identity: DidIdentity
@@ -37,8 +39,12 @@ export function createNetwork(options: Options) {
   let node: Awaited<NonNullable<typeof lease>['ready']> | undefined
   let status: NetworkView['status'] = 'offline'
   let retry: ReturnType<typeof setTimeout> | undefined
+  let retries = 0
+  let joinedAt: number | undefined
+  let started = false
   let stopped = false
-  const changed = () => options.changed({ status, peers: peers.size })
+  const exhausted = () => !stopped && status === 'offline' && retry === undefined && retries >= RECONNECT_DELAYS_MS.length
+  const changed = () => options.changed({ status, peers: peers.size, ...(exhausted() && { retryExhausted: true }) })
   const isPeer = (id: string) => peers.has(id)
   const report = (error: unknown) => console.warn('gdm-world peer sync', error)
 
@@ -77,17 +83,17 @@ export function createNetwork(options: Options) {
   }
   function connect() {
     if (lease || stopped) return
-    clearTimeout(retry)
     status = 'joining'
-    changed()
     const held = acquireRoom(GLOBAL_ROOM_ID)
     lease = held
+    changed()
     void held.ready.then(ready => {
       if (lease !== held) return
       if (!ready.isRoomJoined(GLOBAL_ROOM_ID)) { disconnect(); return }
       node = ready
       for (const peer of held.peers()) addPeer(peer)
       status = 'joined'
+      joinedAt = Date.now()
       changed()
       announce(null)
       for (const peer of peers) if (!peerTimers.has(peer)) options.announceAvatar?.(peer)
@@ -97,21 +103,30 @@ export function createNetwork(options: Options) {
       disconnect()
     })
   }
-  function disconnect(retryDelay = 5000) {
-    lease?.release()
+  function disconnect() {
+    const held = lease
     lease = undefined
+    held?.release()
     node = undefined
     for (const timer of peerTimers.values()) clearTimeout(timer)
     peerTimers.clear()
     for (const peer of peers) options.peerDisconnected(peer)
     peers.clear()
     status = 'offline'
+    if (joinedAt !== undefined && Date.now() - joinedAt >= STABLE_JOIN_MS) retries = 0
+    joinedAt = undefined
+    const delay = RECONNECT_DELAYS_MS[retries]
+    if (!stopped && retry === undefined && delay !== undefined) {
+      retry = setTimeout(() => {
+        retry = undefined
+        retries++
+        connect()
+      }, delay)
+    }
     changed()
-    clearTimeout(retry)
-    if (!stopped) retry = setTimeout(connect, retryDelay)
   }
   const off = subscribeEvent((type, from, payload, room) => {
-    if (room !== GLOBAL_ROOM_ID || from === localNodeId() && type === EVENT_RAW) return
+    if (!lease || room !== GLOBAL_ROOM_ID || from === localNodeId() && type === EVENT_RAW) return
     if (type === EVENT_PEER_CONNECTED && from && from !== localNodeId()) {
       if (addPeer(from)) changed()
     } else if (type === EVENT_PEER_DISCONNECTED) {
@@ -125,7 +140,7 @@ export function createNetwork(options: Options) {
       peers.clear()
       changed()
     } else if (type === EVENT_ROOM_LEFT || type === EVENT_ROOM_JOIN_FAILED) {
-      if (lease) disconnect()
+      disconnect()
     } else if (type === EVENT_RAW) {
       const decoded = decodeFrame(payload)
       if (isObject(decoded) && decoded.type === 'tc:avatar') {
@@ -155,10 +170,23 @@ export function createNetwork(options: Options) {
     }
   })
   const periodic = setInterval(() => announce(null), 30_000)
-  window.addEventListener('online', connect)
   return {
-    start: connect,
-    retry: () => disconnect(0),
+    start() {
+      if (started) return
+      started = true
+      connect()
+    },
+    retry() {
+      if (stopped) return
+      if (status === 'joined' && !peers.size) {
+        retries = 0
+        disconnect()
+      } else if (exhausted()) {
+        retries = 0
+        retryNodeInitialization()
+        connect()
+      }
+    },
     send,
     sendProfile,
     isPeer,
@@ -167,8 +195,9 @@ export function createNetwork(options: Options) {
     dispose() {
       stopped = true
       off()
-      window.removeEventListener('online', connect)
       clearInterval(periodic)
+      clearTimeout(retry)
+      retry = undefined
       disconnect()
     },
   }

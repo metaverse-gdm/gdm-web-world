@@ -10,6 +10,8 @@ import { attachReplicaMirror } from '../mirror'
 const KEY = 'gdm-world:profiles:v2'
 const busOptions = { app: APP_ID }
 const STORAGE_TIMEOUT = 10_000
+const RETRY_DELAYS_MS = [5_000, 10_000] as const
+type PointerRead = { cid: string; person: string; attempts: number; pending?: boolean }
 export type SharedProfile = { raw: string; record: AcceptedProfileRecord }
 
 /** Keep the original signed JSON, not just the body's known-field projection. */
@@ -80,7 +82,9 @@ export function createSharedProfiles(selfId: () => string, changed: () => void) 
   let sharedRead = Promise.resolve()
   let pointerDigest: string | undefined
   let lastRead: { cid: string; person: string } | undefined
-  const pendingReads = new Map<string, Promise<void>>()
+  let target: PointerRead | undefined
+  let peerAvailable = false
+  let retry: ReturnType<typeof setTimeout> | undefined
   const unsubscribe = store.subscribe(changed)
   async function receiveMany(raws: readonly (string | Uint8Array)[]) {
     if (disposed) return
@@ -96,35 +100,57 @@ export function createSharedProfiles(selfId: () => string, changed: () => void) 
     }
     if (!disposed) store.merge(profiles)
   }
-  function readPointer(cid: string) {
-    if (!/^[A-Za-z0-9:_-]{1,128}$/.test(cid)) return sharedRead
-    const person = selfId()
-    const key = JSON.stringify([person, cid])
-    const pending = pendingReads.get(key)
-    if (pending) return pending
-    const operation = sharedRead.then(async () => {
-      if (disposed || selfId() !== person) return
-      if (lastRead?.cid === cid && lastRead.person === person) return
+  function cancelRetry() {
+    clearTimeout(retry)
+    retry = undefined
+  }
+  function active(read: PointerRead) {
+    return !disposed && target === read && selfId() === read.person
+  }
+  function resolved(read: PointerRead) {
+    return lastRead?.cid === read.cid && lastRead.person === read.person
+  }
+  function scheduleRetry() {
+    if (!target || !active(target) || !peerAvailable || target.pending || resolved(target) || retry !== undefined) return
+    const delay = RETRY_DELAYS_MS[target.attempts - 1]
+    if (delay === undefined) return
+    const requested = target
+    retry = setTimeout(() => {
+      retry = undefined
+      void readPointer(requested, true)
+    }, delay)
+  }
+  function readPointer(read: PointerRead, isRetry = false) {
+    read.pending = true
+    sharedRead = sharedRead.then(async () => {
+      if (!active(read) || resolved(read) || isRetry && !peerAvailable) return
+      read.attempts++
       try {
-        const bytes = await withTimeout(getBlob(cid), STORAGE_TIMEOUT)
+        const bytes = await withTimeout(getBlob(read.cid), STORAGE_TIMEOUT)
         if (!bytes) return
         const profile = await acceptSharedProfile(bytes)
-        if (!disposed && selfId() === person && profile?.record.person === person) {
-          lastRead = { cid, person }
+        if (active(read) && profile?.record.person === read.person) {
+          lastRead = { cid: read.cid, person: read.person }
           pointerDigest = profile.record.digest
           store.merge([profile])
         }
       } catch { /* A pointer is an untrusted hint; keep the last verified winner. */ }
-    }).finally(() => pendingReads.delete(key))
-    pendingReads.set(key, operation)
-    sharedRead = operation
-    return operation
+    }).finally(() => {
+      read.pending = false
+      scheduleRetry()
+    })
+    return sharedRead
   }
-  const offBus = subscribeSharedProfile(record => { void readPointer(record.cid) }, busOptions)
   function readShared() {
-    const pointer = readSharedProfile(busOptions)
-    return pointer ? readPointer(pointer.cid) : sharedRead
+    if (disposed) return sharedRead
+    const cid = readSharedProfile(busOptions)?.cid
+    const person = selfId()
+    if (target?.cid === cid && target?.person === person) return sharedRead
+    cancelRetry()
+    target = cid && /^[A-Za-z0-9:_-]{1,128}$/.test(cid) ? { cid, person, attempts: 0 } : undefined
+    return target ? readPointer(target) : sharedRead
   }
+  const offBus = subscribeSharedProfile(() => { void readShared() }, busOptions)
   function unresolvedPointer() {
     const pointer = readSharedProfile(busOptions)
     return !!pointer && (lastRead?.cid !== pointer.cid || lastRead.person !== selfId())
@@ -147,7 +173,13 @@ export function createSharedProfiles(selfId: () => string, changed: () => void) 
   return {
     ...store, ready, receive: (raw: string | Uint8Array) => receiveMany([raw]), receiveMany,
     readShared, unresolvedPointer, announceShared, settled: () => sharedRead,
-    dispose() { disposed = true; offBus(); unsubscribe(); mirror.dispose() },
+    setPeerAvailable(available: boolean) {
+      if (disposed) return
+      peerAvailable = available
+      if (available) scheduleRetry()
+      else cancelRetry()
+    },
+    dispose() { disposed = true; cancelRetry(); offBus(); unsubscribe(); mirror.dispose() },
   }
 }
 
