@@ -489,6 +489,15 @@ main:focus { outline: none; box-shadow: none; }
   padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-m);
   background: var(--surface); color: var(--text); overflow-wrap: anywhere;
 }
+.featured-app-preview { margin: 8px 0 0; font-size: .875rem; }
+.featured-app-preview figcaption { margin-bottom: 4px; font-weight: 600; }
+.featured-app-diagram {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center; gap: 6px;
+}
+.featured-app-diagram span:not([aria-hidden]) {
+  padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius-m);
+}
 .empty-state > :is(button, a) { margin-top: 8px; }
 .empty-state > .actions { justify-content: center; margin-top: 8px; }
 .catalog-recovery { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; margin-top: 8px; }
