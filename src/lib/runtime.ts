@@ -152,7 +152,10 @@ export async function createRuntime() {
     },
     announceAvatar: peer => avatarSharing.announce(peer),
     changed(view) {
+      const peerAvailable = view.status === 'joined' && view.peers > 0
+        && (networkView.status !== 'joined' || view.peers > networkView.peers)
       networkView = view
+      if (peerAvailable) void profiles.retrySharedProfile()
       presence.refresh()
       const writer = network.isWriter()
       if (writer && !previouslyWriter && store.get().length) sharedVault.panel.changed()

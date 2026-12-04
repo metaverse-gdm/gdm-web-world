@@ -65,8 +65,9 @@ export function EmptyCatalog({ runtime, offerSample }: { runtime: Runtime; offer
   const [restoreStatus, setRestoreStatus] = useState(() => vault.getView().status)
   const network = runtime.getNetwork()
   // The network exposes connectivity, but no end-of-history signal.
-  const waiting = network.status !== 'joined' || network.peers === 0
-    || restoreStatus === 'searching' || restoreStatus === 'restoring' || restoreStatus === 'error'
+  const waitingForPeers = network.status !== 'joined' || network.peers === 0
+  const waitingForVault = restoreStatus === 'searching' || restoreStatus === 'restoring'
+    || restoreStatus === 'error' || restoreStatus === 'noProvider'
 
   useLayoutEffect(() => {
     const unsubscribe = vault.subscribe(view => setRestoreStatus(view.status))
@@ -74,7 +75,12 @@ export function EmptyCatalog({ runtime, offerSample }: { runtime: Runtime; offer
     return unsubscribe
   }, [vault])
 
-  if (waiting) return <div class="loading catalog-loading"><CatalogLoading retry={runtime.retryConnection} offerSample={offerSample} /></div>
+  function retry() {
+    if (waitingForPeers) runtime.retryConnection()
+    if (waitingForVault) void vault.restoreNow()
+  }
+
+  if (waitingForPeers || waitingForVault) return <div class="loading catalog-loading"><CatalogLoading retry={retry} offerSample={offerSample} /></div>
 
   const approved = runtime.getCatalog().roles.has(runtime.getSelf().id)
   return <EmptyState message={t.catalogNoWorks}>

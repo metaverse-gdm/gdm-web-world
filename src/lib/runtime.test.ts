@@ -342,6 +342,25 @@ it('preserves legacy data and does not overwrite an unresolved shared pointer du
   expect(sentProfiles()).not.toHaveBeenCalled()
 })
 
+it('retries an in-flight startup profile failure after a peer connects', async () => {
+  const self = await ensureDidIdentity()
+  ROOT_ADMIN_DIDS.push(self.did)
+  const envelope = await buildProfileEnvelope(self, { body: { displayName: 'Recovered profile' }, now: 100 })
+  blobs.set('profile', new TextEncoder().encode(JSON.stringify(envelope)))
+  publishSharedProfile('profile', { app: 'other-app' })
+  let failStartup!: (error: Error) => void
+  vi.mocked(getBlob).mockImplementationOnce(() => new Promise((_resolve, reject) => { failStartup = reject }))
+  const app = runtime = await createRuntime()
+  await vi.waitFor(() => expect(getBlob).toHaveBeenCalledExactlyOnceWith('profile'))
+
+  const { changed } = network().mock.calls.at(-1)![0]
+  changed({ status: 'joined', peers: 1 })
+  failStartup(new Error('No reachable peers'))
+
+  await vi.waitFor(() => expect(app.displayNameFor(self.did)).toBe('Recovered profile'))
+  expect(vi.mocked(getBlob).mock.calls).toEqual([['profile'], ['profile']])
+})
+
 it('publishes stats for a public viewer and exposes totals after they become an admin', async () => {
   const [root, author] = await identities()
   ROOT_ADMIN_DIDS.push(root.did)

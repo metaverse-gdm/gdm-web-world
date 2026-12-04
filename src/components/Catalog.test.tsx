@@ -36,6 +36,7 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
   }
   let restoreListener: (view: { status: RestoreStatus }) => void
   const retryConnection = vi.fn()
+  const restoreNow = vi.fn(async () => {})
   const runtime = {
     retryConnection,
     getNetwork: () => state.network,
@@ -45,6 +46,7 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
     getProjectReactions: () => [],
     preferences: { get: () => ({}), getFavorites: () => new Set() },
     scopeVault: {
+      restoreNow,
       getView: () => ({ status: state.restore }),
       subscribe(listener: typeof restoreListener) { restoreListener = listener; return () => {} },
     },
@@ -56,8 +58,23 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
         impressionsActive={false} initialSearch={initialSearch} publicCatalog />
     </LanguageContext.Provider>, host))
   }
-  return { state, draw, retryConnection, notifyRestore: () => act(() => restoreListener({ status: state.restore })) }
+  return { state, draw, retryConnection, restoreNow, notifyRestore: () => act(() => restoreListener({ status: state.restore })) }
 }
+
+it.each(['error', 'noProvider'] as const)('offers a catalog restore retry after %s with peers connected', restore => {
+  vi.useFakeTimers()
+  const { state, draw, restoreNow, retryConnection, notifyRestore } = setup()
+  state.restore = restore
+  draw()
+  act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS) })
+  expect(host.querySelector('.empty-state')).toBeNull()
+  act(() => host.querySelector<HTMLButtonElement>('.catalog-recovery button')!.click())
+  expect(restoreNow).toHaveBeenCalledOnce()
+  expect(retryConnection).not.toHaveBeenCalled()
+  state.restore = 'restored'
+  notifyRestore()
+  expect(host.querySelector('.empty-state')?.textContent).toContain('There are no works yet.')
+})
 
 it('shows TC apps on the works catalog while loading and after restore', () => {
   const { state, draw, notifyRestore } = setup()

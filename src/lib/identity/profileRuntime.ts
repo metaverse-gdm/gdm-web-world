@@ -108,6 +108,15 @@ export function createProfileRuntime({ identity, self, catalog, legacyReady, pre
         if (bootstrapAgain) { bootstrapAgain = false; bootstrap() }
       })
   }
+  async function retrySharedProfile() {
+    // A peer can connect while the startup fetch is still failing.
+    await shared.ready
+    await shared.settled()
+    if (!disposed && shared.unresolvedPointer()) {
+      await shared.readShared()
+      bootstrap()
+    }
+  }
   return {
     ready: shared.ready,
     subscribe: shared.subscribe,
@@ -116,6 +125,7 @@ export function createProfileRuntime({ identity, self, catalog, legacyReady, pre
     receiveMany: shared.receiveMany,
     snapshot: () => shared.get().filter(profile => catalog().roles.get(profile.record.person)).map(profile => profile.raw),
     bootstrap,
+    retrySharedProfile,
     identityChanged() {
       const person = self().id
       if (person !== observedPerson || shared.unresolvedPointer()) {
