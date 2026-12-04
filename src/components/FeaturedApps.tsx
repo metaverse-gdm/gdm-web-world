@@ -18,7 +18,7 @@ export function FeaturedApps({ headingId, showTaskShortcuts }: { headingId?: str
     url: 'https://tik-choco.github.io/tc-papers/',
     action: t.openFeaturedSample,
     task: t.readSamplePaper,
-    description: t.featuredAppDescription,
+    description: showTaskShortcuts ? t.featuredSampleInstruction : t.featuredAppDescription,
     preview: <figure class="featured-app-preview">
       <figcaption>{t.featuredPreviewLabel}</figcaption>
       <ol class="featured-app-diagram" role="list">

@@ -77,6 +77,22 @@ it.each([
   expect(steps[1].lastChild?.textContent).toBe(evidence)
 })
 
+it.each([
+  ['ja', 'TC Papers でサンプル論文を開く', 'サンプル論文で研究の問いを見つけ、図で根拠までたどってみましょう。'],
+  ['en', 'Open sample in TC Papers', 'Find the research question in the sample paper and follow it through the diagram to the evidence.'],
+  ['zh', '在 TC Papers 中打开示例论文', '在示例论文中找到研究问题，再沿着图示找到证据。'],
+] as const)('shows the sample task next to the Garden launch link in %s', async (language, label, instruction) => {
+  const { host, runtime } = await setup()
+  act(() => render(<LanguageContext.Provider value={language}><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+
+  const link = host.querySelector('.featured-apps > li > a')!
+  expect(link.textContent).toBe(label)
+  expect(link.getAttribute('href')).toBe('https://tik-choco.github.io/tc-papers/')
+  const description = link.nextElementSibling
+  expect(description?.textContent).toBe(instruction)
+  expect(link.getAttribute('aria-describedby')).toBe(description?.id)
+})
+
 it('renders the garden, activity-ordered members, six works and linked notices; expands the feed', async () => {
   const { runtime, host, reviewer } = await setup()
   act(() => render(<LanguageContext.Provider value="ja"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
