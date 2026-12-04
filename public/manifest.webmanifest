@@ -1,0 +1,25 @@
+{
+  "name": "GDM World",
+  "short_name": "GDM World",
+  "description": "GDM Worldで、みんなが作ったゲーム、ツール、アプリを見つけよう。",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fcf7f9",
+  "theme_color": "#fcf7f9",
+  "icons": [
+    {
+      "src": "brand-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "brand-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
