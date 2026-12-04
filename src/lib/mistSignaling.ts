@@ -46,6 +46,10 @@ export type MistSignalingConfig = {
 /**
  * The config to hand `new MistNode(id, config)`.
  *
+ * `nostr_auto` tries an available loopback relay once before falling back to
+ * public relays on failure. This avoids public relay connections when the
+ * local mistl relay is reachable.
+ *
  * `relays` is left empty on purpose: mistlib then fetches its default relay
  * list (https://data.tik-choco.com/server/relays.json) rather than pinning a
  * relay set into each app's bundle. discoveryKind/messageKind/ttlSeconds mirror
