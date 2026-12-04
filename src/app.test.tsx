@@ -312,6 +312,88 @@ it('shows TC apps on a direct works link before and after initialization', async
 })
 
 it.each([
+  ['ja', 'TC Papers のリンクをコピー', 'TC Papers でサンプル論文を開く'],
+  ['en', 'Copy link to TC Papers', 'Open sample in TC Papers'],
+  ['zh-Hans', '复制 TC Papers 链接', '在 TC Papers 中打开示例论文'],
+])('opens the copied Garden app card while the catalog loads in %s', async (language, copyLabel, launchLabel) => {
+  localStorage.removeItem('gdm-world:language')
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue([language])
+  const width = window.innerWidth
+  window.innerWidth = 390
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  let finishInitialization!: () => void
+  const initialization = new Promise<void>(resolve => { finishInitialization = resolve })
+  const pathname = location.pathname
+  projects = new Map()
+  try {
+    history.replaceState(null, '', '/worlds/#/works')
+    await setup('public', undefined, undefined, undefined, undefined, initialization)
+    const copy = host.querySelector<HTMLButtonElement>('.featured-app-copy')!
+    expect(copy.textContent).toBe(copyLabel)
+    await act(async () => copy.click())
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${location.origin}/worlds/#/apps/tc-papers`)
+    const [url] = writeText.mock.calls[0]
+
+    act(() => render(null, host))
+    history.replaceState(null, '', url)
+    const { setNetwork } = await setup('public', undefined, undefined, undefined, undefined, initialization)
+    expect(document.documentElement.lang).toBe(language)
+    expect(window.innerWidth).toBe(390)
+    expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
+    const selected = host.querySelector<HTMLElement>('[data-featured-app="tc-papers"]')!
+    const [launch, copyAgain] = selected.querySelectorAll<HTMLElement>('a[href], button')
+    expect(document.activeElement).toBe(launch)
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+    expect(scroll.mock.contexts).toContain(selected)
+    expect(launch.textContent).toBe(launchLabel)
+    expect(launch.getAttribute('href')).toBe('https://tik-choco.github.io/tc-papers/')
+    expect(launch.getAttribute('target')).toBe('_blank')
+    expect(selected.querySelector('p')?.id).toBe(launch.getAttribute('aria-describedby'))
+    expect([launch.tabIndex, copyAgain.tabIndex]).toEqual([0, 0])
+    copyAgain.focus()
+    expect(document.activeElement).toBe(copyAgain)
+    await act(async () => copyAgain.click())
+    expect(writeText).toHaveBeenLastCalledWith(url)
+
+    const outbound = vi.fn((event: Event) => event.preventDefault())
+    launch.addEventListener('click', outbound)
+    act(() => launch.click())
+    expect(outbound).toHaveBeenCalledOnce()
+    expect(location.href).toBe(url)
+
+    await act(async () => {
+      finishInitialization()
+      await initialization
+    })
+    setNetwork({ status: 'joining', peers: 0 })
+    expect(host.querySelector('.garden-page [data-featured-app] a')).toBe(document.activeElement)
+    expect(host.querySelector('.garden-page [data-featured-app] a')?.textContent).toBe(launchLabel)
+  } finally {
+    window.innerWidth = width
+    history.replaceState(null, '', pathname)
+  }
+})
+
+it('copies a Garden app link under a custom base and falls back to the Garden for an unknown app', async () => {
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  const pathname = location.pathname
+  try {
+    history.replaceState(null, '', '/custom/garden/?ref=chat#/apps/unknown-app')
+    await setup('public', undefined, undefined, undefined, undefined, new Promise(() => {}))
+    expect(host.querySelector('.loading-intro')).not.toBeNull()
+    const copy = host.querySelector<HTMLButtonElement>('.featured-app-copy')!
+    expect(document.activeElement).toBe(document.body)
+    expect(scroll).not.toHaveBeenCalled()
+    await act(async () => copy.click())
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${location.origin}/custom/garden/#/apps/tc-papers`)
+  } finally {
+    history.replaceState(null, '', pathname)
+  }
+})
+
+it.each([
   ['ja', '作品を読み込んでいる間に、サンプルをお試しいただけます。', 'TC Papers のサンプルを見る'],
   ['en', 'Try a sample while the catalog loads.', 'Go to the TC Papers sample'],
   ['zh', '作品目录加载期间，可以先试用示例。', '前往 TC Papers 示例'],

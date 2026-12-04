@@ -6,9 +6,12 @@ import { tagText } from '../lib/tags'
 
 export const WORKS_SAMPLE_HEADING_ID = 'works-tc-apps'
 export const worksSampleHref = `#${WORKS_SAMPLE_HEADING_ID}`
+export const featuredAppHref = (id: string) => `#/apps/${id}`
 
 export function readRoute(hash: string) {
   if (!hash || hash === '#/' || hash === '#') return { page: 'garden' } as const
+  const featuredApp = /^#\/apps\/([a-z0-9-]+)$/.exec(hash)
+  if (featuredApp) return { page: 'garden', featuredAppId: featuredApp[1] } as const
   if (hash === '#/plaza') return { page: 'plaza' } as const
   if (hash === '#/works' || hash === worksSampleHref) return { page: 'catalog' } as const
   // Keep query-bearing links to the former catalog home usable.

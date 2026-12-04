@@ -249,6 +249,13 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
     main.current?.focus({ preventScroll: true })
     window.scrollTo(0, 0)
   }, [routeKey])
+  const featuredAppId = route.page === 'garden' ? route.featuredAppId : undefined
+  useLayoutEffect(() => {
+    if (!featuredAppId) return
+    const card = main.current?.querySelector(`[data-featured-app="${featuredAppId}"]`)
+    card?.querySelector('a')?.focus({ preventScroll: true })
+    card?.scrollIntoView({ block: 'start' })
+  }, [featuredAppId, runtime])
   let content: ComponentChildren
   let canRequest = false
   let project: ProjectRecord | undefined

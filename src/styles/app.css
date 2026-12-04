@@ -495,6 +495,7 @@ main:focus { outline: none; box-shadow: none; }
   background: var(--surface); color: var(--text); overflow-wrap: anywhere;
 }
 .featured-app-preview { margin: 8px 0 0; font-size: .875rem; }
+.featured-app-copy { margin-top: 8px; }
 .featured-app-preview figcaption { margin-bottom: 4px; font-weight: 600; }
 .featured-app-diagram {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
