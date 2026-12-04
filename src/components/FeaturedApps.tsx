@@ -21,11 +21,10 @@ export function FeaturedApps({ headingId, showTaskShortcuts }: { headingId?: str
     description: t.featuredAppDescription,
     preview: <figure class="featured-app-preview">
       <figcaption>{t.featuredPreviewLabel}</figcaption>
-      <div class="featured-app-diagram">
-        <span>{t.featuredPreviewQuestion}</span>
-        <span aria-hidden="true">→</span>
-        <span>{t.featuredPreviewEvidence}</span>
-      </div>
+      <ol class="featured-app-diagram" role="list">
+        <li>{t.featuredPreviewQuestion}</li>
+        <li><span aria-hidden="true">→</span>{t.featuredPreviewEvidence}</li>
+      </ol>
     </figure>,
   }]
 

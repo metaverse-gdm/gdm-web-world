@@ -9,6 +9,7 @@ import type { Runtime } from '../lib/runtime'
 import { makeWire } from '../lib/wires'
 import { approve, identities, PROJECT_ID, upsert } from '../test/fixtures'
 import { CatalogPage } from './Catalog'
+import { FeaturedApps } from './FeaturedApps'
 import { GardenPage } from './GardenPage'
 
 let host: HTMLDivElement | undefined
@@ -59,6 +60,23 @@ async function setup(compact = false) {
   return { host, runtime, catalog, reviewer }
 }
 
+it.each([
+  ['ja', '研究の問い：光は植物の成長に影響する？', '根拠：光の量を変えて植物の成長を測定'],
+  ['en', 'Research question: Does light affect plant growth?', 'Evidence: Growth measurements at different light levels'],
+  ['zh', '研究问题：光照会影响植物生长吗？', '证据：不同光照条件下的生长测量结果'],
+] as const)('renders the TC Papers preview as two ordered steps in %s', (language, question, evidence) => {
+  const container = host = document.body.appendChild(document.createElement('div'))
+  act(() => render(<LanguageContext.Provider value={language}><FeaturedApps /></LanguageContext.Provider>, container))
+
+  const steps = container.querySelectorAll('ol.featured-app-diagram > li')
+  expect(steps).toHaveLength(2)
+  expect(steps[0].textContent).toBe(question)
+  const arrow = steps[1].querySelector('span')
+  expect(arrow?.textContent).toBe('→')
+  expect(arrow?.getAttribute('aria-hidden')).toBe('true')
+  expect(steps[1].lastChild?.textContent).toBe(evidence)
+})
+
 it('renders the garden, activity-ordered members, six works and linked notices; expands the feed', async () => {
   const { runtime, host, reviewer } = await setup()
   act(() => render(<LanguageContext.Provider value="ja"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
@@ -97,7 +115,7 @@ it('keeps launch cards separate from the works list before and after catalog syn
   const expectLaunchCards = () => {
     const section = host.querySelector('section.featured-app-section')!
     expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('TC apps')
-    const cards = [...section.querySelectorAll('.featured-apps li')]
+    const cards = [...section.querySelectorAll('.featured-apps > li')]
     expect(cards.length).toBeGreaterThan(0)
     for (const card of cards) {
       expect(card.querySelector('a')?.getAttribute('href')).toMatch(/^https?:\/\//)

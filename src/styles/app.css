@@ -490,7 +490,7 @@ main:focus { outline: none; box-shadow: none; }
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
   width: 100%; max-width: 420px; padding: 0; margin: 0; list-style: none;
 }
-.featured-apps li {
+.featured-apps > li {
   padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-m);
   background: var(--surface); color: var(--text); overflow-wrap: anywhere;
 }
@@ -498,11 +498,17 @@ main:focus { outline: none; box-shadow: none; }
 .featured-app-copy { margin-top: 8px; }
 .featured-app-preview figcaption { margin-bottom: 4px; font-weight: 600; }
 .featured-app-diagram {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center; gap: 6px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center; gap: 1.875em;
+  margin: 0; padding: 0; list-style: none;
 }
-.featured-app-diagram span:not([aria-hidden]) {
+.featured-app-diagram > li {
+  position: relative;
   padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius-m);
+}
+.featured-app-diagram span[aria-hidden] {
+  position: absolute; inset-inline-end: calc(100% + .9375em); top: 50%;
+  transform: translate(50%, -50%);
 }
 .empty-state > :is(button, a) { margin-top: 8px; }
 .empty-state > .actions { justify-content: center; margin-top: 8px; }
