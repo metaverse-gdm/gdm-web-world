@@ -1,6 +1,6 @@
-import { useId, useState } from 'preact/hooks'
+import { useId, useLayoutEffect, useState } from 'preact/hooks'
 import { ROOT_ADMIN_DIDS } from '../config'
-import { messages, useMessages } from '../i18n'
+import { useMessages } from '../i18n'
 import { useAction } from '../hooks/useAction'
 import type { Runtime } from '../lib/runtime'
 import { getDisplayName, listMembers } from '../lib/identity'
@@ -15,6 +15,9 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
   const action = useAction()
   const didInputId = useId()
+  const didErrorId = useId()
+  const [invalidDidInput, setInvalidDidInput] = useState<HTMLInputElement>()
+  useLayoutEffect(() => { invalidDidInput?.focus() }, [invalidDidInput])
   const [roleToGrant, setRoleToGrant] = useState<Role>('member')
   const [revocation, setRevocation] = useState<{ did: string; opener: HTMLButtonElement }>()
   const requests = runtime.getRequests()
@@ -50,17 +53,29 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
         event.preventDefault()
         const form = event.currentTarget
         const data = new FormData(form)
+        const did = String(data.get('did') ?? '').trim()
+        if (!validDid(did)) {
+          const input = form.elements.namedItem('did') as HTMLInputElement
+          if (invalidDidInput === input) input.focus()
+          setInvalidDidInput(input)
+          return
+        }
+        setInvalidDidInput(undefined)
         void action.run(async () => {
-          const did = String(data.get('did') ?? '').trim()
-          if (!validDid(did)) throw new Error(messages.ja.invalidDid)
           await runtime.approve(did, roleToGrant)
           form.reset()
         })
-      }} onReset={() => setRoleToGrant('member')}>
+      }} onReset={() => {
+        setInvalidDidInput(undefined)
+        setRoleToGrant('member')
+      }}>
         <h2>{t.approveByDid}</h2>
         <div>
           <div class="field-label"><label for={didInputId}>{t.subjectDid}</label><InfoHint label={t.didHelp}>{t.approveDidHint}</InfoHint></div>
-          <input id={didInputId} name="did" placeholder="did:key:z6Mk…" required maxLength={80} />
+          <input id={didInputId} name="did" placeholder="did:key:z6Mk…" required maxLength={80}
+            aria-invalid={invalidDidInput ? true : undefined} aria-describedby={invalidDidInput ? didErrorId : undefined}
+            onInput={() => setInvalidDidInput(undefined)} />
+          {invalidDidInput && <p id={didErrorId} class="error" role="alert">{t.invalidDid}</p>}
         </div>
         <Select<Role> label={t.role} value={roleToGrant} onChange={setRoleToGrant} disabled={action.busy} options={[
           { value: 'member', label: t.member }, { value: 'admin', label: t.administrator },
