@@ -83,3 +83,8 @@ it.each(languages)('provides DID and catalog sync help in %s', language => {
     expect(t[key]?.trim(), key).toBeTruthy()
   }
 })
+
+it.each(languages)('provides distinct work lookup and recovery messages in %s', language => {
+  const { findingProject, missingProject, exploreWorks, plaza } = messages[language]
+  expect(new Set([findingProject, missingProject, exploreWorks, plaza.back]).size).toBe(4)
+})

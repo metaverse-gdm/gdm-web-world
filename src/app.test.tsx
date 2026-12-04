@@ -27,6 +27,7 @@ import { reducedMotionQuery } from './styles/motion'
 import { PROJECT_ID, upsert } from './test/fixtures'
 import { sealedRef } from './test/vrm'
 import { CONNECTION_GRACE_MS } from './components/ConnectionNotice'
+import { CATALOG_GRACE_MS } from './components/EmptyCatalog'
 
 vi.mock('./lib/runtime', () => ({ createRuntime: vi.fn() }))
 vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null }))
@@ -1176,12 +1177,46 @@ it('handles Escape on a deep link and keeps the dialog open until its exit anima
   expect(modal.open).toBe(false)
 })
 
-it('updates a missing deep-linked project when it arrives and closes with the icon', async () => {
+it.each([
+  ['ja', '作品を探しています…', '作品が見つかりません。', '作品を探す', '庭園に戻る'],
+  ['en', 'Finding this work…', 'Work not found.', 'Explore works', 'Back to garden'],
+  ['zh', '正在查找此作品…', '找不到此作品。', '探索作品', '返回庭园'],
+])('waits for a shared work and offers recovery links in %s', async (language, finding, missing, explore, garden) => {
+  localStorage.setItem('gdm-world:language', language)
+  projects = new Map()
+  const { setProjects, trackProject } = await setup()
+  vi.useFakeTimers()
+  try {
+    act(() => {
+      history.replaceState(null, '', detailHash)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    const status = dialog().querySelector('[role="status"]')
+    expect(status?.textContent).toBe(finding)
+    expect(dialog().querySelector('a[href="#/works"]')).toBeNull()
+    act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS - 1) })
+    expect(status?.textContent).toBe(finding)
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(status?.textContent).toBe(missing)
+    expect(dialog().querySelector('a[href="#/works"]')?.textContent).toBe(explore)
+    expect(dialog().querySelector('a[href="#/"]')?.textContent).toBe(garden)
+    expect(trackProject).not.toHaveBeenCalled()
+
+    setProjects(new Map([[PROJECT_ID, project]]))
+    expect(dialog().querySelector('h1')?.textContent).toBe(project.title)
+    expect(dialog().querySelector('a[href="#/works"]')).toBeNull()
+    expect(trackProject).toHaveBeenCalledExactlyOnceWith(PROJECT_ID, 'detail')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('updates a waiting deep-linked project when it arrives and closes with the icon', async () => {
   history.replaceState(null, '', detailHash)
   projects = new Map()
   const { setProjects, trackProject } = await setup()
   const modal = dialog()
-  expect(document.getElementById(modal.getAttribute('aria-labelledby')!)?.textContent).toBe('Project not found.')
+  expect(document.getElementById(modal.getAttribute('aria-labelledby')!)?.textContent).toBe('Finding this work…')
   expect(filters()).toBeTruthy()
   expect(trackProject).not.toHaveBeenCalled()
 

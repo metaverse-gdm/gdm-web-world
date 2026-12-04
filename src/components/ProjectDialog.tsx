@@ -1,8 +1,9 @@
-import { useContext, useId, useLayoutEffect, useRef } from 'preact/hooks'
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { closeProjectRoute, readRoute } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
+import { CATALOG_GRACE_MS } from './EmptyCatalog'
 import { FeaturedApps } from './FeaturedApps'
 import { Icon } from './Icon'
 import { ProjectDetail } from './ProjectDetail'
@@ -19,6 +20,15 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
   const dialog = useRef<HTMLDialogElement>(null)
   const backdropPressed = useRef(false)
   const navigationPending = useRef(false)
+  const [timedOut, setTimedOut] = useState(false)
+  const waiting = active && !project && !failed
+  useLayoutEffect(() => {
+    if (!waiting) return
+    setTimedOut(false)
+    const timer = setTimeout(() => setTimedOut(true), CATALOG_GRACE_MS)
+    return () => clearTimeout(timer)
+  }, [waiting])
+
   useLayoutEffect(() => {
     const element = dialog.current!
     const opener = document.activeElement
@@ -96,9 +106,15 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
       </div>
       {runtime && project
         ? <ProjectDetail project={project} runtime={runtime} variant="modal" titleId={titleId} onDeleted={dismiss} />
-        : <p id={titleId} class="project-dialog-message" role={failed ? 'alert' : 'status'}>
-            {failed ? t.startupError : runtime ? t.missingProject : t.loading}
-          </p>}
+        : <div class="project-dialog-message">
+            <p id={titleId} role={failed ? 'alert' : 'status'}>
+              {failed ? t.startupError : timedOut ? t.missingProject : t.findingProject}
+            </p>
+            {!failed && timedOut && <div class="catalog-recovery">
+              <a href="#/works">{t.exploreWorks}</a>
+              <a href="#/">{t.plaza.back}</a>
+            </div>}
+          </div>}
       <FeaturedApps />
     </div>
   </dialog>

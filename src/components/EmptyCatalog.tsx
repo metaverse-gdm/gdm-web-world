@@ -5,7 +5,7 @@ import { reducedMotionQuery } from '../styles/motion'
 import { EmptyState } from './common'
 import { InfoHint } from './InfoHint'
 
-const CATALOG_GRACE_MS = 10_000
+export const CATALOG_GRACE_MS = 10_000
 
 export function CatalogLoading({ retry, startup = false }: { retry(): void; startup?: boolean }) {
   const t = useMessages()
