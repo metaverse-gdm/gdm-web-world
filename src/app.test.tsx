@@ -30,12 +30,13 @@ import { CONNECTION_GRACE_MS } from './components/ConnectionNotice'
 
 vi.mock('./lib/runtime', () => ({ createRuntime: vi.fn() }))
 vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null }))
-const { renderPlaza, disposePlazaRenderer } = vi.hoisted(() => ({
-  renderPlaza: vi.fn<(scene: Scene) => void>(), disposePlazaRenderer: vi.fn(),
+const { constructPlazaRenderer, renderPlaza, disposePlazaRenderer } = vi.hoisted(() => ({
+  constructPlazaRenderer: vi.fn(), renderPlaza: vi.fn<(scene: Scene) => void>(), disposePlazaRenderer: vi.fn(),
 }))
 vi.mock('three', async importOriginal => ({
   ...await importOriginal<typeof import('three')>(),
   WebGLRenderer: class {
+    constructor() { constructPlazaRenderer() }
     setPixelRatio() {}
     setSize() {}
     render = renderPlaza
@@ -1737,6 +1738,18 @@ it('shows the plaza empty state and an exit when WebGL2 is unavailable and there
   expect(host.querySelector('.plaza-fallback ul')).toBeNull()
   act(() => host.querySelector<HTMLAnchorElement>('.plaza-back')!.click())
   await vi.waitFor(() => expect(host.querySelector('.garden-hero')).toBeTruthy())
+})
+
+it('links to the works catalog when the plaza renderer constructor throws', async () => {
+  stubPlazaCanvas()
+  constructPlazaRenderer.mockImplementationOnce(() => { throw new Error('Renderer unavailable') })
+  history.replaceState(null, '', '#/plaza')
+  await setup()
+  await vi.waitFor(expectPlazaFallback)
+  const link = host.querySelector<HTMLAnchorElement>('.plaza-fallback a[href="#/works"]')!
+  expect(link.textContent).toBe('See all works')
+  act(() => link.click())
+  await vi.waitFor(() => expect(host.querySelector('.catalog-toolbar')).toBeTruthy())
 })
 
 it('skips the page entrance animation in both directions between the garden and plaza', async () => {

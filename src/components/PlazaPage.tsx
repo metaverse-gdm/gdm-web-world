@@ -77,6 +77,7 @@ export function PlazaPage({ runtime }: { runtime: Runtime }) {
       <p class="plaza-message" role="status" ref={notice} tabIndex={-1}>
         {t.plaza.unavailable}{members.length > 0 && ` ${t.plaza.fallbackProfiles}`}
       </p>
+      <a class="button plaza-works" href="#/works">{t.garden.seeWorks}</a>
       {members.length > 0 && <ul class="people-grid" role="list" aria-label={t.garden.members}>
         {members.map(({ imageCid, legacyImage, ...member }) => <li key={member.did}>
           <GardenMemberCard member={{ ...member, profile: { imageCid, legacyImage } }} runtime={runtime} />
