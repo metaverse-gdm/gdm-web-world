@@ -434,6 +434,24 @@ it.each([
   }
 })
 
+it('offers retry and a TC Papers link when the Garden catalog stalls', async () => {
+  projects = new Map()
+  await setup()
+  vi.useFakeTimers()
+  try {
+    act(() => {
+      history.replaceState(null, '', '#/')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS) })
+    const recovery = host.querySelector('.garden-works .catalog-recovery')
+    expect(recovery?.querySelector('button')?.textContent).toBe('Retry')
+    expect(recovery?.querySelector('a')?.getAttribute('href')).toBe('#/apps/tc-papers')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('replaces the Garden placeholders when works arrive from the catalog', async () => {
   history.replaceState(null, '', '#/')
   projects = new Map()

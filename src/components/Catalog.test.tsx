@@ -10,6 +10,7 @@ import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { identities, upsert } from '../test/fixtures'
 import { CatalogPage } from './Catalog'
+import { CATALOG_GRACE_MS } from './EmptyCatalog'
 
 const visitKey = 'gdm-world:last-visit:v1'
 let host: HTMLDivElement
@@ -85,10 +86,10 @@ it('shows TC apps on the works catalog while loading and after restore', () => {
 })
 
 it.each([
-  ['ja', '接続を試みています。接続できる利用者がまだいないか、お使いのネットワークが直接接続を制限している可能性があります。', '再試行'],
-  ['en', 'Still connecting. Other users may be unreachable, or your network may block direct connections.', 'Retry'],
-  ['zh', '仍在连接。暂时无法连接到其他用户，或者你的网络可能阻止直接连接。', '重试'],
-] as const)('offers recovery after 10 seconds in %s and clears it when works arrive', async (language, message, retryLabel) => {
+  ['ja', 'ほかの利用者に接続して、作品一覧を読み込んでいます…', '作品一覧を取得するため、ほかの利用者に接続しています。ネットワークによっては時間がかかったり、直接接続できなかったりすることがあります。', '再試行'],
+  ['en', 'Connecting to other users and loading the catalog…', 'Connecting to other visitors to load the works catalog. Some networks can slow down or block these connections.', 'Retry'],
+  ['zh', '正在连接其他用户并加载作品目录…', '正在连接其他访客以加载作品目录。某些网络可能会减慢或阻止这种连接。', '重试'],
+] as const)('offers recovery after 10 seconds in %s and clears it when works arrive', async (language, loading, message, retryLabel) => {
   const [author] = await identities()
   const project = await upsert(author, { title: 'Summer game' })
   vi.useFakeTimers()
@@ -96,15 +97,15 @@ it.each([
   state.network = { status: 'joined', peers: 0 }
   draw(language)
   const recovery = () => host.querySelector('.catalog-recovery')
-  act(() => { vi.advanceTimersByTime(9_999) })
+  act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS - 1) })
   expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
   expect(recovery()).toBeNull()
+  expect(host.querySelector('.loading [role="status"]')?.textContent).toBe(loading)
 
   act(() => { vi.advanceTimersByTime(1) })
   expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
   expect(host.querySelector('.catalog-placeholder-grid--animated')).toBeNull()
   expect(host.querySelector('.loading [role="status"]')?.textContent).toBe(message)
-  expect(recovery()?.querySelector('a')?.hash).toBe('#readme')
   const retry = recovery()!.querySelector('button')!
   expect(retry.textContent).toBe(retryLabel)
   act(() => retry.click())
@@ -112,7 +113,7 @@ it.each([
   expect(recovery()).toBeNull()
   expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
 
-  act(() => { vi.advanceTimersByTime(10_000) })
+  act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS) })
   expect(recovery()).not.toBeNull()
   draw(language, deriveCatalog([project], [author.did], Date.now()).projects)
   expect(host.querySelector('.loading')).toBeNull()

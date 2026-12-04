@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
-import { WORKS_SAMPLE_HEADING_ID, worksSampleHref } from '../hooks/useHashRoute'
+import { featuredAppHref, WORKS_SAMPLE_HEADING_ID, worksSampleHref } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import { reducedMotionQuery } from '../styles/motion'
@@ -26,7 +26,7 @@ export function CatalogLoading({ retry, startup = false, offerSample = false }: 
     </p>
     {timedOut && <div class="catalog-recovery">
       <button type="button" onClick={() => { setTimedOut(false); retry() }}>{t.connectionNotice.retry}</button>
-      <a href="https://github.com/metaverse-gdm/gdm-web-world#readme">{t.catalogConnectionHelp}</a>
+      {!offerSample && <a href={featuredAppHref('tc-papers')}>{t.catalogSampleLink}</a>}
     </div>}
     {timedOut && offerSample && <p>
       {t.catalogSampleHint} <a href={worksSampleHref} onClick={event => {
