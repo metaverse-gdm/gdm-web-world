@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { LanguageContext } from '../i18n'
+import { LanguageContext, type Language } from '../i18n'
 import { deriveCatalog, projectGroup, projectReactions } from '../lib/catalogStore'
 import { initLastVisit } from '../lib/lastVisit'
 import { createLocalPreferences } from '../lib/localPreferences'
@@ -123,6 +123,40 @@ it('keeps launch cards separate from the works list before and after catalog syn
   expect(host.querySelectorAll('.work-grid > li')).toHaveLength(projects.length)
   expect(host.querySelector('.featured-app-section')).toBeNull()
   expect(host.textContent).not.toContain('TC Papers')
+})
+
+it('reopens the last featured app after remounting with a localized link', async () => {
+  const { host, runtime } = await setup()
+  const mountGarden = (language: Language) =>
+    act(() => render(<LanguageContext.Provider value={language}><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  const taskLinks = () => host.querySelectorAll<HTMLAnchorElement>('.featured-app-tasks a')
+
+  mountGarden('en')
+  expect(taskLinks()).toHaveLength(1)
+  const sample = host.querySelector<HTMLAnchorElement>('.featured-apps a')!
+  const destination = sample.href
+  const navigate = vi.fn((event: MouseEvent) => event.preventDefault())
+  sample.addEventListener('click', navigate)
+  act(() => sample.click())
+  expect(navigate).toHaveBeenCalledOnce()
+
+  for (const [language, name] of [
+    ['ja', 'TC Papers をもう一度開く'],
+    ['en', 'Reopen TC Papers'],
+    ['zh', '重新打开 TC Papers'],
+  ] as const) {
+    act(() => render(null, host))
+    mountGarden(language)
+    expect(taskLinks()).toHaveLength(2)
+    const reopen = taskLinks()[1]
+    expect(reopen.textContent).toBe(name)
+    expect(reopen.href).toBe(destination)
+  }
+
+  act(() => render(null, host))
+  localStorage.setItem('gdm-world:last-featured-app:v1', 'removed-app')
+  mountGarden('en')
+  expect(taskLinks()).toHaveLength(1)
 })
 
 it('shares category filters between garden and catalog and keeps unclassified works in All', async () => {
