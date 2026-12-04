@@ -277,7 +277,31 @@ it('uses the submitted approval name to publish once after a role is granted', a
   expect(sent()).toHaveBeenLastCalledWith(null, expect.objectContaining({ type: 'gdmw:profile', displayName: 'Already approved' }))
 })
 
-it('starts peer sync with the restored catalog already available', async () => {
+it('starts peer sync and accepts works while the local catalog read is pending', async () => {
+  const [root, author] = await identities()
+  ROOT_ADMIN_DIDS.push(root.did)
+  const approval = await approve(root, author, 'member', 1)
+  const project = await upsert(author)
+  let finishRead!: (value: string | null) => void
+  const localRead = new Promise<string | null>(resolve => { finishRead = resolve })
+  vi.mocked(catalogReplica.read).mockReturnValueOnce(localRead)
+  const startup = createRuntime().then(app => { runtime = app; return app })
+  try {
+    await vi.waitFor(() => {
+      expect(catalogReplica.read).toHaveBeenCalled()
+      expect(network().mock.results.at(-1)?.value.start).toHaveBeenCalledOnce()
+      expect(runtime).toBeDefined()
+    })
+    const app = await startup
+    receive()([approval, project], false)
+    expect(app.getCatalog().projects.get(PROJECT_ID)).toEqual(project)
+  } finally {
+    finishRead(null)
+    await startup
+  }
+})
+
+it('merges the restored catalog after startup', async () => {
   const [root, author] = await identities()
   ROOT_ADMIN_DIDS.push(root.did)
   const project = await upsert(author)
@@ -286,7 +310,7 @@ it('starts peer sync with the restored catalog already available', async () => {
   }))
   const app = runtime = await createRuntime()
 
-  expect(app.getCatalog().projects.get(PROJECT_ID)).toEqual(project)
+  await vi.waitFor(() => expect(app.getCatalog().projects.get(PROJECT_ID)).toEqual(project))
   expect(network().mock.calls.at(-1)![0].snapshot()).toContainEqual(project)
 })
 

@@ -245,11 +245,13 @@ export async function createRuntime() {
     publish(wire)
     return projectId
   }
-  // Expose restored works on the first catalog render, before peers send history.
-  await mirror.ready
-  catalogReady = true
-  avatars.prune(true)
-  updateCatalog()
+  // A pending browser-storage read must not block startup or live catalog sync.
+  void mirror.ready.then(() => {
+    if (disposed) return
+    catalogReady = true
+    avatars.prune(true)
+    updateCatalog()
+  })
   network.start()
   return {
     identity, preferences, mcp, scopeVault: sharedVault.panel,
