@@ -88,3 +88,9 @@ it.each(languages)('provides distinct work lookup and recovery messages in %s', 
   const { findingProject, missingProject, exploreWorks, plaza } = messages[language]
   expect(new Set([findingProject, missingProject, exploreWorks, plaza.back]).size).toBe(4)
 })
+
+it.each(languages)('keeps the art filter on the category name and off the Works label in %s', language => {
+  const { garden, projectKind } = messages[language]
+  expect(garden.art).toBe(projectKind.art)
+  expect(projectKind.art).not.toBe(garden.nav.works)
+})

@@ -146,6 +146,19 @@ it('shares category filters between garden and catalog and keeps unclassified wo
   expect(titles()).toEqual(['game 0'])
 })
 
+it.each([
+  ['ja', ['すべて', 'ゲーム', 'ツール', 'アート']],
+  ['zh', ['全部', '游戏', '工具', '艺术']],
+] as const)('labels the %s category filters with the category names in garden and works', async (language, labels) => {
+  const { runtime, host, catalog } = await setup(true)
+  const kindLabels = () => [...host.querySelectorAll('.kind-tabs button')].map(button => button.textContent)
+  act(() => render(<LanguageContext.Provider value={language}><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  expect(kindLabels()).toEqual(labels)
+  act(() => render(<LanguageContext.Provider value={language}><CatalogPage runtime={runtime} projects={catalog.projects}
+    trackProject={runtime.trackProject} groupFor={runtime.groupFor} impressionsActive /></LanguageContext.Provider>, host))
+  expect(kindLabels()).toEqual(labels)
+})
+
 it('puts online members first in both garden member views without losing their activity label', async () => {
   const { host, runtime, catalog } = await setup()
   const dormant = [...catalog.roles.keys()].find(did => !catalog.profiles.has(did))!

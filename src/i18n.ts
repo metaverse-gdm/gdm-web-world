@@ -85,7 +85,7 @@ const ja = {
     news: '庭園からのお便り', seeNews: 'すべてのお知らせを見る', lessNews: '閉じる',
     noMembers: 'これから仲間が集まります。',
     activityHint: '緑の点はオンライン。活動は手動ステータス、現在の活動、最近の作品や感想の順で表示します。',
-    all: 'すべて', art: '作品', newest: '新着順', updated: '更新順',
+    all: 'すべて', art: 'アート', newest: '新着順', updated: '更新順',
     narration: {
       welcome: 'ようこそ！庭園をのぞいてみよう',
       quiet: 'おかえり！庭園は今日も穏やかだよ',
@@ -1034,7 +1034,7 @@ const zh: typeof ja = {
     news: '来自庭园的来信', seeNews: '查看全部动态', lessNews: '收起',
     noMembers: '伙伴们将在这里相聚。',
     activityHint: '绿点表示在线。优先显示手动状态，其次是当前活动或近期作品与感想。',
-    all: '全部', art: '作品', newest: '最新发布', updated: '最近更新',
+    all: '全部', art: '艺术', newest: '最新发布', updated: '最近更新',
     narration: {
       welcome: '欢迎！来逛逛庭园吧',
       quiet: '欢迎回来！今天的庭园也很宁静',
