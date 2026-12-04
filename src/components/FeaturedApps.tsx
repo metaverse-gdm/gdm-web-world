@@ -9,6 +9,7 @@ export function FeaturedApps({ headingId, showTaskShortcuts }: { headingId?: str
   const t = useMessages()
   const showToast = useContext(ToastContext)
   const descriptionId = useId()
+  const [manualCopy, setManualCopy] = useState<{ id: string; url: string }>()
   const [lastAppId, setLastAppId] = useState(() => {
     try { return localStorage.getItem(lastAppKey) } catch { return null }
   })
@@ -37,9 +38,10 @@ export function FeaturedApps({ headingId, showTaskShortcuts }: { headingId?: str
     const url = new URL(featuredAppHref(id), location.origin + location.pathname)
     try {
       await navigator.clipboard.writeText(url.href)
+      setManualCopy(undefined)
       showToast({ message: t.copied, kind: 'status', target })
     } catch {
-      showToast({ message: t.copyFailed, kind: 'alert', target })
+      setManualCopy({ id, url: url.href })
     }
   }
   const titleId = headingId ?? `${descriptionId}-title`
@@ -62,6 +64,10 @@ export function FeaturedApps({ headingId, showTaskShortcuts }: { headingId?: str
         <button class="featured-app-copy" type="button" onClick={event => {
           void copyLink(id, event.currentTarget.closest('dialog') ?? undefined)
         }}>{t.copyFeaturedAppLink(name)}</button>
+        {manualCopy?.id === id && <label class="featured-app-manual-copy">
+          {t.featuredAppManualCopy}
+          <input type="text" readOnly value={manualCopy.url} onFocus={event => event.currentTarget.select()} />
+        </label>}
       </li>)}
     </ul>
   </section>

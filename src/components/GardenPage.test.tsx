@@ -11,6 +11,7 @@ import { approve, identities, PROJECT_ID, upsert } from '../test/fixtures'
 import { CatalogPage } from './Catalog'
 import { FeaturedApps } from './FeaturedApps'
 import { GardenPage } from './GardenPage'
+import { ToastProvider } from './Toast'
 
 let host: HTMLDivElement | undefined
 let stopVisit: (() => void) | undefined
@@ -75,6 +76,53 @@ it.each([
   expect(arrow?.textContent).toBe('→')
   expect(arrow?.getAttribute('aria-hidden')).toBe('true')
   expect(steps[1].lastChild?.textContent).toBe(evidence)
+})
+
+it.each([
+  ['ja', '以下のリンクを選択して、手動でコピーしてください。'],
+  ['en', 'Select and copy the link below.'],
+  ['zh', '请选择下方链接并手动复制。'],
+] as const)('offers manual copying in %s when clipboard access fails', async (language, instruction) => {
+  const container = host = document.body.appendChild(document.createElement('div'))
+  const availableClipboard = navigator.clipboard
+  const writeText = vi.spyOn(availableClipboard, 'writeText')
+    .mockRejectedValue(new DOMException('Clipboard denied', 'NotAllowedError'))
+  const clipboard = vi.spyOn(navigator, 'clipboard', 'get')
+  const url = new URL('#/apps/tc-papers', location.origin + location.pathname).href
+  for (const api of [undefined, availableClipboard]) {
+    clipboard.mockReturnValue(api!)
+    act(() => render(<LanguageContext.Provider value={language}><FeaturedApps /></LanguageContext.Provider>, container))
+    const copy = container.querySelector<HTMLButtonElement>('.featured-app-copy')!
+    copy.focus()
+    await act(async () => copy.click())
+    const input = copy.parentElement?.querySelector('input')
+    expect(input?.labels?.[0].textContent).toBe(instruction)
+    expect(input?.value).toBe(url)
+    expect(input?.readOnly).toBe(true)
+    expect(input?.tabIndex).toBe(0)
+    input?.focus()
+    expect(document.activeElement).toBe(input)
+    expect(input?.selectionStart).toBe(0)
+    expect(input?.selectionEnd).toBe(url.length)
+    act(() => render(null, container))
+  }
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(url)
+})
+
+it('confirms a successful sample link copy and clears the manual field', async () => {
+  const container = host = document.body.appendChild(document.createElement('div'))
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText')
+    .mockRejectedValueOnce(new DOMException('Clipboard denied', 'NotAllowedError'))
+    .mockResolvedValueOnce(undefined)
+  act(() => render(<LanguageContext.Provider value="en"><ToastProvider><FeaturedApps /></ToastProvider></LanguageContext.Provider>, container))
+  const copy = container.querySelector<HTMLButtonElement>('.featured-app-copy')!
+  await act(async () => copy.click())
+  const url = container.querySelector('input')?.value
+  expect(url).toBeTruthy()
+  await act(async () => copy.click())
+  expect(writeText).toHaveBeenLastCalledWith(url)
+  expect(container.querySelector('input')).toBeNull()
+  expect(container.querySelector('[role="status"]')?.textContent).toBe('Copied')
 })
 
 it.each([

@@ -496,6 +496,8 @@ main:focus { outline: none; box-shadow: none; }
 }
 .featured-app-preview { margin: 8px 0 0; font-size: .875rem; }
 .featured-app-copy { margin-top: 8px; }
+.featured-app-manual-copy { display: block; margin-top: 8px; }
+.featured-app-manual-copy input { display: block; width: 100%; box-sizing: border-box; }
 .featured-app-preview figcaption { margin-bottom: 4px; font-weight: 600; }
 .featured-app-diagram {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
