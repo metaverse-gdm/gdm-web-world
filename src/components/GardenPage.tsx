@@ -31,10 +31,7 @@ function GardenHero({ members }: { members: GardenMember[] }) {
     <div class="garden-petals" aria-hidden="true">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div>
     <div class="garden-hero-copy">
       <h1 id="garden-title">{t.garden.title}</h1>
-      <div class="garden-hero-actions">
-        <a class="button" href="#/people"><Icon name="users" />{t.garden.meetPeople}</a>
-        <a class="button primary" href="#/plaza" onClick={plazaLink}><Icon name="garden" />{t.plaza.enter}<Icon name="arrowRight" /></a>
-      </div>
+      <a class="button primary" href="#/works">{t.exploreWorks}<Icon name="arrowRight" /></a>
     </div>
     <div class="garden-scene-members">
       {members.slice(0, 5).map(member => <a key={member.did} class="garden-presence-chip" href={personHref(member.did)}>
@@ -208,6 +205,7 @@ export function GardenPage({ runtime, impressionsActive = true }: { runtime: Run
             {members.slice(0, 4).map(member => <li key={member.did}><GardenMemberCard member={member} runtime={runtime} /></li>)}
           </ul> : <EmptyState message={t.garden.noMembers} />}
           <GardenConverse members={members} runtime={runtime} />
+          <a class="button" href="#/plaza" onClick={plazaLink}><Icon name="garden" />{t.plaza.enter}<Icon name="arrowRight" /></a>
         </section>
         <GardenWorks runtime={runtime} impressionsActive={impressionsActive} />
       </div>

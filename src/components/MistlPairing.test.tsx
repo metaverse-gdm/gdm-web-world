@@ -146,7 +146,7 @@ it('shows pairing errors, discards a reply for a replaced identity, and saves an
     })
     expect(loadDelegation()).toEqual(delegation)
     expect(host.querySelector('.identity')?.getAttribute('aria-label')).toContain(root.did)
-    expect(host.textContent).toContain('すべての tc アプリ')
+    expect(host.querySelector('#mistl-unpair-warning')?.textContent).toBe(messages.ja.pairing.unlinkWarning)
     expect(host.querySelector('.pairing-steps')).toBeNull()
     expect(host.querySelector('input')).not.toBeNull()
     expect(host.querySelector('.pairing-manual textarea')).not.toBeNull()

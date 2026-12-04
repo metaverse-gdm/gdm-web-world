@@ -7,7 +7,7 @@ import { tagText } from '../lib/tags'
 export function readRoute(hash: string) {
   if (!hash || hash === '#/' || hash === '#') return { page: 'garden' } as const
   // Retired launch links still open the Garden.
-  if (/^#\/apps\/[a-z0-9-]+$/.test(hash)) return { page: 'garden' } as const
+  if (hash === '#garden-tc-apps' || /^#\/apps\/[a-z0-9-]+$/.test(hash)) return { page: 'garden' } as const
   if (hash === '#/plaza') return { page: 'plaza' } as const
   if (hash === '#/works' || hash === '#works-tc-apps') return { page: 'catalog' } as const
   // Keep query-bearing links to the former catalog home usable.

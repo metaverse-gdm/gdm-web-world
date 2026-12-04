@@ -118,6 +118,7 @@ it.each([
   expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
   expect(host.querySelector('.catalog-placeholder-grid--animated')).toBeNull()
   expect(host.querySelector('.loading [role="status"]')?.textContent).toBe(message)
+  expect(recovery()!.querySelector('a')).toBeNull()
   const retry = recovery()!.querySelector('button')!
   expect(retry.textContent).toBe(retryLabel)
   act(() => retry.click())

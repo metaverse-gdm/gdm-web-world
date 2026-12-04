@@ -268,9 +268,22 @@ it.each([
     await initialization
   })
   expect(host.querySelector('.featured-app-section, main a[href*="/tc-"]')).toBeNull()
-  expect(host.querySelector('.garden-hero h1')).not.toBeNull()
+  expect(host.querySelector('.garden-hero-copy a[href="#/works"]')?.textContent).toBe(label)
   expect(card().textContent).toBe('Train timetable')
   expect(host.querySelector('.loading')).toBeNull()
+})
+
+it.each(['#/apps/tc-papers', '#garden-tc-apps'])('opens the plain Garden from the retired link %s', async hash => {
+  const lastAppKey = 'gdm-world:last-featured-app:v1'
+  localStorage.setItem(lastAppKey, 'tc-papers')
+  history.replaceState(null, '', hash)
+  await setup()
+
+  expect(document.title).toBe('Garden – GDM World')
+  expect(host.querySelector('.garden-hero-copy a[href="#/works"]')?.textContent).toBe('Explore works')
+  expect(card().textContent).toBe('Train timetable')
+  expect(host.querySelector('.featured-app-section, main a[href*="/tc-"]')).toBeNull()
+  expect(localStorage.getItem(lastAppKey)).toBe('tc-papers')
 })
 
 it('keeps app launch cards out of Works before and after initialization', async () => {
@@ -363,7 +376,7 @@ it('navigates between the garden, works, people and the existing groups director
   await vi.waitFor(() => expect(dialog()).toBeNull())
   expect(location.hash).toBe('#/')
   expect(card()).toBe(opener)
-  act(() => nav().querySelector<HTMLAnchorElement>('a[href="#/works"]')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('.garden-hero-copy a[href="#/works"]')!.click())
   await vi.waitFor(() => expect(filters()).toBeTruthy())
   expect(host.querySelector('.garden-hero')).toBeNull()
   expect(nav().querySelector('[aria-current="page"]')?.textContent).toBe('Works')
@@ -1787,7 +1800,7 @@ it('opens a participant profile from the plaza list when WebGL2 is unavailable',
   const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   history.replaceState(null, '', '#/')
   await setup('author')
-  const entrance = host.querySelector<HTMLAnchorElement>('.garden-hero a[href="#/plaza"]')!
+  const entrance = host.querySelector<HTMLAnchorElement>('.garden-page a[href="#/plaza"]')!
   expect(entrance.textContent).toBe('Enter plaza')
   act(() => {
     history.pushState(null, '', entrance.hash)
@@ -1832,7 +1845,7 @@ it('skips the page entrance animation in both directions between the garden and 
   const skipsEntrance = () => host.querySelector('.route-view')!.classList.contains('route-view--garden-plaza')
   expect(skipsEntrance()).toBe(false)
 
-  act(() => host.querySelector<HTMLAnchorElement>('.garden-hero a[href="#/plaza"]')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('.garden-page a[href="#/plaza"]')!.click())
   await vi.waitFor(expectPlazaFallback)
   expect(skipsEntrance()).toBe(true)
 

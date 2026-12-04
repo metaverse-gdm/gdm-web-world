@@ -1441,8 +1441,6 @@ main:has(.garden-page) { width: min(100% - 32px, 1360px); }
 
 /* 3D garden plaza */
 .garden-hero, .plaza-page { view-transition-name: garden-plaza; }
-.garden-hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.garden-hero-actions .button { white-space: nowrap; }
 .route-view.route-view--garden-plaza { animation: none; }
 ::view-transition-group(garden-plaza) { animation-duration: 420ms; animation-timing-function: var(--ease-out); }
 
