@@ -4,10 +4,13 @@ import type { TargetedMouseEvent } from 'preact'
 import { bounded, LIMITS, validDid, validId } from '../lib/wires'
 import { tagText } from '../lib/tags'
 
+export const WORKS_SAMPLE_HEADING_ID = 'works-tc-apps'
+export const worksSampleHref = `#${WORKS_SAMPLE_HEADING_ID}`
+
 export function readRoute(hash: string) {
   if (!hash || hash === '#/' || hash === '#') return { page: 'garden' } as const
   if (hash === '#/plaza') return { page: 'plaza' } as const
-  if (hash === '#/works') return { page: 'catalog' } as const
+  if (hash === '#/works' || hash === worksSampleHref) return { page: 'catalog' } as const
   // Keep query-bearing links to the former catalog home usable.
   if (hash.startsWith('#/?') || hash.startsWith('#/works?')) return { page: 'catalog', search: hash.slice(hash.indexOf('?') + 1) } as const
   if (hash === '#/people') return { page: 'people' } as const

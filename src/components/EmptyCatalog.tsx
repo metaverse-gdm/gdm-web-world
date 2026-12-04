@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { WORKS_SAMPLE_HEADING_ID, worksSampleHref } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import { reducedMotionQuery } from '../styles/motion'
@@ -7,7 +8,7 @@ import { InfoHint } from './InfoHint'
 
 export const CATALOG_GRACE_MS = 10_000
 
-export function CatalogLoading({ retry, startup = false }: { retry(): void; startup?: boolean }) {
+export function CatalogLoading({ retry, startup = false, offerSample = false }: { retry(): void; startup?: boolean; offerSample?: boolean }) {
   const t = useMessages()
   const [timedOut, setTimedOut] = useState(false)
 
@@ -27,6 +28,16 @@ export function CatalogLoading({ retry, startup = false }: { retry(): void; star
       <button type="button" onClick={() => { setTimedOut(false); retry() }}>{t.connectionNotice.retry}</button>
       <a href="https://github.com/metaverse-gdm/gdm-web-world#readme">{t.catalogConnectionHelp}</a>
     </div>}
+    {timedOut && offerSample && <p>
+      {t.catalogSampleHint} <a href={worksSampleHref} onClick={event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        const heading = document.getElementById(WORKS_SAMPLE_HEADING_ID)
+        if (!heading) return
+        event.preventDefault()
+        heading.focus({ preventScroll: true })
+        heading.scrollIntoView({ block: 'center' })
+      }}>{t.catalogSampleLink}</a>
+    </p>}
     <ul class={`work-grid catalog-placeholder-grid${animate ? ' catalog-placeholder-grid--animated' : ''}`} aria-hidden="true">
       {Array.from({ length: 6 }, (_, index) => <li key={index}>
         <div class="work-card">
@@ -48,7 +59,7 @@ export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
     : null
 }
 
-export function EmptyCatalog({ runtime }: { runtime: Runtime }) {
+export function EmptyCatalog({ runtime, offerSample }: { runtime: Runtime; offerSample?: boolean }) {
   const t = useMessages()
   const vault = runtime.scopeVault
   const [restoreStatus, setRestoreStatus] = useState(() => vault.getView().status)
@@ -63,7 +74,7 @@ export function EmptyCatalog({ runtime }: { runtime: Runtime }) {
     return unsubscribe
   }, [vault])
 
-  if (waiting) return <div class="loading catalog-loading"><CatalogLoading retry={runtime.retryConnection} /></div>
+  if (waiting) return <div class="loading catalog-loading"><CatalogLoading retry={runtime.retryConnection} offerSample={offerSample} /></div>
 
   const approved = runtime.getCatalog().roles.has(runtime.getSelf().id)
   return <EmptyState message={t.catalogNoWorks}>

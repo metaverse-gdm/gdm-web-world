@@ -9,7 +9,7 @@ import { createBgmController } from './lib/bgm'
 import { localizedProject } from './lib/localizedProject'
 import type { ProjectRecord } from './lib/wires'
 import { isHttpUrl, personId } from './lib/wires'
-import { isCatalogRoute, personHref, useHashRoute } from './hooks/useHashRoute'
+import { isCatalogRoute, personHref, useHashRoute, WORKS_SAMPLE_HEADING_ID } from './hooks/useHashRoute'
 import { BackLink, CopyDid, EmptyState, ErrorText } from './components/common'
 import { Avatar } from './components/Avatar'
 import { InfoHint } from './components/InfoHint'
@@ -266,9 +266,9 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
         }}>{t.tryTcApp}</button>
       </div>
     </div>}
-    {(route.page === 'garden' || route.page === 'catalog' || route.page === 'tag') && <FeaturedApps headingId={route.page === 'garden' ? 'garden-tc-apps' : undefined} />}
+    {(route.page === 'garden' || route.page === 'catalog' || route.page === 'tag') && <FeaturedApps headingId={route.page === 'garden' ? 'garden-tc-apps' : route.page === 'catalog' ? WORKS_SAMPLE_HEADING_ID : undefined} />}
     {route.page === 'garden' || route.page === 'catalog'
-      ? <CatalogLoading startup retry={() => window.location.reload()} />
+      ? <CatalogLoading startup offerSample={route.page === 'catalog'} retry={() => window.location.reload()} />
       : <p role="status">{t.loading}</p>}
   </div>
   else {

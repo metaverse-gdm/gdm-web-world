@@ -306,6 +306,47 @@ it('shows TC apps on a direct works link before and after initialization', async
   expect(card().textContent).toBe('Train timetable')
 })
 
+it.each([
+  ['ja', '作品を読み込んでいる間に、サンプルをお試しいただけます。', 'TC Papers のサンプルを見る'],
+  ['en', 'Try a sample while the catalog loads.', 'Go to the TC Papers sample'],
+  ['zh', '作品目录加载期间，可以先试用示例。', '前往 TC Papers 示例'],
+])('offers the Works sample after the catalog grace period in %s', async (language, guidance, action) => {
+  localStorage.setItem('gdm-world:language', language)
+  projects = new Map()
+  history.replaceState(null, '', '#/')
+  const { setProjects } = await setup()
+  vi.useFakeTimers()
+  try {
+    act(() => {
+      history.replaceState(null, '', '#/works')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    const sampleLink = () => host.querySelector<HTMLAnchorElement>('.catalog-loading a[href="#works-tc-apps"]')
+    act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS - 1) })
+    expect(sampleLink()).toBeNull()
+    act(() => { vi.advanceTimersByTime(1) })
+    const link = sampleLink()!
+    expect(link.textContent).toBe(action)
+    expect(link.parentElement?.textContent).toContain(guidance)
+    expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
+
+    link.focus()
+    expect(document.activeElement).toBe(link)
+    act(() => link.click())
+    const heading = document.querySelector('.catalog-featured-apps h2')
+    expect(document.activeElement).toBe(heading)
+    expect(heading?.parentElement?.querySelector('a[href$="/tc-papers/"]')).not.toBeNull()
+    expect(location.hash).toBe('#/works')
+
+    setProjects(new Map([[PROJECT_ID, project]]))
+    expect(sampleLink()).toBeNull()
+    expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()
+    expect(card().textContent).toBe(project.title)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('replaces the Garden placeholders when works arrive from the catalog', async () => {
   history.replaceState(null, '', '#/')
   projects = new Map()

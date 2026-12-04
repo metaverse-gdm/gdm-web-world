@@ -6,6 +6,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
+import { WORKS_SAMPLE_HEADING_ID } from '../hooks/useHashRoute'
 import { CatalogSyncStatus, EmptyCatalog } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { FeaturedApps } from './FeaturedApps'
@@ -99,11 +100,11 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
         </div>
       </div>
     </div>
-    {publicCatalog && <div class="catalog-featured-apps"><FeaturedApps /></div>}
+    {publicCatalog && <div class="catalog-featured-apps"><FeaturedApps headingId={WORKS_SAMPLE_HEADING_ID} /></div>}
     {!catalogEmpty && <span class="sr-only" role="status">{t.results(shown.length)}</span>}
     <ProjectGrid projects={shown} newProjects={newProjects} order={order} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject} impressionsActive={impressionsActive} runtime={runtime} />
-    {catalogEmpty && <EmptyCatalog runtime={runtime} />}
+    {catalogEmpty && <EmptyCatalog runtime={runtime} offerSample={impressionsActive} />}
     {!catalogEmpty && shown.length === 0 && (entries.length === 0
       ? <EmptyState message={emptyMessage ?? t.noProjects}>{emptyActions}</EmptyState>
       : <EmptyState message={t.catalogNoMatches}>
