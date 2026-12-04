@@ -257,9 +257,16 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
   else if (!runtime) content = <div class="loading">
     {route.page === 'garden' && <div class="loading-intro">
       <p>{t.loadingIntro}</p>
-      <a class="button" href="#/works">{t.exploreWorks}</a>
+      <div class="actions">
+        <a class="button" href="#/works">{t.exploreWorks}</a>
+        <button type="button" onClick={() => {
+          const heading = document.getElementById('garden-tc-apps')
+          heading?.focus({ preventScroll: true })
+          heading?.scrollIntoView({ block: 'start' })
+        }}>{t.tryTcApp}</button>
+      </div>
     </div>}
-    {(route.page === 'garden' || route.page === 'catalog' || route.page === 'tag') && <FeaturedApps />}
+    {(route.page === 'garden' || route.page === 'catalog' || route.page === 'tag') && <FeaturedApps headingId={route.page === 'garden' ? 'garden-tc-apps' : undefined} />}
     {route.page === 'garden' || route.page === 'catalog'
       ? <CatalogLoading startup retry={() => window.location.reload()} />
       : <p role="status">{t.loading}</p>}

@@ -239,10 +239,10 @@ function press(target: HTMLElement) {
 }
 
 it.each([
-  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す', 'TC アプリ'],
-  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works', 'TC apps'],
-  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品', 'TC 应用'],
-])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label, appsHeading) => {
+  ['ja', 'GDM Worldでは、ゲームやツール、アプリを見つけられます。', '作品を探す', 'TC アプリを試す', 'TC アプリ'],
+  ['en', 'Discover games, tools, and apps on GDM World.', 'Explore works', 'Try a TC app', 'TC apps'],
+  ['zh', '在 GDM World 发现游戏、工具和应用。', '探索作品', '试用 TC 应用', 'TC 应用'],
+])('introduces the catalog on the %s home view while initialization is pending', async (language, description, label, shortcutLabel, appsHeading) => {
   localStorage.clear()
   sessionStorage.clear()
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue([language])
@@ -263,7 +263,14 @@ it.each([
   expect(link.tabIndex).toBe(0)
   link.focus()
   expect(document.activeElement).toBe(link)
-  expect(host.querySelectorAll('.loading-intro a')).toHaveLength(1)
+  const shortcut = host.querySelector<HTMLButtonElement>('.loading-intro button')!
+  const heading = host.querySelector<HTMLElement>('.featured-app-section h2')!
+  const scrollIntoView = vi.spyOn(heading, 'scrollIntoView')
+  expect(shortcut.textContent).toBe(shortcutLabel)
+  shortcut.click()
+  expect(document.activeElement).toBe(heading)
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+  expect(location.hash).toBe('#/')
   expect(host.querySelector('.loading .sr-only[role="status"]')).not.toBeNull()
   expect(host.querySelectorAll('.catalog-placeholder-grid .work-card')).toHaveLength(6)
   expect(host.querySelector('.garden-hero')).toBeNull()
