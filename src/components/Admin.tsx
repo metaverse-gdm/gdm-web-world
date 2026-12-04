@@ -31,7 +31,11 @@ export function AdminPage({ runtime }: { runtime: Runtime }) {
     <div class="admin-layout">
       <section class="panel">
         <h2>{t.requests}</h2>
-        {requests.length === 0 ? <p class="muted">{t.noRequests}</p>
+        {requests.length === 0 ? <div class="empty-state">
+          <h3>{t.noRequests}</h3>
+          <p>{t.noRequestsHelp}</p>
+          <a class="button" href="#/">{t.openCommunityHome}</a>
+        </div>
           : <ul class="admin-list">{requests.map(request => {
             const person = personId(request)
             const name = request.displayName.trim()

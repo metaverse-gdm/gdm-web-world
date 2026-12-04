@@ -12,6 +12,25 @@ afterEach(() => {
   host.remove()
 })
 
+it.each(['ja', 'en', 'zh'] as const)('explains how to get join requests in %s', language => {
+  const runtime = {
+    getCatalog: () => deriveCatalog([], [], 0),
+    getKnownLeaves: () => new Map(),
+    getRequests: () => [],
+  } as unknown as Runtime
+  document.body.append(host)
+  act(() => render(<LanguageContext.Provider value={language}><AdminPage runtime={runtime} /></LanguageContext.Provider>, host))
+
+  const t = messages[language]
+  const emptyState = host.querySelector('.empty-state')
+  expect(emptyState?.querySelector('h3')?.textContent).toBe(t.noRequests)
+  expect(emptyState?.querySelector('p')?.textContent).toBe(t.noRequestsHelp)
+  expect(emptyState?.querySelector('p')?.textContent).toContain(t.requestAccess)
+  const homeLink = emptyState?.querySelector('a[href="#/"]')
+  expect(homeLink?.textContent).toBe(t.openCommunityHome)
+  expect(emptyState?.closest('section')?.querySelector('ul')).toBeNull()
+})
+
 it.each(['ja', 'en', 'zh'] as const)('shows an invalid DID beside the field in %s', language => {
   const approve = vi.fn<Runtime['approve']>()
   const runtime = {
