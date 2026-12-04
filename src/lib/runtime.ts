@@ -1,5 +1,6 @@
 import { ROOT_ADMIN_DIDS } from '../config'
 import { ensureSharedDidIdentity } from '../crypto/didIdentity'
+import type { DidIdentity } from '../crypto/didIdentity'
 import { policyTime } from './authz'
 import { createRecordStore, deriveCatalog, projectGroup, projectReactions, reactionOrder } from './catalogStore'
 import { createLocalPerson } from './didPairing'
@@ -10,7 +11,7 @@ import { createProfileRuntime } from './identity/profileRuntime'
 import { createSharedAvatars } from './identity/sharedAvatars'
 import { createAvatarRuntime } from './identity/avatarRuntime'
 import type { ProfilePatch } from './identity/types'
-import { catalogReplica, identityBackend, localNodeId, opfsReplica } from './mistClient'
+import { catalogReplica, createIdentityRecovery, localNodeId, opfsReplica } from './mistClient'
 import { attachMirror, attachReplicaMirror } from './mirror'
 import { createNetwork } from './network'
 import type { NetworkView } from './network'
@@ -40,7 +41,15 @@ const identityStorage = {
 }
 
 export async function createRuntime() {
-  const identity = await ensureSharedDidIdentity({ backend: identityBackend, storage: identityStorage })
+  const recovery = createIdentityRecovery()
+  try {
+    return startRuntime(await ensureSharedDidIdentity({ backend: recovery.backend, storage: identityStorage }))
+  } finally {
+    recovery.release()
+  }
+}
+
+function startRuntime(identity: DidIdentity) {
   const store = createRecordStore<CatalogRecord>()
   const requests = createRequestStore()
   const stats = createStatsStore()

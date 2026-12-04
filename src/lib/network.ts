@@ -65,6 +65,16 @@ export function createNetwork(options: Options) {
     options.broadcastConfig(to)
     for (const raw of options.profileSnapshot?.() ?? []) sendProfile(to, raw)
   }
+  function addPeer(peer: string) {
+    if (peers.has(peer)) return false
+    peers.add(peer)
+    peerTimers.set(peer, setTimeout(() => {
+      peerTimers.delete(peer)
+      announce(peer)
+      if (status === 'joined' && isPeer(peer)) { options.announcePresence(peer); options.announceAvatar?.(peer) }
+    }, 200))
+    return true
+  }
   function connect() {
     if (lease || stopped) return
     clearTimeout(retry)
@@ -74,7 +84,9 @@ export function createNetwork(options: Options) {
     lease = held
     void held.ready.then(ready => {
       if (lease !== held) return
+      if (!ready.isRoomJoined(GLOBAL_ROOM_ID)) { disconnect(); return }
       node = ready
+      for (const peer of held.peers()) addPeer(peer)
       status = 'joined'
       changed()
       announce(null)
@@ -101,14 +113,7 @@ export function createNetwork(options: Options) {
   const off = subscribeEvent((type, from, payload, room) => {
     if (room !== GLOBAL_ROOM_ID || from === localNodeId() && type === EVENT_RAW) return
     if (type === EVENT_PEER_CONNECTED && from && from !== localNodeId()) {
-      if (peers.has(from)) return
-      peers.add(from)
-      changed()
-      peerTimers.set(from, setTimeout(() => {
-        peerTimers.delete(from)
-        announce(from)
-        if (status === 'joined' && isPeer(from)) { options.announcePresence(from); options.announceAvatar?.(from) }
-      }, 200))
+      if (addPeer(from)) changed()
     } else if (type === EVENT_PEER_DISCONNECTED) {
       if (peers.delete(from)) { options.peerDisconnected(from); changed() }
       clearTimeout(peerTimers.get(from))

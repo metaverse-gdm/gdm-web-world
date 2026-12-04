@@ -3,7 +3,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Scene } from 'three'
 import { App } from './app'
-import { createDidIdentity } from './crypto/didIdentity'
+import { createDidIdentity, SharedIdentityUnavailableError } from './crypto/didIdentity'
 import { createLocalPreferences } from './lib/localPreferences'
 import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
@@ -1382,6 +1382,28 @@ it('updates a waiting deep-linked project when it arrives and closes with the ic
   await act(async () => modal.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click())
   await vi.waitFor(() => expect(dialog()).toBeNull())
   expect(location.hash).toBe('#/works')
+})
+
+it.each(['#/works', detailHash])('offers startup retry for a saved identity at %s', async route => {
+  history.replaceState(null, '', route)
+  const startup = vi.mocked(createRuntime)
+  startup.mockClear().mockRejectedValueOnce(new SharedIdentityUnavailableError())
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  let finishRetry!: () => void
+  const loading = new Promise<void>(resolve => { finishRetry = resolve })
+  await setup('public', undefined, undefined, undefined, undefined, loading)
+  const content = () => route === detailHash ? dialog() : host.querySelector('main')!
+
+  await vi.waitFor(() => expect(content().querySelector('[role="alert"]')?.textContent).toMatch(/Could not load your saved identity/))
+  const retry = [...content().querySelectorAll('button')].find(button => button.textContent === 'Retry')!
+  await act(async () => retry.click())
+  expect(startup).toHaveBeenCalledTimes(2)
+  expect(location.hash).toBe(route)
+  expect(content().querySelector('[role="alert"]')).toBeNull()
+  expect(content().querySelector('[role="status"]')?.textContent).toMatch(/Loading catalog|Finding this work/)
+
+  await act(async () => { finishRetry(); await loading })
+  expect(content().textContent).toContain(project.title)
 })
 
 it('closes to the catalog after a successful delete', async () => {

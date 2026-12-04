@@ -13,9 +13,9 @@
 // (see tc-vrm-viewer's src/profile/didIdentity.ts, the canonical shared
 // implementation): the identity record's mistlib storage CID is kept in the
 // non app-namespaced `tc-shared-did-identity-cid-v1` localStorage key, so
-// every tc-* app deployed under the same origin converges on one DID. tc-chat
-// prefers the shared identity when present; otherwise it promotes its local
-// identity to the shared store.
+// every tc-* app deployed under the same origin can use one DID. GDM World
+// restores the saved shared identity or promotes its local identity when no
+// shared pointer exists.
 import { base64ToBytes, bytesToBase64, concatBytes, toArrayBuffer } from './cryptoEncoding'
 
 export type PublicDidIdentity = {
@@ -35,6 +35,12 @@ type JsonStorage = Pick<Storage, 'getItem' | 'setItem'>
 export type SharedStorageBackend = {
   store(bytes: Uint8Array): Promise<string>
   retrieve(cid: string): Promise<Uint8Array | undefined>
+}
+
+export class SharedIdentityUnavailableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('Could not load the saved shared identity', options)
+  }
 }
 
 const identityKey = 'gdm-world-did-identity-v1'
@@ -82,12 +88,9 @@ export async function ensureDidIdentity(storage: JsonStorage = localStorage): Pr
 }
 
 /**
- * Resolves the shared cross-app DID identity: the shared mistlib storage
- * record first (via its CID pointer), then this app's local mirror
- * (promoted to the shared store), then a freshly minted identity. Persists
- * the result back to the local mirror so `ensureDidIdentity()` callers
- * elsewhere in the app converge on it. Never throws: backend failures fall
- * back to the local-only behavior of `ensureDidIdentity()`.
+ * Resolves a saved shared identity and updates the app's local mirror. If
+ * there is no pointer, promote the local identity (creating it if necessary).
+ * Preserve an unresolved pointer and the mirror for the next restore attempt.
  */
 export async function ensureSharedDidIdentity(
   options: { backend?: SharedStorageBackend; storage?: JsonStorage } = {},
@@ -96,37 +99,28 @@ export async function ensureSharedDidIdentity(
   const backend = options.backend
 
   if (backend) {
-    try {
-      const fromShared = await readIdentityViaBackend(backend, storage)
-      if (fromShared) {
-        storage.setItem(identityKey, JSON.stringify(fromShared))
-        return fromShared
+    const cid = storage.getItem(sharedIdentityCidKey)?.trim()
+    if (cid) {
+      let fromShared: DidIdentity | undefined
+      try {
+        const bytes = await backend.retrieve(cid)
+        if (bytes) fromShared = loadStoredDidIdentity({ getItem: () => jsonDecoder.decode(bytes), setItem: () => {} })
+      } catch (cause) {
+        throw new SharedIdentityUnavailableError({ cause })
       }
-
-      const local = loadStoredDidIdentity(storage)
-      const identity = local ?? (await createDidIdentity())
-      await writeIdentityViaBackend(backend, storage, identity)
-      storage.setItem(identityKey, JSON.stringify(identity))
-      return identity
-    } catch {
-      // Shared store unreachable or corrupt; fall through to local-only behavior.
+      if (!fromShared) throw new SharedIdentityUnavailableError()
+      storage.setItem(identityKey, JSON.stringify(fromShared))
+      return fromShared
     }
+
+    const identity = await ensureDidIdentity(storage)
+    try {
+      const sharedCid = await backend.store(jsonEncoder.encode(JSON.stringify(identity)))
+      storage.setItem(sharedIdentityCidKey, sharedCid)
+    } catch { /* A new identity remains available locally if publishing fails. */ }
+    return identity
   }
-
   return ensureDidIdentity(storage)
-}
-
-async function readIdentityViaBackend(backend: SharedStorageBackend, storage: JsonStorage): Promise<DidIdentity | undefined> {
-  const cid = storage.getItem(sharedIdentityCidKey)?.trim()
-  if (!cid) return undefined
-  const bytes = await backend.retrieve(cid)
-  if (!bytes) return undefined
-  return loadStoredDidIdentity({ getItem: () => jsonDecoder.decode(bytes), setItem: () => {} })
-}
-
-async function writeIdentityViaBackend(backend: SharedStorageBackend, storage: JsonStorage, identity: DidIdentity): Promise<void> {
-  const cid = await backend.store(jsonEncoder.encode(JSON.stringify(identity)))
-  storage.setItem(sharedIdentityCidKey, cid)
 }
 
 export async function createDidIdentity(): Promise<DidIdentity> {

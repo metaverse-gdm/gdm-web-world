@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
+import { SharedIdentityUnavailableError } from './crypto/didIdentity'
 import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
 import { getDisplayName, getProfile, subscribeProfiles } from './lib/identity'
@@ -173,8 +174,9 @@ function Header({ runtime, page, lang, setLang, sound }: {
   </header>
 }
 
-function AppShell({ navigation, runtime, failed, lang, setLang }: {
-  navigation: ReturnType<typeof useHashRoute>; runtime?: Runtime; failed: boolean; lang: Language; setLang(language: Language): void
+function AppShell({ navigation, runtime, startupFailure, retryIdentity, lang, setLang }: {
+  navigation: ReturnType<typeof useHashRoute>; runtime?: Runtime; startupFailure?: 'identity' | 'other';
+  retryIdentity(): void; lang: Language; setLang(language: Language): void
 }) {
   const { route, betweenGardenAndPlaza } = navigation
   const t = useMessages()
@@ -260,7 +262,11 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
   let canRequest = false
   let project: ProjectRecord | undefined
   const mcpApproval = runtime?.mcp.getApproval()
-  if (failed) content = <ErrorText message={t.startupError} />
+  if (startupFailure === 'identity') content = <div class="loading">
+    <ErrorText message={t.sharedIdentityUnavailable} />
+    <button type="button" onClick={retryIdentity}>{t.connectionNotice.retry}</button>
+  </div>
+  else if (startupFailure) content = <ErrorText message={t.startupError} />
   else if (!runtime) content = <div class="loading">
     {route.page === 'garden' && <div class="loading-intro">
       <p>{t.loadingIntro}</p>
@@ -338,7 +344,7 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
     // Start in the actual click handler when a browser requires a gesture.
     bgm.current?.set(bgmUrl, enabled)
   } }
-  return <ToastProvider connectionNotice={<ConnectionNotice status={runtime?.getNetwork().status} failed={failed} />}>
+  return <ToastProvider connectionNotice={<ConnectionNotice status={runtime?.getNetwork().status} failed={startupFailure === 'other'} />}>
     <a class="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()
       main.current?.focus({ preventScroll: true })
@@ -349,7 +355,8 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
       <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={directoryRoute ? 'directory' : routeKey}>{content}</div>
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
-      project={project} runtime={runtime} failed={failed} onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}
+      project={project} runtime={runtime} failed={!!startupFailure} retryIdentity={startupFailure === 'identity' ? retryIdentity : undefined}
+      onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}
     {mcpApproval && <McpWriteDialog key={mcpApproval.approvalId} approval={mcpApproval}
       onClose={accepted => runtime?.mcp.decide(mcpApproval, accepted)} />}
     <footer class="site-shell site-footer">
@@ -367,7 +374,12 @@ export function App() {
   const navigation = useHashRoute()
   const [lang, setLang] = useState(getInitialLanguage)
   const [runtime, setRuntime] = useState<Runtime>()
-  const [failed, setFailed] = useState(false)
+  const [startupFailure, setStartupFailure] = useState<'identity' | 'other'>()
+  const [startupAttempt, setStartupAttempt] = useState(0)
+  const retryIdentity = useCallback(() => {
+    setStartupFailure(undefined)
+    setStartupAttempt(attempt => attempt + 1)
+  }, [])
   const [, refresh] = useState(0)
   useLayoutEffect(() => { persistLanguage(lang) }, [lang])
   useEffect(() => {
@@ -388,12 +400,12 @@ export function App() {
       setRuntime(next)
     }).catch(reason => {
       console.error('app startup', reason)
-      if (active) setFailed(true)
+      if (active) setStartupFailure(reason instanceof SharedIdentityUnavailableError ? 'identity' : 'other')
     })
     return () => { active = false; stop?.() }
-  }, [])
+  }, [startupAttempt])
 
   return <LanguageContext.Provider value={lang}>
-    <AppShell navigation={navigation} runtime={runtime} failed={failed} lang={lang} setLang={setLang} />
+    <AppShell navigation={navigation} runtime={runtime} startupFailure={startupFailure} retryIdentity={retryIdentity} lang={lang} setLang={setLang} />
   </LanguageContext.Provider>
 }

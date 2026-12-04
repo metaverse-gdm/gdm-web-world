@@ -2,16 +2,18 @@ import { expect, it, vi } from 'vitest'
 import { buildAvatarMessage, buildProfileEnvelope } from '@tik-choco/mistseed/profile'
 import { computePairingMac, pairingMacKey, pairingRoomId, requestDelegation, signDelegation } from '@tik-choco/mistai/identity'
 import { GLOBAL_ROOM_ID } from '../config'
+import { SharedIdentityUnavailableError } from '../crypto/didIdentity'
 import { identities, upsert } from '../test/fixtures'
-import { acquireRoom, createMistNode, EVENT_RAW, localNodeId } from './mistClient'
+import { acquireRoom, createMistNode, EVENT_PEER_CONNECTED, EVENT_RAW, localNodeId } from './mistClient'
 import { createNetwork } from './network'
+import { createRuntime } from './runtime'
 import { decodeFrame, encodeFrame, recordChunks } from './sync'
 import { LIMITS, makeWire, readWire } from './wires'
 
 const mist = vi.hoisted(() => {
   const rooms = new Set<string>()
   return {
-    rooms, create: vi.fn(), send: vi.fn(),
+    rooms, create: vi.fn(), send: vi.fn(), storageGet: vi.fn(), storageAdd: vi.fn(),
     join: vi.fn(async (room: string) => { rooms.add(room) }),
     leave: vi.fn((room: string) => { rooms.delete(room) }),
     listener: undefined as ((type: number, from: string, data: unknown, room: string) => void) | undefined,
@@ -29,7 +31,7 @@ vi.mock('@tik-choco/mistlib-web', () => ({
   },
   DELIVERY_RELIABLE: 0, EVENT_RAW: 0, EVENT_PEER_CONNECTED: 2, EVENT_PEER_DISCONNECTED: 3,
   EVENT_ALL_CONNECTIONS_LOST: 9, EVENT_ROOM_JOINED: 10, EVENT_ROOM_JOIN_FAILED: 11, EVENT_ROOM_LEFT: 12,
-  storage_add: vi.fn(), storage_get: vi.fn(), storage_add_pinned: vi.fn(),
+  storage_add: mist.storageAdd, storage_get: mist.storageGet, storage_add_pinned: vi.fn(),
   storage_kv_get: vi.fn(), storage_kv_set: vi.fn(),
 }))
 
@@ -247,4 +249,67 @@ it('completes the mistai pairing exchange over the shared room adapter', async (
   mist.listener?.(EVENT_RAW, 'mock-mistl', encodeFrame({ ...response, mac }), room)
   await expect(session).resolves.toEqual(delegation)
   await vi.waitFor(() => expect(mist.rooms.has(room)).toBe(false))
+})
+
+it.each([false, true])('retries the saved identity once after a catalog peer connects (second read fails: %s)', async failsAgain => {
+  const [saved, different] = await identities()
+  const pointer = 'tc-shared-did-identity-cid-v1'
+  const mirror = 'gdm-world-did-identity-v1'
+  const cid = 'saved-identity'
+  const previousMirror = JSON.stringify(different)
+  localStorage.setItem(pointer, cid)
+  localStorage.setItem(mirror, previousMirror)
+  mist.join.mockClear()
+  mist.storageGet.mockReset().mockRejectedValue(new Error('No reachable peers'))
+  mist.storageAdd.mockClear()
+  if (!failsAgain) {
+    mist.storageGet.mockRejectedValueOnce(new Error('No reachable peers'))
+      .mockResolvedValueOnce(new TextEncoder().encode(JSON.stringify(saved)))
+  }
+  const startup = createRuntime()
+  const result = startup.catch(error => error as unknown)
+  try {
+    await vi.waitFor(() => expect(mist.rooms.has(GLOBAL_ROOM_ID)).toBe(true))
+    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith(cid)
+    mist.listener?.(EVENT_PEER_CONNECTED, 'other-peer', null, 'different-room')
+    await Promise.resolve()
+    expect(mist.storageGet).toHaveBeenCalledTimes(1)
+
+    mist.listener?.(EVENT_PEER_CONNECTED, 'catalog-peer', null, GLOBAL_ROOM_ID)
+    if (failsAgain) {
+      await expect(result).resolves.toBeInstanceOf(SharedIdentityUnavailableError)
+      expect(localStorage.getItem(mirror)).toBe(previousMirror)
+    } else {
+      const app = await startup
+      expect(app.getSelf().id).toBe(saved.did)
+      await vi.waitFor(() => expect(app.getNetwork()).toEqual({ status: 'joined', peers: 1 }))
+      expect(mist.join.mock.calls.filter(([room]) => room === GLOBAL_ROOM_ID)).toHaveLength(1)
+    }
+    mist.listener?.(EVENT_PEER_CONNECTED, 'another-peer', null, GLOBAL_ROOM_ID)
+    expect(mist.storageGet.mock.calls).toEqual([[cid], [cid]])
+    expect(localStorage.getItem(pointer)).toBe(cid)
+    expect(mist.storageAdd).not.toHaveBeenCalled()
+  } finally {
+    mist.listener?.(EVENT_PEER_CONNECTED, 'cleanup-peer', null, GLOBAL_ROOM_ID)
+    await startup.then(app => app.dispose(), () => {})
+    localStorage.clear()
+    await vi.waitFor(() => expect(mist.rooms.has(GLOBAL_ROOM_ID)).toBe(false))
+  }
+})
+
+it('bounds the wait for a peer when the saved identity is unavailable', async () => {
+  vi.useFakeTimers()
+  localStorage.setItem('tc-shared-did-identity-cid-v1', 'saved-identity')
+  mist.storageGet.mockReset().mockRejectedValue(new Error('No reachable peers'))
+  const result = createRuntime().catch(error => error as unknown)
+  try {
+    await vi.advanceTimersByTimeAsync(20_000)
+    await expect(result).resolves.toBeInstanceOf(SharedIdentityUnavailableError)
+    expect(mist.storageGet).toHaveBeenCalledExactlyOnceWith('saved-identity')
+    expect(mist.rooms.has(GLOBAL_ROOM_ID)).toBe(false)
+    expect(localStorage.getItem('gdm-world-did-identity-v1')).toBeNull()
+  } finally {
+    localStorage.clear()
+    vi.useRealTimers()
+  }
 })

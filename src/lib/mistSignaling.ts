@@ -31,7 +31,7 @@ export const MIST_INVITE_CODE = "tik-choco-public-v1";
 
 export type MistSignalingConfig = {
   signaling: {
-    mode: "nostr";
+    mode: "nostr_auto";
     nostr: {
       relays: string[];
       discoveryKind: number;
@@ -55,7 +55,7 @@ export type MistSignalingConfig = {
 export function mistSignalingConfig(): MistSignalingConfig {
   return {
     signaling: {
-      mode: "nostr",
+      mode: "nostr_auto",
       nostr: {
         relays: [],
         discoveryKind: 25049,

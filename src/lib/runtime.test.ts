@@ -22,7 +22,7 @@ vi.mock('../config', async importOriginal => ({
   ...await importOriginal<typeof import('../config')>(), ROOT_ADMIN_DIDS: [],
 }))
 vi.mock('./mistClient', () => ({
-  identityBackend: undefined,
+  createIdentityRecovery: () => ({ backend: undefined, release: vi.fn() }),
   catalogReplica: { read: vi.fn(), write: vi.fn() },
   opfsReplica: () => ({ read: async () => null, write: async () => {} }),
   addBlob: vi.fn(), getBlob: vi.fn(), pinBlob: vi.fn(),
