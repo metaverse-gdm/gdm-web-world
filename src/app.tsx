@@ -266,7 +266,7 @@ function AppShell({ navigation, runtime, failed, lang, setLang }: {
         }}>{t.tryTcApp}</button>
       </div>
     </div>}
-    {(route.page === 'garden' || route.page === 'catalog' || route.page === 'tag') && <FeaturedApps headingId={route.page === 'garden' ? 'garden-tc-apps' : route.page === 'catalog' ? WORKS_SAMPLE_HEADING_ID : undefined} />}
+    {(route.page === 'garden' || route.page === 'catalog' || route.page === 'tag') && <FeaturedApps showTaskShortcuts={route.page === 'garden'} headingId={route.page === 'garden' ? 'garden-tc-apps' : route.page === 'catalog' ? WORKS_SAMPLE_HEADING_ID : undefined} />}
     {route.page === 'garden' || route.page === 'catalog'
       ? <CatalogLoading startup offerSample={route.page === 'catalog'} retry={() => window.location.reload()} />
       : <p role="status">{t.loading}</p>}

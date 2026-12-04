@@ -196,7 +196,7 @@ export function GardenPage({ runtime, impressionsActive = true }: { runtime: Run
   const members = useGardenMembers(runtime, true)
   return <div class="garden-page">
     <GardenHero members={members} />
-    <FeaturedApps />
+    <FeaturedApps showTaskShortcuts />
     <RecentWorks runtime={runtime} />
     <div class="garden-columns">
       <GardenNews runtime={runtime} />

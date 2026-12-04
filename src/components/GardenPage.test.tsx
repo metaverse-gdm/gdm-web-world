@@ -97,12 +97,12 @@ it('keeps launch cards separate from the works list before and after catalog syn
   const expectLaunchCards = () => {
     const section = host.querySelector('section.featured-app-section')!
     expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('TC apps')
-    const cards = [...section.querySelectorAll('li')]
+    const cards = [...section.querySelectorAll('.featured-apps li')]
     expect(cards.length).toBeGreaterThan(0)
     for (const card of cards) {
       expect(card.querySelector('a')?.getAttribute('href')).toMatch(/^https?:\/\//)
     }
-    expect(section.querySelector('a[href$="/tc-papers/"]')?.textContent).toBe('Open sample in TC Papers')
+    expect(section.querySelector('.featured-apps a[href$="/tc-papers/"]')?.textContent).toBe('Open sample in TC Papers')
     expect(host.querySelector('.garden-works')?.textContent).not.toContain('TC Papers')
     expect(host.querySelector('.garden-works .featured-app-section')).toBeNull()
   }
