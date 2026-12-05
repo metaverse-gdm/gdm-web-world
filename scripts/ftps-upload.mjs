@@ -5,27 +5,164 @@
 // The password is kept out of the repo: DPAPI-encrypted for the current Windows user in %APPDATA%/tc-linkai/ftps.cred,
 // shared with tc-linkai because both deploy to the same account (override with FTPS_CRED_FILE).
 // `--login` stores it, moving a plaintext FTPS_PASSWORD out of .env if present. FTPS_PASSWORD in the environment still wins.
+// Linux/macOS use a shared credential file (systemd-creds when available, mode 600).
 // --build runs `npm run build` first.
 // Usage: node scripts/ftps-upload.mjs [--login] [--build] [--dry] [--verify] [--full] [--prune] [--verbose]
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { join, posix, relative, sep } from 'node:path'
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { Readable, Writable } from 'node:stream'
+import { parseEnv } from 'node:util'
 import { Client } from 'basic-ftp'
 
 const args = new Set(process.argv.slice(2))
+if (args.has('--help') || args.has('-h')) {
+  console.log('Usage: node scripts/ftps-upload.mjs [--login] [--build] [--dry] [--verify] [--full] [--prune] [--verbose]')
+  console.log('--login stores the password locally. --dry compares with the server and requires credentials.')
+  process.exit(0)
+}
 const build = args.has('--build'), dry = args.has('--dry'), verify = args.has('--verify'), full = args.has('--full'), prune = args.has('--prune'), verbose = args.has('--verbose')
 const dotenvPassword = existsSync('.env') && /^[ \t]*FTPS_PASSWORD[ \t]*=/m.test(readFileSync('.env', 'utf8'))
 if (existsSync('.env')) process.loadEnvFile('.env')
 const env = process.env
-const credFile = env.FTPS_CRED_FILE || join(env.APPDATA || '', 'tc-linkai', 'ftps.cred')
+const isWin = process.platform === 'win32'
+
+const unixCredentialFile = () => resolve(env.FTPS_CRED_FILE ||
+  join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'tik-choco', 'ftps.cred'))
+
+// Read a hidden line from a terminal or the full stream from a pipe.
+async function askHidden() {
+  const { stdin, stdout } = process
+  stdin.setEncoding('utf8')
+  if (!stdin.isTTY) {
+    let secret = ''
+    for await (const chunk of stdin) secret += chunk
+    return secret.replace(/\r?\n$/, '')
+  }
+
+  return new Promise(resolve => {
+    const chars = []
+    const done = () => {
+      stdin.setRawMode(false)
+      stdin.pause()
+      stdin.off('data', onData)
+      stdout.write('\n')
+    }
+    const onData = chunk => {
+      for (const char of chunk) {
+        if (char === '\r' || char === '\n') {
+          done()
+          resolve(chars.join(''))
+          return
+        }
+        if (char === '\u0003') {
+          done()
+          process.exit(130)
+        }
+        if (char === '\u007f' || char === '\b') chars.pop()
+        else chars.push(char)
+      }
+    }
+    stdin.setRawMode(true)
+    stdin.on('data', onData)
+    stdout.write('FTPS password: ')
+    stdin.resume()
+  })
+}
+
+function systemdCredentialEnv() {
+  const childEnv = { ...env }
+  delete childEnv.FTPS_PASSWORD
+  return childEnv
+}
+
+function encryptUnixCredential(pendingFile, secret) {
+  return new Promise(resolve => {
+    let inputError
+    const args = ['encrypt', '--user', '--name=tc-ftps', '-', pendingFile]
+    const child = execFile('systemd-creds', args, { env: systemdCredentialEnv() }, (error, _stdout, stderr) => {
+      resolve({ error: error || inputError, stderr })
+    })
+    child.stdin.on('error', error => { inputError = error })
+    child.stdin.end(secret)
+  })
+}
+
+async function saveUnixCredential(credFile, secret) {
+  const dir = dirname(credFile)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  if (!env.FTPS_CRED_FILE) chmodSync(dir, 0o700)
+
+  // Replace the old credential only after the new one is ready.
+  const pendingDir = mkdtempSync(join(dir, '.ftps-'))
+  try {
+    const pendingFile = join(pendingDir, 'ftps.cred')
+    const { error, stderr } = await encryptUnixCredential(pendingFile, secret)
+    const plaintext = error?.code === 'ENOENT'
+    if (plaintext) writeFileSync(pendingFile, secret + '\n', { mode: 0o600 })
+    else if (error) {
+      throw new Error(`could not encrypt ${credFile}: ${stderr.trim() || error.message}`)
+    }
+    chmodSync(pendingFile, 0o600)
+    renameSync(pendingFile, credFile)
+    return plaintext ? 'plaintext, mode 600' : 'systemd-creds, mode 600'
+  } finally {
+    rmSync(pendingDir, { recursive: true, force: true })
+  }
+}
+
+async function loginUnix(credFile) {
+  const dotenv = existsSync('.env') ? readFileSync('.env', 'utf8') : ''
+  const dotenvSecret = parseEnv(dotenv).FTPS_PASSWORD
+  const secret = dotenvSecret || await askHidden()
+  if (!secret) throw new Error('empty password; nothing saved')
+
+  const storage = await saveUnixCredential(credFile, secret)
+  if (dotenvSecret !== undefined) {
+    // Match complete assignments so quoted multiline values are removed in full.
+    const assignments = /^[ \t]*(?:export[ \t]+)?([^ \t\r\n=#]+)[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|`[^`]*`|[^\r\n]*)[^\r\n]*(?:\r?\n|$)/gm
+    writeFileSync('.env', dotenv.replace(assignments, (entry, key) => key === 'FTPS_PASSWORD' ? '' : entry))
+  }
+  console.log(`saved to ${credFile} (${storage})${dotenvSecret !== undefined ? ' (FTPS_PASSWORD removed from .env)' : ''}`)
+}
+
+function readUnixCredential(credFile) {
+  const info = statSync(credFile, { throwIfNoEntry: false })
+  if (!info) throw new Error('no FTPS password; run `just ftps-login`')
+  if (!info.isFile() || (info.mode & 0o077)) {
+    throw new Error(`${credFile} must be a private file (mode 600); run \`just ftps-login\` again`)
+  }
+
+  const r = spawnSync('systemd-creds', ['decrypt', '--user', '--name=tc-ftps', credFile, '-'], {
+    encoding: 'utf8', env: systemdCredentialEnv(), stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  if (!r.error && r.status === 0 && r.stdout) return r.stdout
+  if (r.error?.code === 'ENOENT') {
+    const secret = readFileSync(credFile, 'utf8').replace(/\r?\n$/, '')
+    if (secret) return secret
+  }
+  throw new Error(`could not read the password from ${credFile}; run \`just ftps-login\` again`)
+}
+
+const credFile = isWin ? env.FTPS_CRED_FILE || join(env.APPDATA || '', 'tc-linkai', 'ftps.cred') : unixCredentialFile()
 const ps = (script, input, interactive = false) => spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-Command', '[Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8; ' + script],
   { env: { ...env, TC_CRED: credFile }, input, encoding: 'utf8', stdio: [interactive ? 'inherit' : 'pipe', 'pipe', 'inherit'] })
 const SAVE = "$d = Split-Path $env:TC_CRED; New-Item -ItemType Directory -Force $d | Out-Null; $s | ConvertFrom-SecureString | Set-Content -Encoding ascii $env:TC_CRED"
 
 if (args.has('--login')) {
-  if (process.platform !== 'win32') { console.error('--login needs Windows (DPAPI); set FTPS_PASSWORD in the environment instead'); process.exit(1) }
+  if (!isWin) {
+    try {
+      await loginUnix(credFile)
+    } catch (error) {
+      console.error(error.message)
+      process.exit(1)
+    }
+    process.exit(0)
+  }
   const r = dotenvPassword && env.FTPS_PASSWORD
     ? ps(`$s = ConvertTo-SecureString ([Console]::In.ReadToEnd()) -AsPlainText -Force; ${SAVE}`, env.FTPS_PASSWORD)
     : ps(`$s = Read-Host -AsSecureString 'FTPS password'; ${SAVE}`, undefined, true)
@@ -41,7 +178,15 @@ const password = () => {
     if (dotenvPassword) console.warn('FTPS_PASSWORD is plaintext in .env; run `just ftps-login` to move it out')
     return env.FTPS_PASSWORD
   }
-  if (process.platform !== 'win32' || !existsSync(credFile)) { console.error('no FTPS password; run `just ftps-login`'); process.exit(1) }
+  if (!isWin) {
+    try {
+      return readUnixCredential(credFile)
+    } catch (error) {
+      console.error(error.message)
+      process.exit(1)
+    }
+  }
+  if (!existsSync(credFile)) { console.error('no FTPS password; run `just ftps-login`'); process.exit(1) }
   const r = ps('[Net.NetworkCredential]::new("", ((Get-Content -Raw $env:TC_CRED).Trim() | ConvertTo-SecureString)).Password')
   if (r.status !== 0 || !r.stdout.trim()) { console.error(`could not decrypt ${credFile}; run \`just ftps-login\` again`); process.exit(1) }
   return r.stdout.replace(/\r?\n$/, '')

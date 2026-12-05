@@ -1,4 +1,3 @@
-# Outside Windows, pass the FTPS password in the FTPS_PASSWORD environment variable.
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 # Merge develop into main (pushes, returns to develop; branches are kept), then build and upload changed files
@@ -21,12 +20,6 @@ deploy *args:
     if [ "$(git rev-parse --abbrev-ref HEAD)" != develop ]; then echo 'expected to be back on develop after merge' >&2; exit 1; fi
     node scripts/ftps-upload.mjs --build {{args}}
 
-# Store the FTPS password DPAPI-encrypted in %APPDATA%\tc-linkai\ftps.cred (shared with tc-game / tc-linkai)
-[windows]
+# Store the FTPS password locally (Windows DPAPI or shared Linux/macOS credentials).
 ftps-login:
     node scripts/ftps-upload.mjs --login
-
-# Windows only: elsewhere, set FTPS_PASSWORD in the environment instead
-[unix]
-ftps-login:
-    @echo 'ftps-login needs Windows (DPAPI); set FTPS_PASSWORD in the environment instead' >&2; exit 1

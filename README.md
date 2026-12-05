@@ -32,7 +32,7 @@ npm run build
 tc-game と同じ方式で、`dist/` のうち前回から変わったファイルだけを FTPS でアップロードします。
 
 1. `.env.example` を `.env` にコピーし、`FTPS_HOST` / `FTPS_USER` / `FTPS_REMOTE_DIR`（既定 `/gdm/worlds`）と `VITE_ROOT_ADMIN_DIDS` を設定します。
-2. `just ftps-login` でパスワードを保存します（Windows の DPAPI で暗号化、tc-game / tc-linkai と共有）。
+2. 端末ごとに一度 `just ftps-login` を実行してパスワードを保存します。Windows は DPAPI で暗号化して保存します（tc-game / tc-linkai と共有）。Linux / macOS は各プロジェクトで `$XDG_CONFIG_HOME/tik-choco/ftps.cred`（既定は `~/.config/tik-choco/ftps.cred`）を共有します。`systemd-creds` があれば暗号化し、なければ平文ファイルに保存します（いずれも mode 600）。保存先は `FTPS_CRED_FILE` で変更でき、実行時は環境変数 `FTPS_PASSWORD` が優先されます。
 3. `develop` ブランチで変更をコミットしてから `just deploy`（`guru merge main` で develop を main にマージ・push して develop に戻り、ビルドしてアップロード。ブランチは削除しない）。確認だけなら `just deploy --dry`（この場合もマージは行われる）。
 
 ## 最初の管理者を設定
