@@ -7,7 +7,7 @@ import { identities, PROJECT_ID, projectFields, upsert } from '../test/fixtures'
 import { CLOCK_SKEW_MS, DAY_MS } from './delegation'
 import { localizedProject } from './localizedProject'
 import { explicitProjectKind, projectKind } from './projectKind'
-import { isCatalog, isHttpUrl, isRecord, LIMITS, makeWire, readRecord, readWire, recruitmentRoles, validRecruitment } from './wires'
+import { isCatalog, isHttpUrl, isRecord, LIMITS, makeWire, readRecord, readWire, recruitmentRoles, validProjectFields, validRecruitment } from './wires'
 import { stableStringify, verifyWire } from './wireSign'
 
 let alice: DidIdentity, bob: DidIdentity
@@ -45,6 +45,26 @@ describe('project kinds', () => {
     expect(verifyWire(record)).toBe(true)
     expect(JSON.parse(JSON.stringify(record))).toEqual(raw)
     expect(readRecord({ ...raw, kind: 'art' })).toBeUndefined()
+  })
+})
+
+describe('VRChat world flag', () => {
+  it('accepts only an absent flag or true', () => {
+    expect(validProjectFields(projectFields)).toBe(true)
+    expect(validProjectFields({ ...projectFields, vrchatWorld: undefined })).toBe(true)
+    expect(validProjectFields({ ...projectFields, vrchatWorld: true })).toBe(true)
+    for (const value of [false, 'true', 1, null, {}]) expect(validProjectFields({ ...projectFields, vrchatWorld: value })).toBe(false)
+  })
+
+  it('keeps the legacy canonical form when unset and signs the flag when set', async () => {
+    expect(signed).not.toHaveProperty('vrchatWorld')
+    expect(readRecord(JSON.parse(JSON.stringify(signed)))).toEqual(signed)
+    const record = await upsert(alice, { vrchatWorld: true })
+    expect(readRecord(JSON.parse(JSON.stringify(record)))).toEqual(record)
+    expect(verifyWire(record)).toBe(true)
+    expect(verifyWire({ ...record, vrchatWorld: undefined })).toBe(false)
+    const raw = await signWireWithDelegation({ ...signed, vrchatWorld: false }, alice)
+    expect(readRecord(JSON.parse(JSON.stringify(raw)))).toBeUndefined()
   })
 })
 

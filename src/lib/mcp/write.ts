@@ -38,9 +38,10 @@ export const createProperties = { ...requiredFields, ...optional }
 export const updateProperties = { projectId: id, ...requiredFields,
   ...Object.fromEntries(Object.entries(optional).map(([key, value]) => [key, nullable(value)])) }
 
-export const projectFieldKeys = [...Object.keys(createProperties), 'thumbnailCid'] as (keyof ProjectFields)[]
+export const projectFieldKeys = [...Object.keys(createProperties), 'thumbnailCid'] as (keyof typeof createProperties | 'thumbnailCid')[]
 export function projectFields(project: ProjectFields): ProjectFields {
-  return Object.fromEntries(projectFieldKeys.filter(key => key === 'kind' ? explicitProjectKind(project) !== undefined : project[key] !== undefined).map(key => [key, project[key]])) as ProjectFields
+  const keys = [...projectFieldKeys, 'vrchatWorld'] as const
+  return Object.fromEntries(keys.filter(key => key === 'kind' ? explicitProjectKind(project) !== undefined : project[key] !== undefined).map(key => [key, project[key]])) as ProjectFields
 }
 
 export type ProjectApproval = {

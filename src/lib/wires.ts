@@ -53,6 +53,8 @@ export type ProjectFields = ProjectText & {
   groupId?: string
   /** Present only while the project is recruiting. */
   recruitment?: ProjectRecruitment
+  /** Present when the author selects VRChat world publication. */
+  vrchatWorld?: true
 }
 type ProjectUpsert = ProjectFields & {
   type: 'gdmw:project-upsert'; projectId: string; createdAt: number; updatedAt: number; rev: number
@@ -247,7 +249,7 @@ export function validStandInFields(value: Record<string, unknown>): boolean {
       && value.pack.every(line => validStandInText(line, LIMITS.standinPackLine)))
 }
 
-const projectKeys = ['title', 'summary', 'description', 'kind', 'lang', 'translations', 'url', 'gameUrl', 'bgmUrl', 'highlights', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment']
+const projectKeys = ['title', 'summary', 'description', 'kind', 'lang', 'translations', 'url', 'gameUrl', 'bgmUrl', 'highlights', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment', 'vrchatWorld']
 export function validProjectFields(value: Record<string, unknown>, allowUnknownKind = false): boolean {
   return validProjectText(value, false) && validProjectLanguages(value)
     && (allowUnknownKind || value.kind === undefined || validProjectKind(value.kind))
@@ -264,6 +266,7 @@ export function validProjectFields(value: Record<string, unknown>, allowUnknownK
     && (value.media === undefined || validMediaList(value.media))
     && (value.groupId === undefined || validId(value.groupId))
     && (value.recruitment === undefined || validRecruitment(value.recruitment))
+    && (value.vrchatWorld === undefined || value.vrchatWorld === true)
 }
 
 export function validGroupFields(value: Record<string, unknown>): boolean {

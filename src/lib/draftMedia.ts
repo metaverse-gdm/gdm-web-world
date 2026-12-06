@@ -53,6 +53,7 @@ export function draftToFields(draft: Draft, primary: Language, pendingTag = '', 
     tags: mergeTags(mergeTags([], value.tags), pendingTag),
     ...(media?.length ? { media } : {}),
     ...(value.groupId ? { groupId: value.groupId } : {}),
+    ...(value.vrchatWorld ? { vrchatWorld: value.vrchatWorld } : {}),
     ...(recruitment ? { recruitment: { roles: mergeRecruitmentRoles(recruitment.roles, pendingRole), description: recruitment.description, ...(contact ? { contact } : {}) } } : {}),
   }
 }

@@ -64,8 +64,9 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
 }
 
 function fromProject(project: ProjectRecord): Draft {
-  const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment } = project
+  const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment, vrchatWorld } = project
   return foldLegacyCover({ title, summary, description, kind: explicitProjectKind(project), lang, translations, url: url ?? '', gameUrl, bgmUrl, highlights: highlights?.join('\n'), repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
+    ...(vrchatWorld ? { vrchatWorld } : {}),
     ...(recruitment ? { recruitment: { ...recruitment, enabled: true } } : {}) })
 }
 
@@ -454,6 +455,10 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
               value={draft.repoUrl} onInput={e => update({ repoUrl: e.currentTarget.value })} />
               {validated && invalidLinks.includes('repoUrl') && <small id={linkId('repoUrl') + '-error'} class="error" role="alert">{t.invalidProjectLink(t.projectForm.repository)}</small>}</label>
           </div>
+          <label class="check-row">
+            <input type="checkbox" name="vrchat-world" checked={!!draft.vrchatWorld}
+              onChange={event => update({ vrchatWorld: event.currentTarget.checked ? true : undefined })} />{t.projectForm.vrchatWorld}
+          </label>
           {myGroups.length > 0 && <Select label={t.group} labelIcon="users" value={groupId ?? ''} onChange={value => update({ groupId: value || undefined })}
             options={[{ value: '', label: t.noGroup }, ...myGroups.map(group => ({ value: group.record.groupId, label: group.record.name }))]} />}
         </div>

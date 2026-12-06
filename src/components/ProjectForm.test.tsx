@@ -412,6 +412,54 @@ it('loads the published game URL and omits it when cleared', async () => {
   expect(saveProject.mock.calls[0][0]).not.toHaveProperty('gameUrl')
 })
 
+const vrchatCheckbox = () => host.querySelector<HTMLInputElement>('input[name="vrchat-world"]')!
+
+it('offers an unchecked VRChat world checkbox and omits the key unless it is checked', async () => {
+  const { saveProject } = setup(undefined, { ...emptyDraft(), title: 'Game', summary: 'Summary' })
+  openSection('links')
+  expect(vrchatCheckbox().type).toBe('checkbox')
+  expect(vrchatCheckbox().checked).toBe(false)
+  expect(vrchatCheckbox().labels?.[0].textContent).toContain('Publish to a VRChat world')
+  await submit()
+  expect(saveProject).toHaveBeenCalledOnce()
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('vrchatWorld')
+})
+
+it('restores the VRChat world choice after reopening a draft and saves it when checked', async () => {
+  setup(undefined, { ...emptyDraft(), title: 'Game', summary: 'Summary' })
+  openSection('links')
+  act(() => vrchatCheckbox().click())
+  act(() => render(null, host))
+
+  const { saveProject } = setup()
+  openSection('links')
+  expect(vrchatCheckbox().checked).toBe(true)
+  act(() => vrchatCheckbox().click())
+  expect(vrchatCheckbox().checked).toBe(false)
+  expect(createLocalPreferences().get().drafts.new.value).not.toHaveProperty('vrchatWorld')
+  act(() => vrchatCheckbox().click())
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ vrchatWorld: true }), undefined)
+})
+
+it('restores the VRChat world choice when editing and drops it when unchecked', async () => {
+  const project = { ...projectFields, projectId: PROJECT_ID, vrchatWorld: true } as ProjectRecord
+  const { saveProject } = setup(project)
+  openSection('links')
+  expect(vrchatCheckbox().checked).toBe(true)
+  act(() => vrchatCheckbox().click())
+  await submit()
+  expect(saveProject).toHaveBeenCalledOnce()
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('vrchatWorld')
+})
+
+it('keeps a published VRChat world choice when saving an edit untouched', async () => {
+  const project = { ...projectFields, projectId: PROJECT_ID, vrchatWorld: true } as ProjectRecord
+  const { saveProject } = setup(project)
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ vrchatWorld: true }), PROJECT_ID)
+})
+
 it('publishes a project without a URL and clears its draft', async () => {
   const { preferences, saveProject } = setup()
   type(activePanel + ' input', 'Game without a website')

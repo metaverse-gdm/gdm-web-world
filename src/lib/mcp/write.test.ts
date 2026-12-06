@@ -40,7 +40,7 @@ beforeEach(async () => {
     kind: 'game',
     recruitment: { roles: ['tester'], description: 'Help' }, gameUrl: 'https://example.com/game',
     highlights: ['魔法を作る'], bgmUrl: 'https://example.com/song.ogg',
-    media: [{ cid: 'a'.repeat(32) }], lang: 'ja',
+    media: [{ cid: 'a'.repeat(32) }], lang: 'ja', vrchatWorld: true,
   })], [self.did], 100)
   access = {
     getCatalog: () => catalog, selfId: () => self.did, allowed: () => true, changed: vi.fn(),
@@ -88,6 +88,7 @@ it('rejects invalid create/update JSON Schema arguments before asking for approv
     ['project.update', { projectId: PROJECT_ID }],
     ['project.update', { projectId: PROJECT_ID, title: null }],
     ['project.update', { projectId: PROJECT_ID, thumbnailCid: 'x'.repeat(32) }],
+    ['project.update', { projectId: PROJECT_ID, vrchatWorld: true }],
   ] as const) {
     expect(await call(name, args)).toHaveProperty('error')
     expect(writer.getApproval()).toBeUndefined()
@@ -146,6 +147,7 @@ it('applies only supplied fields and clears recruitment and kind with null', asy
   const response = await result
   expect(response).toMatchObject({ result: { structuredContent: { projectId: PROJECT_ID, title: 'Edited', recruitment: null } } })
   expect(response).not.toHaveProperty('result.structuredContent.kind')
+  expect(access.getCatalog().projects.get(PROJECT_ID)?.vrchatWorld).toBe(true)
 })
 
 it('changes kind independently and preserves it on unrelated updates', async () => {
