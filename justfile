@@ -10,15 +10,13 @@ deploy *args:
     if ((git rev-parse --abbrev-ref HEAD) -ne 'develop') { Write-Error 'expected to be back on develop after merge'; exit 1 }
     node scripts/ftps-upload.mjs --build {{args}}
 
-# Merge develop into main (pushes, returns to develop; branches are kept), then build and upload changed files
-# in dist/ to FTPS_REMOTE_DIR over FTPS (https://gdm.tik-choco.com/worlds/). Flags: --dry --verify --full --prune --verbose
+# Linux/macOS: check settings, build and verify develop before merging and uploading over FTPS.
+# With --dry, build and preview file changes without merging or uploading.
 [unix]
+[positional-arguments]
 deploy *args:
-    if [ "$(git rev-parse --abbrev-ref HEAD)" != develop ]; then echo 'run deploy from the develop branch' >&2; exit 1; fi
-    changes="$(git status --porcelain)" || exit; if [ -n "$changes" ]; then echo 'commit your changes first (guru s)' >&2; exit 1; fi
-    guru merge main
-    if [ "$(git rev-parse --abbrev-ref HEAD)" != develop ]; then echo 'expected to be back on develop after merge' >&2; exit 1; fi
-    node scripts/ftps-upload.mjs --build {{args}}
+    command -v node >/dev/null || { echo 'Node.js 22.12 or newer is required; install it or add it to PATH' >&2; exit 1; }
+    node scripts/ftps-upload.mjs --deploy "$@"
 
 # Store the FTPS password locally (Windows DPAPI or shared Linux/macOS credentials).
 ftps-login:

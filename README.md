@@ -31,9 +31,14 @@ npm run build
 
 tc-game と同じ方式で、`dist/` のうち前回から変わったファイルだけを FTPS でアップロードします。
 
-1. `.env.example` を `.env` にコピーし、`FTPS_HOST` / `FTPS_USER` / `FTPS_REMOTE_DIR`（既定 `/gdm/worlds`）と `VITE_ROOT_ADMIN_DIDS` を設定します。
-2. 端末ごとに一度 `just ftps-login` を実行してパスワードを保存します。Windows は DPAPI で暗号化して保存します（tc-game / tc-linkai と共有）。Linux / macOS は各プロジェクトで `$XDG_CONFIG_HOME/tik-choco/ftps.cred`（既定は `~/.config/tik-choco/ftps.cred`）を共有します。`systemd-creds` があれば暗号化し、なければ平文ファイルに保存します（いずれも mode 600）。保存先は `FTPS_CRED_FILE` で変更でき、実行時は環境変数 `FTPS_PASSWORD` が優先されます。
-3. `develop` ブランチで変更をコミットしてから `just deploy`（`guru merge main` で develop を main にマージ・push して develop に戻り、ビルドしてアップロード。ブランチは削除しない）。確認だけなら `just deploy --dry`（この場合もマージは行われる）。
+Linux / macOS では Node.js 22.12 以降または Node.js 24 と npm を使えます。`just` と Git を用意し、本番公開では `guru` も PATH に追加してください。
+
+1. `npm ci` で依存関係をインストールします。`.env` がなければ `.env.example` をコピーします。接続先の `FTPS_HOST`、アカウント名の `FTPS_USER`、公開先に対応するサーバー上の `FTPS_REMOTE_DIR`（例 `/gdm/worlds`）を設定します。いずれも Linux / macOS の公開手順では必須です。公開ビルドに必要な `VITE_ROOT_ADMIN_DIDS` も確認してください。
+2. 初回は `just ftps-login` でパスワードを保存します。Linux / macOS では同じユーザーの設定ディレクトリに保存し、`systemd-creds` が使えない場合は mode 600 の平文ファイルに保存します。Windows の保存には DPAPI を使います。保存先は `FTPS_CRED_FILE` で変更できます。実行時は環境変数、`.env`、保存済みの順に `FTPS_PASSWORD` を探します。
+3. Linux / macOS では作業ツリーをきれいにした `develop` で `just deploy --dry` を実行します。ビルドして FTPS にログインし、サーバーの状態を読み取って変更対象を表示します。マージ、アップロード、削除は行いません。Windows の `--dry` は従来どおり先にマージを行います。
+4. `just deploy` で公開します。Linux / macOS では設定を確認してビルドし、`origin/develop` を取得して手元の `develop` と比較してから、`main` にマージ・push してアップロードします。手元が遅れている場合は `git pull --ff-only origin develop` で更新してください。履歴が分岐している場合はリモートの変更を取り込んでから再実行してください。
+
+保存済みパスワードが読めない場合や認証に失敗した場合は、`FTPS_USER` と環境変数を確認し、`just ftps-login` をやり直してください。
 
 ## 最初の管理者を設定
 
