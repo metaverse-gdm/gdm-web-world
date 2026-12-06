@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, posix, resolve } from 'node:path'
-import { parseEnv } from 'node:util'
+// Older Node versions can load this module and report the minimum version before parsing .env.
+import util from 'node:util'
 
 const MIN_NODE = [22, 12]
 export const DEPLOY_FLAGS = ['dry', 'verify', 'full', 'prune', 'verbose']
@@ -36,7 +37,7 @@ export function loadDeployConfig(env = process.env, read = readFileSync) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw new Error('could not read .env; check its file permissions', { cause: error })
   }
-  const settings = parseEnv(dotenv ?? '')
+  const settings = util.parseEnv(dotenv ?? '')
   return {
     dotenv,
     dotenvPassword: settings.FTPS_PASSWORD,

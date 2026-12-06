@@ -14,9 +14,18 @@ deploy *args:
 # With --dry, build and preview file changes without merging or uploading.
 [unix]
 [positional-arguments]
-deploy *args:
-    command -v node >/dev/null || { echo 'Node.js 22.12 or newer is required; install it or add it to PATH' >&2; exit 1; }
+deploy *args: _deploy-node
     node scripts/ftps-upload.mjs --deploy "$@"
+
+# Check Linux/macOS deployment prerequisites and FTPS settings locally.
+[unix]
+deploy-check: _deploy-node
+    @node scripts/ftps-upload.mjs --check
+    @command -v guru >/dev/null || { echo 'guru is required for a full deploy; install it or add it to PATH' >&2; exit 1; }
+
+[unix]
+_deploy-node:
+    @command -v node >/dev/null || { echo 'Node.js 22.12 or newer is required; install it or add it to PATH' >&2; exit 1; }
 
 # Store the FTPS password locally (Windows DPAPI or shared Linux/macOS credentials).
 ftps-login:
