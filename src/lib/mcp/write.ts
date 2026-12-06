@@ -1,7 +1,7 @@
 import type { ConfirmRequest, JsonObject, ToolContext } from '@tik-choco/mistlib-mcp'
 import type { Catalog } from '../catalogStore'
 import { languages } from '../languages'
-import { LIMITS, personId, projectKinds, validId, validProjectFields } from '../wires'
+import { LIMITS, personId, projectFieldKeys, projectKinds, validId, validProjectFields } from '../wires'
 import { explicitProjectKind } from '../projectKind'
 import type { ProjectFields } from '../wires'
 
@@ -32,16 +32,21 @@ const optional = {
     roles: { ...list(string(LIMITS.recruitmentRole, 1), LIMITS.recruitmentRoles), uniqueItems: true },
     description: string(LIMITS.recruitmentDescription), contact: string(LIMITS.recruitmentContact, 1),
   }, ['roles', 'description']),
+  vrchatWorld: {
+    type: 'boolean',
+    description: 'Records the author’s preference for publication to a VRChat world. This does not publish the project to VRChat or integrate with VRChat. Set it with true and clear it with false or, on update, null.',
+  },
 }
 const requiredFields = { ...text, tags: { ...list(string(LIMITS.tag, 1), LIMITS.tags), uniqueItems: true } }
 export const createProperties = { ...requiredFields, ...optional }
 export const updateProperties = { projectId: id, ...requiredFields,
   ...Object.fromEntries(Object.entries(optional).map(([key, value]) => [key, nullable(value)])) }
 
-export const projectFieldKeys = [...Object.keys(createProperties), 'thumbnailCid'] as (keyof typeof createProperties | 'thumbnailCid')[]
+// Keep signed fields such as thumbnailCid that callers cannot supply through MCP.
 export function projectFields(project: ProjectFields): ProjectFields {
-  const keys = [...projectFieldKeys, 'vrchatWorld'] as const
-  return Object.fromEntries(keys.filter(key => key === 'kind' ? explicitProjectKind(project) !== undefined : project[key] !== undefined).map(key => [key, project[key]])) as ProjectFields
+  return Object.fromEntries(projectFieldKeys
+    .filter(key => key === 'kind' ? explicitProjectKind(project) !== undefined : project[key] !== undefined)
+    .map(key => [key, project[key]])) as ProjectFields
 }
 
 export type ProjectApproval = {
@@ -92,8 +97,12 @@ export function createProjectWriter(access: ProjectWriteAccess) {
     const candidate: Record<string, unknown> = before ? { ...before } : { description: '', tags: [] }
     for (const key of Object.keys(createProperties)) {
       if (!Object.hasOwn(args, key)) continue
-      if (args[key] === null && updating && Object.hasOwn(optional, key)) delete candidate[key]
-      else candidate[key] = args[key]
+      const value = args[key]
+      if ((value === null && updating && Object.hasOwn(optional, key)) || (key === 'vrchatWorld' && value === false)) {
+        delete candidate[key]
+      } else {
+        candidate[key] = value
+      }
     }
     if (!validProjectFields(candidate)) return
     const fields = candidate as ProjectFields

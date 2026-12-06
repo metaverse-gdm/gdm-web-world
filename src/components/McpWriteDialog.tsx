@@ -1,7 +1,7 @@
 import { useMessages } from '../i18n'
 import type { ProjectApproval } from '../lib/mcp/write'
-import { projectFieldKeys } from '../lib/mcp/write'
 import { stableStringify } from '../lib/wireSign'
+import { projectFieldKeys } from '../lib/wires'
 import { ConfirmDialog } from './common'
 
 /** A text-only preview deliberately avoids loading unapproved external media. */
@@ -16,7 +16,7 @@ export function McpWriteDialog({ approval, onClose }: {
     translations: m.translations, tags: t.tags, url: t.projectUrl, gameUrl: t.gameUrl, repoUrl: t.repoUrl,
     highlights: t.highlights, bgmUrl: t.bgm,
     thumbnailUrl: t.thumbnailUrl, thumbnailCid: t.thumbnail, media: t.projectFormTabs.media,
-    groupId: t.group, recruitment: t.recruitment.title,
+    groupId: t.group, recruitment: t.recruitment.title, vrchatWorld: t.projectForm.vrchatWorld,
   }
   const display = (value: unknown) => value === undefined ? '—'
     : typeof value === 'string' ? value || '—' : JSON.stringify(value, null, 2)

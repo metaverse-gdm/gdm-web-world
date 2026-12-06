@@ -51,6 +51,24 @@ it('shows only changed fields and reports refusal when closed without approval',
   expect(decide).toHaveBeenCalledExactlyOnceWith(false)
 })
 
+it('shows a VRChat world change in the confirmation, and nothing when it is unchanged', () => {
+  const label = 'Publish to a VRChat world'
+  const set = setup({ ...approval, projectId: 'project-id', before: approval.fields, fields: { ...approval.fields, vrchatWorld: true } })
+  expect(set.dialog.textContent).toContain(label)
+  expect(Array.from(set.dialog.querySelectorAll('dl pre'), value => value.textContent)).toEqual(['—', 'true'])
+  act(() => render(null, host))
+  const cleared = setup({ ...approval, projectId: 'project-id', before: { ...approval.fields, vrchatWorld: true }, fields: approval.fields })
+  expect(cleared.dialog.textContent).toContain(label)
+  expect(Array.from(cleared.dialog.querySelectorAll('dl pre'), value => value.textContent)).toEqual(['true', '—'])
+  act(() => render(null, host))
+  const same = setup({ ...approval, projectId: 'project-id', before: { ...approval.fields, vrchatWorld: true }, fields: { ...approval.fields, vrchatWorld: true } })
+  expect(same.dialog.textContent).not.toContain(label)
+  act(() => render(null, host))
+  expect(setup(approval).dialog.textContent).not.toContain(label)
+  act(() => render(null, host))
+  expect(setup({ ...approval, fields: { ...approval.fields, vrchatWorld: true } }).dialog.textContent).toContain(label)
+})
+
 it('dismisses the visible dialog on timeout and never publishes', async () => {
   const self = await createDidIdentity()
   const catalog = deriveCatalog([], [self.did], 0)

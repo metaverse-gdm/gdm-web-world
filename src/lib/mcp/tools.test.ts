@@ -31,13 +31,13 @@ beforeEach(async () => {
   const author = await createDidIdentity()
   const stranger = await createDidIdentity()
   const grant = await approve(root, author, 'member', 10)
-  const project = await upsert(author, { groupId: GROUP_ID, lang: 'ja', kind: 'game', gameUrl: 'https://example.com/game',
+  const project = await upsert(author, { groupId: GROUP_ID, lang: 'ja', kind: 'game', gameUrl: 'https://example.com/game', vrchatWorld: true,
     highlights: ['電車の旅'], bgmUrl: 'https://example.com/song.mp3',
     translations: { en: { title: 'Railway', summary: 'Train schedules', description: 'Details' } },
     recruitment: { roles: ['tester'], description: 'Test the app', contact: 'public@example.com' },
   })
   const other = await upsert(author, { projectId: SECOND_ID, title: 'Game', tags: ['game'], updatedAt: 30 })
-  const hidden = await upsert(stranger, { projectId: crypto.randomUUID(), title: 'Hidden' })
+  const hidden = await upsert(stranger, { projectId: crypto.randomUUID(), title: 'Hidden', vrchatWorld: true })
   const group = await makeWire(author, { type: 'gdmw:group-upsert', groupId: GROUP_ID, name: 'Team',
     bio: 'Creatives', members: [], createdAt: 15, updatedAt: 15, rev: 1 })
   catalog = deriveCatalog([grant, project, other, hidden, group], [root.did], 100)
@@ -96,6 +96,32 @@ it('returns current project details including recruitment and rejects unavailabl
   // The view can change after registration: the handler must consult it per call.
   catalog.projects.delete(author.projectId)
   expect(await call('project.get', { id: PROJECT_ID })).toMatchObject({ result: { isError: true } })
+})
+
+it('shows vrchatWorld in lists and details only for projects that chose it', async () => {
+  const list = await call('project.list') as { result: { structuredContent: { items: Record<string, unknown>[] } } }
+  const [plain, vrchat] = list.result.structuredContent.items
+  expect(vrchat).toMatchObject({ id: PROJECT_ID, vrchatWorld: true })
+  expect(plain).toMatchObject({ id: SECOND_ID })
+  expect(plain).not.toHaveProperty('vrchatWorld')
+  expect(await call('project.get', { id: PROJECT_ID })).toMatchObject({ result: { structuredContent: { vrchatWorld: true } } })
+  const plainDetail = await call('project.get', { id: SECOND_ID })
+  expect(plainDetail).toMatchObject({ result: { structuredContent: { id: SECOND_ID } } })
+  expect(plainDetail).not.toHaveProperty('result.structuredContent.vrchatWorld')
+  const tool = server.catalog().find(tool => tool.name === 'project.get')!
+  expect(tool.description).toContain('vrchatWorld')
+})
+
+it('filters list and search to verified VRChat opt-ins before paginating', async () => {
+  const only = { result: { structuredContent: { total: 1, nextOffset: null, items: [{ id: PROJECT_ID, vrchatWorld: true }] } } }
+  expect(await call('project.list', { vrchatOnly: true })).toMatchObject(only)
+  expect(await call('project.search', { vrchatOnly: true })).toMatchObject(only)
+  expect(await call('project.search', { vrchatOnly: true, query: 'ツール' })).toMatchObject(only)
+  expect(await call('project.search', { vrchatOnly: true, tag: 'game' })).toMatchObject({ result: { structuredContent: { total: 0 } } })
+  expect(await call('project.list', { vrchatOnly: true, offset: 1 })).toMatchObject({ result: { structuredContent: { total: 1, items: [], nextOffset: null } } })
+  expect(await call('project.list', { vrchatOnly: false })).toMatchObject({ result: { structuredContent: { total: 2 } } })
+  expect(await call('project.list', { vrchatOnly: 'true' })).toMatchObject({ error: { code: -32602 } })
+  expect(await call('project.search', { vrchatOnly: 1 })).toMatchObject({ error: { code: -32602 } })
 })
 
 it('lists visible groups, not pending invitations or signed metadata', async () => {

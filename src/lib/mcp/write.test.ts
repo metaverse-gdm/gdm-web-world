@@ -5,7 +5,7 @@ import { MCP_VERSION } from '@tik-choco/mistlib-mcp/wire'
 import { createDidIdentity } from '../../crypto/didIdentity'
 import { PROJECT_ID, upsert } from '../../test/fixtures'
 import { deriveCatalog } from '../catalogStore'
-import { LIMITS, makeWire } from '../wires'
+import { LIMITS, makeWire, readRecord } from '../wires'
 import { MCP_NAMESPACE, registerCatalogTools, registerWriteTools } from './tools'
 import { APPROVAL_TIMEOUT_MS, createProjectWriter } from './write'
 import type { ProjectWriteAccess } from './write'
@@ -40,7 +40,7 @@ beforeEach(async () => {
     kind: 'game',
     recruitment: { roles: ['tester'], description: 'Help' }, gameUrl: 'https://example.com/game',
     highlights: ['魔法を作る'], bgmUrl: 'https://example.com/song.ogg',
-    media: [{ cid: 'a'.repeat(32) }], lang: 'ja', vrchatWorld: true,
+    thumbnailCid: 'b'.repeat(32), media: [{ cid: 'a'.repeat(32) }], lang: 'ja', vrchatWorld: true,
   })], [self.did], 100)
   access = {
     getCatalog: () => catalog, selfId: () => self.did, allowed: () => true, changed: vi.fn(),
@@ -88,7 +88,9 @@ it('rejects invalid create/update JSON Schema arguments before asking for approv
     ['project.update', { projectId: PROJECT_ID }],
     ['project.update', { projectId: PROJECT_ID, title: null }],
     ['project.update', { projectId: PROJECT_ID, thumbnailCid: 'x'.repeat(32) }],
-    ['project.update', { projectId: PROJECT_ID, vrchatWorld: true }],
+    ['project.create', { ...fields, vrchatWorld: 'true' }],
+    ['project.create', { ...fields, vrchatWorld: null }],
+    ['project.update', { projectId: PROJECT_ID, vrchatWorld: 1 }],
   ] as const) {
     expect(await call(name, args)).toHaveProperty('error')
     expect(writer.getApproval()).toBeUndefined()
@@ -148,6 +150,54 @@ it('applies only supplied fields and clears recruitment and kind with null', asy
   expect(response).toMatchObject({ result: { structuredContent: { projectId: PROJECT_ID, title: 'Edited', recruitment: null } } })
   expect(response).not.toHaveProperty('result.structuredContent.kind')
   expect(access.getCatalog().projects.get(PROJECT_ID)?.vrchatWorld).toBe(true)
+})
+
+async function approveCall(name: string, args: JsonObject) {
+  const result = call(name, args)
+  await vi.waitFor(() => expect(writer.getApproval()).toBeDefined())
+  const approval = writer.getApproval()!
+  writer.decide(approval, true)
+  return { approval, response: await result }
+}
+const saved = () => vi.mocked(access.saveProject).mock.calls.at(-1)![0]
+
+it('sets vrchatWorld on create, and leaves the data shape unchanged when it is not set or false', async () => {
+  const set = await approveCall('project.create', { ...fields, vrchatWorld: true })
+  expect(set.approval.fields.vrchatWorld).toBe(true)
+  expect(saved()).toHaveProperty('vrchatWorld', true)
+  expect(set.response).toMatchObject({ result: { structuredContent: { vrchatWorld: true } } })
+  const plainInputs: JsonObject[] = [fields, { ...fields, vrchatWorld: false }]
+  for (const args of plainInputs) {
+    const plain = await approveCall('project.create', args)
+    expect(plain.approval.fields).not.toHaveProperty('vrchatWorld')
+    expect(saved()).toStrictEqual({ ...fields, description: '', tags: [] })
+    expect(plain.response).not.toHaveProperty('result.structuredContent.vrchatWorld')
+  }
+})
+
+it('sets and clears vrchatWorld on update with true, false or null', async () => {
+  for (const value of [null, false]) {
+    const cleared = await approveCall('project.update', { projectId: PROJECT_ID, vrchatWorld: value })
+    expect(cleared.approval.before?.vrchatWorld).toBe(true)
+    expect(cleared.approval.fields).not.toHaveProperty('vrchatWorld')
+    expect(saved()).not.toHaveProperty('vrchatWorld')
+    expect(cleared.response).not.toHaveProperty('result.structuredContent.vrchatWorld')
+    expect(access.getCatalog().projects.get(PROJECT_ID)).not.toHaveProperty('vrchatWorld')
+    const set = await approveCall('project.update', { projectId: PROJECT_ID, vrchatWorld: true })
+    expect(set.approval.before).not.toHaveProperty('vrchatWorld')
+    expect(set.approval.fields.vrchatWorld).toBe(true)
+    expect(set.response).toMatchObject({ result: { structuredContent: { vrchatWorld: true } } })
+    expect(access.getCatalog().projects.get(PROJECT_ID)?.vrchatWorld).toBe(true)
+  }
+})
+
+it('keeps the VRChat preference and existing uploaded media when the summary is edited', async () => {
+  const preserved = { vrchatWorld: true, thumbnailCid: 'b'.repeat(32), media: [{ cid: 'a'.repeat(32) }] }
+  const { approval, response } = await approveCall('project.update', { projectId: PROJECT_ID, summary: 'Changed' })
+  expect(approval.fields).toMatchObject(preserved)
+  expect(saved()).toMatchObject(preserved)
+  expect(response).toMatchObject({ result: { structuredContent: { summary: 'Changed', ...preserved } } })
+  expect(readRecord(access.getCatalog().projects.get(PROJECT_ID))).toMatchObject({ summary: 'Changed', ...preserved })
 })
 
 it('changes kind independently and preserves it on unrelated updates', async () => {

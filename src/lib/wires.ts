@@ -249,7 +249,10 @@ export function validStandInFields(value: Record<string, unknown>): boolean {
       && value.pack.every(line => validStandInText(line, LIMITS.standinPackLine)))
 }
 
-const projectKeys = ['title', 'summary', 'description', 'kind', 'lang', 'translations', 'url', 'gameUrl', 'bgmUrl', 'highlights', 'repoUrl', 'tags', 'thumbnailCid', 'thumbnailUrl', 'media', 'groupId', 'recruitment', 'vrchatWorld']
+export const projectFieldKeys = [
+  'title', 'summary', 'description', 'tags', 'kind', 'lang', 'translations', 'url', 'gameUrl',
+  'bgmUrl', 'highlights', 'repoUrl', 'thumbnailUrl', 'media', 'groupId', 'recruitment', 'vrchatWorld', 'thumbnailCid',
+] as const satisfies readonly (keyof ProjectFields)[]
 export function validProjectFields(value: Record<string, unknown>, allowUnknownKind = false): boolean {
   return validProjectText(value, false) && validProjectLanguages(value)
     && (allowUnknownKind || value.kind === undefined || validProjectKind(value.kind))
@@ -285,7 +288,7 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
   const fields = (...keys: string[]) => hasOnly(value, [...envelopeKeys, ...keys])
   switch (value.type) {
     case 'gdmw:project-upsert':
-      return fields('projectId', 'createdAt', 'updatedAt', 'rev', ...projectKeys)
+      return fields('projectId', 'createdAt', 'updatedAt', 'rev', ...projectFieldKeys)
         && validId(value.projectId) && validDate(value.createdAt) && validDate(value.updatedAt)
         // Preserve unknown signed values for verification and relay; category
         // consumers ignore them. Locally authored fields are validated strictly.

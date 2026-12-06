@@ -22,6 +22,7 @@ const pageProperties = {
   limit: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE },
 }
 const sortProperty = { type: 'string', enum: ['updatedAt', 'createdAt'] }
+const vrchatOnlyProperty = { type: 'boolean', description: 'When true, return only projects whose author wants them published to a VRChat world.' }
 const schema = (properties: JsonObject, required: string[] = []): JsonSchema => ({
   type: 'object', properties, required, additionalProperties: false,
 })
@@ -55,6 +56,7 @@ function projectSummary(catalog: Catalog, project: ProjectRecord): JsonObject {
     createdAt: project.createdAt, updatedAt: project.updatedAt, recruiting: !!project.recruitment,
     ...(project.lang ? { lang: project.lang } : {}),
     ...(kind ? { kind } : {}),
+    ...(project.vrchatWorld === true ? { vrchatWorld: true } : {}),
     ...(group ? { groupId: group.record.groupId } : {}),
   }
 }
@@ -94,23 +96,28 @@ export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, g
     })
   }
   register('project.list', definition('List published projects, newest first, with offset pagination.', schema({
-    ...pageProperties, sort: sortProperty,
+    ...pageProperties, sort: sortProperty, vrchatOnly: vrchatOnlyProperty,
   })), args => {
     const catalog = getCatalog()
-    return page(searchProjects(catalog.projects.values(), { sort: args.sort as 'updatedAt' | 'createdAt' | undefined }), args,
-      project => projectSummary(catalog, project))
+    return page(searchProjects(catalog.projects.values(), {
+      sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
+      vrchatOnly: args.vrchatOnly as boolean | undefined,
+    }), args, project => projectSummary(catalog, project))
   })
-  register('project.search', definition('Search published projects by title, summary (including translations), tags and recruitment.', schema({
+  register('project.search', definition('Search published projects by title, summary (including translations) and tags, with filters for recruitment and VRChat world publication preference.', schema({
     ...pageProperties, sort: sortProperty, query: { type: 'string', maxLength: LIMITS.summary },
     tag: { type: 'string', maxLength: LIMITS.tag }, recruitingOnly: { type: 'boolean' },
+    vrchatOnly: vrchatOnlyProperty,
   })), args => {
     const catalog = getCatalog()
     return page(searchProjects(catalog.projects.values(), {
       query: args.query as string | undefined, tag: args.tag as string | undefined,
-      recruitingOnly: args.recruitingOnly as boolean | undefined, sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
+      recruitingOnly: args.recruitingOnly as boolean | undefined,
+      vrchatOnly: args.vrchatOnly as boolean | undefined,
+      sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
     }), args, project => projectSummary(catalog, project))
   })
-  register('project.get', definition('Get a published project by ID, including its optional kind, official page (url), playable game URL (gameUrl), and public recruitment information.', schema({
+  register('project.get', definition('Get a published project by ID, including its optional kind, official page (url), playable game URL (gameUrl), and public recruitment information. The vrchatWorld field is present and set to true when the author wishes to publish the project to a VRChat world.', schema({
     id: { type: 'string', minLength: 36, maxLength: 36 },
   }, ['id'])), args => {
     if (!validId(args.id)) return error('Invalid project ID')
@@ -142,12 +149,12 @@ export function registerWriteTools(provider: Pick<Provider, 'registerTool'>, get
     }
   }
   const removeCreate = provider.registerTool('project.create', {
-    description: 'Publish a new project after explicit browser confirmation. Title and summary are required; description and tags default to empty. Optional kind is game, tool, or art. Use url for the official website and gameUrl for the playable game. Media and thumbnail URLs must use HTTPS.',
+    description: 'Publish a new project after explicit browser confirmation. Title and summary are required. Description and tags default to empty. Optional kind is game, tool, or art. Set vrchatWorld to true to record the author’s preference for VRChat world publication. This does not publish the project to VRChat or integrate with VRChat. Use url for the official website and gameUrl for the playable game. Media and thumbnail URLs must use HTTPS.',
     inputSchema: schema(createProperties, ['title', 'summary']), annotations,
   }, handler)
   try {
     const removeUpdate = provider.registerTool('project.update', {
-      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change; null clears an optional field, including kind, url (official website), gameUrl (playable game), and recruitment. Nested objects and arrays replace the whole field.',
+      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change. Use null to clear an optional field, including kind, url (official website), gameUrl (playable game), recruitment, and vrchatWorld. The vrchatWorld field records the author’s preference for VRChat world publication. This does not publish the project to VRChat or integrate with VRChat. Nested objects and arrays replace the whole field.',
       inputSchema: { ...schema(updateProperties, ['projectId']), minProperties: 2 },
       annotations: { ...annotations, destructiveHint: true },
     }, handler)
