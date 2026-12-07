@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
+import { useAdultSettings } from './useAdultSettings'
 import { gardenEvents } from '../lib/gardenFeed'
 import type { GardenEvent, GardenFeedOptions } from '../lib/gardenFeed'
 import { getPreviousVisit } from '../lib/lastVisit'
@@ -13,7 +14,8 @@ export function useGardenFeed(runtime: Runtime, options: GardenFeedOptions = {})
     update()
     return unsubscribe
   }, [runtime])
+  const adult = useAdultSettings()
   return gardenEvents(runtime.getCatalog(), {
-    since: getPreviousVisit(), viewerDid: runtime.getSelf().id, ...options,
+    since: getPreviousVisit(), viewerDid: runtime.getSelf().id, adult, ...options,
   })
 }

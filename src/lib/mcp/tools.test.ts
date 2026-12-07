@@ -158,6 +158,34 @@ it('keeps large list results under the byte limit and continues at the next offs
   expect(await call('project.list', { offset: result.nextOffset, limit: 50 })).toMatchObject({ result: { structuredContent: { total: 50, nextOffset: null } } })
 })
 
+it('reports the audience in lists and details and filters by it, reading unknown values as all ages', async () => {
+  const ADULT_ID = '190b17ef-7ad2-43e4-b374-351e89cc5c47'
+  const FUTURE_ID = '190b17ef-7ad2-43e4-b374-351e89cc5c48'
+  const base = catalog.projects.get(SECOND_ID)!
+  catalog.projects.set(ADULT_ID, { ...base, projectId: ADULT_ID, title: 'Mature', updatedAt: 40, contentRating: 'adult' })
+  catalog.projects.set(FUTURE_ID, { ...base, projectId: FUTURE_ID, title: 'Future', updatedAt: 20, contentRating: 'explicit' } as unknown as typeof base)
+  const items = async (name: string, args: object = {}) => {
+    const response = await call(name, args) as { result: { structuredContent: { total: number; items: { id: string; contentRating: string }[] } } }
+    return response.result.structuredContent
+  }
+  const everything = await items('project.list')
+  expect(everything.total).toBe(4)
+  expect(Object.fromEntries(everything.items.map(item => [item.id, item.contentRating])))
+    .toEqual({ [ADULT_ID]: 'adult', [SECOND_ID]: 'all', [PROJECT_ID]: 'all', [FUTURE_ID]: 'all' })
+  expect((await items('project.list', { contentRating: 'adult' })).items.map(item => item.id)).toEqual([ADULT_ID])
+  expect((await items('project.list', { contentRating: 'all' })).total).toBe(3)
+  expect((await items('project.search', { contentRating: 'adult', query: 'mature' })).total).toBe(1)
+  // The only work tagged ツール is all ages.
+  expect((await items('project.search', { contentRating: 'adult', query: 'ツール' })).total).toBe(0)
+  expect((await items('project.search', { contentRating: 'all', query: 'ツール' })).items.map(item => item.id)).toEqual([PROJECT_ID])
+  expect((await items('project.search', { contentRating: 'adult', tag: 'game' })).items.map(item => item.id)).toEqual([ADULT_ID])
+  expect((await items('project.search', { contentRating: 'all', query: 'future' })).total).toBe(1)
+  expect(await call('project.get', { id: ADULT_ID })).toMatchObject({ result: { structuredContent: { id: ADULT_ID, contentRating: 'adult' } } })
+  expect(await call('project.get', { id: SECOND_ID })).toMatchObject({ result: { structuredContent: { contentRating: 'all' } } })
+  expect(await call('project.list', { contentRating: 'teen' })).toMatchObject({ error: { code: -32602 } })
+  expect(await call('project.search', { contentRating: true })).toMatchObject({ error: { code: -32602 } })
+})
+
 it('does not return a project after revocation', async () => {
   const root = await createDidIdentity()
   const author = await createDidIdentity()

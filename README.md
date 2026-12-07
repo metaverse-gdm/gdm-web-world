@@ -67,14 +67,18 @@ Linux / macOS では Node.js 22.12 以降または Node.js 24 と npm を使え�
 
 | ツール | 入力（JSON オブジェクト） |
 | --- | --- |
-| `gdm-world__project.list` | `offset`, `limit`, `sort`（`updatedAt` / `createdAt`）, `vrchatOnly`（`true` で VRChat のワールドへの公開を希望する作品に絞り込み） |
+| `gdm-world__project.list` | `offset`, `limit`, `sort`（`updatedAt` / `createdAt`）, `vrchatOnly`（`true` で VRChat のワールドへの公開を希望する作品に絞り込み）, `contentRating`（`adult` で成人向けのみ、`all` でそれ以外のみ。省略すると両方） |
 | `gdm-world__project.search` | 一覧の入力に加えて `query`（タイトル・概要・翻訳・タグ）、`tag`（完全一致）、`recruitingOnly`（募集中のみ） |
-| `gdm-world__project.get` | 必須の `id`（一覧の作品 ID）。詳細・作品の種類（`kind`、設定時のみ）・募集情報・`vrchatWorld`（希望した作品のみ `true`）を取得 |
+| `gdm-world__project.get` | 必須の `id`（一覧の作品 ID）。詳細・作品の種類（`kind`、設定時のみ）・募集情報・`vrchatWorld`（希望した作品のみ `true`）・`contentRating`（`adult` または `all`）を取得 |
 | `gdm-world__group.list` | `offset`, `limit` |
-| `gdm-world__project.create` | 必須: `title`, `summary`。任意: `description`（既定は空文字）, `tags`（既定は空配列）, `kind`（`game` / `tool` / `art`）, `lang`, `translations`, `url`（公式ページURL）, `gameUrl`（ゲームURL）, `repoUrl`, `thumbnailUrl`, `media`, `groupId`, `recruitment`, `vrchatWorld`（`true` で VRChat のワールドへの公開を希望） |
-| `gdm-world__project.update` | 必須: `projectId` と変更するフィールド。上記投稿フィールドの指定分のみ更新（配列・オブジェクトはフィールド単位の置換）。任意フィールドの `null` は解除、`kind: null` は種類を未設定に、`recruitment: null` は募集終了、`vrchatWorld: null`（または `false`）は希望の解除。編集しなかった項目（`vrchatWorld` を含む）は保持されます |
+| `gdm-world__project.create` | 必須: `title`, `summary`。任意: `description`（既定は空文字）, `tags`（既定は空配列）, `kind`（`game` / `tool` / `art`）, `lang`, `translations`, `url`（公式ページURL）, `gameUrl`（ゲームURL）, `repoUrl`, `thumbnailUrl`, `media`, `groupId`, `recruitment`, `vrchatWorld`（`true` で VRChat のワールドへの公開を希望）, `contentRating`（`adult` で成人向け、`all` で全年齢） |
+| `gdm-world__project.update` | 必須: `projectId` と変更するフィールド。上記投稿フィールドの指定分のみ更新（配列・オブジェクトはフィールド単位の置換）。任意フィールドの `null` は解除、`kind: null` は種類を未設定に、`recruitment: null` は募集終了、`vrchatWorld: null`（または `false`）は希望の解除、`contentRating: null`（または `all`）は全年齢に戻す。編集しなかった項目（`vrchatWorld` と `contentRating` を含む）は保持されます |
 
 一覧・検索・詳細では、作者が VRChat のワールドへの公開を希望した作品にだけ `vrchatWorld: true` が含まれます。この項目は公開希望を記録するもので、VRChat への実際の公開や連携は行いません。一覧と検索で `vrchatOnly` を省略するか `false` を指定すると、公開希望の有無にかかわらず作品が対象になります。
+
+一覧・検索・詳細には、作者が成人向けとして登録した作品の `contentRating: "adult"`（それ以外は `"all"`）も含まれます。署名付きの作品データには、成人向けにした作品だけが `contentRating: "adult"` を持ち、全年齢の作品のデータは従来と同じ形です。項目のない古いデータや知らない値は全年齢として扱います。
+
+サイトでは、成人向けの作品は既定で一覧から非表示になります。18 歳以上であることを自己申告すると、作品詳細の画像と動画をぼかすか、そのまま表示するかを選べます。作品カードには「成人向け」の表示が出ます。設定と確認結果はこの端末に保存され、設定からいつでも取り消せます。自己申告は法的な年齢確認の代わりにはなりません。
 
 一覧は `offset` 既定 0、`limit` 既定 20・最大 50 件です。結果の JSON は最大 64 KiB で、一覧は `nextOffset` が `null` になるまで続けられます。現在表示対象の署名・承認検証済みカタログのみを読み取ります。削除、下書き、承認申請、非公開の統計は提供しません。
 

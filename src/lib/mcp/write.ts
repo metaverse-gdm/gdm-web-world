@@ -1,7 +1,7 @@
 import type { ConfirmRequest, JsonObject, ToolContext } from '@tik-choco/mistlib-mcp'
 import type { Catalog } from '../catalogStore'
 import { languages } from '../languages'
-import { LIMITS, personId, projectFieldKeys, projectKinds, validId, validProjectFields } from '../wires'
+import { contentRatings, LIMITS, personId, projectFieldKeys, projectKinds, validContentRating, validId, validProjectFields } from '../wires'
 import { explicitProjectKind } from '../projectKind'
 import type { ProjectFields } from '../wires'
 
@@ -36,6 +36,10 @@ const optional = {
     type: 'boolean',
     description: 'Records the author’s preference for publication to a VRChat world. This does not publish the project to VRChat or integrate with VRChat. Set it with true and clear it with false or, on update, null.',
   },
+  contentRating: {
+    type: 'string', enum: [...contentRatings, 'all'],
+    description: 'Audience of the project. Use adult for works the author marks as adult (18+), whose images and videos are not shown to viewers until they declare their age. Use all, or on update null, for all ages, which is the default when omitted.',
+  },
 }
 const requiredFields = { ...text, tags: { ...list(string(LIMITS.tag, 1), LIMITS.tags), uniqueItems: true } }
 export const createProperties = { ...requiredFields, ...optional }
@@ -45,7 +49,9 @@ export const updateProperties = { projectId: id, ...requiredFields,
 // Keep signed fields such as thumbnailCid that callers cannot supply through MCP.
 export function projectFields(project: ProjectFields): ProjectFields {
   return Object.fromEntries(projectFieldKeys
-    .filter(key => key === 'kind' ? explicitProjectKind(project) !== undefined : project[key] !== undefined)
+    .filter(key => key === 'kind' ? explicitProjectKind(project) !== undefined
+      : key === 'contentRating' ? validContentRating(project.contentRating)
+        : project[key] !== undefined)
     .map(key => [key, project[key]])) as ProjectFields
 }
 
@@ -98,7 +104,8 @@ export function createProjectWriter(access: ProjectWriteAccess) {
     for (const key of Object.keys(createProperties)) {
       if (!Object.hasOwn(args, key)) continue
       const value = args[key]
-      if ((value === null && updating && Object.hasOwn(optional, key)) || (key === 'vrchatWorld' && value === false)) {
+      if ((value === null && updating && Object.hasOwn(optional, key)) || (key === 'vrchatWorld' && value === false)
+        || (key === 'contentRating' && value === 'all')) {
         delete candidate[key]
       } else {
         candidate[key] = value

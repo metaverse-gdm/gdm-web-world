@@ -1,4 +1,5 @@
 import type { Catalog } from '../catalogStore'
+import { isAdultWork } from '../adultContent'
 import { getProfile } from '../identity'
 import { projectKind } from '../projectKind'
 import { personId } from '../wires'
@@ -12,7 +13,8 @@ export const omitDids = (text: string) => text.replace(/\bdid:[a-z0-9]+:[\w.:%-]
 export function standInContext(catalog: Catalog, did: string, fields: StandInFields, displayName: string) {
   const profile = fields.sources.profile ? getProfile(did, catalog) : undefined
   const works = fields.sources.works
-    ? [...catalog.projects.values()].filter(project => personId(project) === did)
+    // Adult works stay out of what a stand-in tells any visitor: it cannot check their age.
+    ? [...catalog.projects.values()].filter(project => personId(project) === did && !isAdultWork(project))
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, STANDIN_LIMITS.works)
       .map(project => ({ title: project.title, summary: project.summary, kind: projectKind(project), tags: project.tags }))
     : undefined

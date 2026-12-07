@@ -7,6 +7,7 @@ import { CATALOG_SCOPE_ID } from '../config'
 import { LanguageContext, useMessages } from '../i18n'
 import type { Language } from '../i18n'
 import { LIMITS } from '../lib/wires'
+import { AdultSettingsPanel } from './AdultGate'
 import { BackLink, CopyDid, ErrorText } from './common'
 import { Icon } from './Icon'
 import { MistlPairing } from './MistlPairing'
@@ -88,6 +89,7 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
         {displayName || t.unnamedPerson}
       </InlineTextEdit>
     </section>
+    <AdultSettingsPanel />
     {role && <section class="panel"><StandInSettingsButton runtime={runtime} /></section>}
     <details class="advanced-settings" open={aiOpen} onToggle={event => setAiOpen(event.currentTarget.open)}>
       <summary>{t.aiSettings}<Icon name="chevron" /></summary>

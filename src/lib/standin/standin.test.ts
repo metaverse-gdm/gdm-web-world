@@ -5,6 +5,7 @@ import { deriveCatalog } from '../catalogStore'
 import { isCatalog, LIMITS, makeWire, readRecord } from '../wires'
 import { availableStandIn, defaultStandIn } from './standin'
 import { standInContext, standInSystemPrompt } from './context'
+import { noteWorks } from './standinNotes'
 
 describe('signed stand-ins', () => {
   it('round-trips opt-in and disabled records and rejects malformed or oversized fields', async () => {
@@ -80,4 +81,19 @@ it('projects only the selected public data and the owner persona, never signed m
   for (const forbidden of [owner.did, other.did, 'Other work', 'Other description', 'Secret status', 'signature', 'updatedAt']) {
     expect(prompt).not.toContain(forbidden)
   }
+})
+
+it('leaves adult works out of what a stand-in can say and note', async () => {
+  const [root, owner] = await identities()
+  const now = Date.now()
+  const catalog = deriveCatalog(await Promise.all([
+    approve(root, owner, 'member', now - 20000),
+    upsert(owner, { title: 'Everyday work', summary: 'Fine', createdAt: now - 1000, updatedAt: now }),
+    upsert(owner, { projectId: crypto.randomUUID(), title: 'Mature work', summary: 'Adults only', contentRating: 'adult', createdAt: now - 1000, updatedAt: now + 1 }),
+  ]), [root.did], now)
+  const context = standInContext(catalog, owner.did, { ...defaultStandIn(), enabled: true, sources: { works: true, profile: false } }, 'Mika')
+  expect(JSON.parse(context).works.map((work: { title: string }) => work.title)).toEqual(['Everyday work'])
+  expect(context).not.toContain('Mature work')
+  expect(context).not.toContain('Adults only')
+  expect(noteWorks(catalog, owner.did).map(work => work.title)).toEqual(['Everyday work'])
 })

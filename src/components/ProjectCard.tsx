@@ -4,6 +4,8 @@ import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { openProjectFromCatalog } from '../hooks/useHashRoute'
 import { localizedProject } from '../lib/localizedProject'
 import { coverFor } from '../lib/cover'
+import { isAdultWork } from '../lib/adultContent'
+import { AdultBadge, AdultCover } from './AdultGate'
 import { isHttpUrl, personId } from '../lib/wires'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
@@ -32,6 +34,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
+  const adult = isAdultWork(fields)
   const { title, summary, lang } = localizedProject(fields, language)
   const locale = lang && documentLanguages[lang]
   const untitled = preview && !title.trim()
@@ -48,7 +51,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
   const repoUrl = preview && !isHttpUrl(fields.repoUrl) ? undefined : fields.repoUrl
   return <article class="work-card work-card--games" aria-labelledby={titleId}>
     <div class="work-visual">
-      <Thumbnail {...coverFor(fields)} title={displayTitle} decorative />
+      {adult ? <AdultCover decorative /> : <Thumbnail {...coverFor(fields)} title={displayTitle} decorative />}
       {caption}
       {playable && !preview && <ExternalLink href={gameUrl} className="work-play" externalIcon={false} onOpen={onPlay}>
         <Icon name="play" /><span class="sr-only">{t.play}</span>
@@ -69,6 +72,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
         <span class="sr-only">{t.author} </span>
         <AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} legacyImage={authorLegacyImage} link={!preview} />
         {group && <><span class="sr-only">{t.group} </span><GroupLink group={group} link={!preview} /></>}
+        {adult && <AdultBadge />}
         {fields.recruitment && <span class="recruitment-badge" title={t.recruitment.active}>{t.recruitment.active}</span>}
         <MistlNote url={gameUrl ?? url} compact />
       </p>

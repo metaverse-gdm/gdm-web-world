@@ -13,6 +13,7 @@ import { splitHighlights } from '../lib/highlights'
 import { MISTL_RELEASES_URL } from '../lib/mistlSite'
 import type { ProjectFields, ProjectRecord, ProjectText } from '../lib/wires'
 import { useAction } from '../hooks/useAction'
+import { useMediaAccess } from '../hooks/useAdultSettings'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { aiConfigured, subscribeAiSettings } from '../lib/ai/settings'
 import { PostingApprovalNotice } from './PostingApprovalNotice'
@@ -64,9 +65,10 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
 }
 
 function fromProject(project: ProjectRecord): Draft {
-  const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment, vrchatWorld } = project
+  const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment, vrchatWorld, contentRating } = project
   return foldLegacyCover({ title, summary, description, kind: explicitProjectKind(project), lang, translations, url: url ?? '', gameUrl, bgmUrl, highlights: highlights?.join('\n'), repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
     ...(vrchatWorld ? { vrchatWorld } : {}),
+    ...(contentRating === 'adult' ? { contentRating } : {}),
     ...(recruitment ? { recruitment: { ...recruitment, enabled: true } } : {}) })
 }
 
@@ -134,7 +136,9 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const [autoPreview, setAutoPreview] = useState<string>()
   const [previewing, setPreviewing] = useState(false)
   const update = (fields: Partial<Draft>) => runtime.preferences.setDraft(slot, { ...load(), ...fields })
-  const autoUrl = !draft.media?.length ? previewUrlFor({ url: draft.url.trim(), gameUrl: draft.gameUrl?.trim() }) : undefined
+  const previewAccess = useMediaAccess(draft)
+  const autoUrl = !draft.media?.length && draft.contentRating !== 'adult'
+    ? previewUrlFor({ url: draft.url.trim(), gameUrl: draft.gameUrl?.trim() }) : undefined
   const tabId = (language: Language) => `${ids}-tab-${language}`
   const panelId = (language: Language) => `${ids}-panel-${language}`
   const sectionTabId = (value: Section) => `${ids}-section-tab-${value}`
@@ -243,7 +247,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const currentText = textFor(draft, primary, tab)
   const highlightCount = splitHighlights(draft.highlights ?? '').length
   const highlightCountId = `${ids}-highlights-count`
-  const automatic = autoUrl && autoPreview === autoUrl ? autoPreview : undefined
+  const automatic = autoPreview === autoUrl ? autoPreview : undefined
   const issues = validated ? textIssues(draftToFields(draft, primary), primary) : []
   const missingText = (field: TextIssue['field']) => issues.some(entry => entry.language === tab && entry.field === field)
   const textIssueId = (field: TextIssue['field']) => panelId(tab) + '-' + field + '-error'
@@ -388,6 +392,13 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
               </button>)}
             </div>
           </div>
+          <div class="project-kind-field">
+            <div class="field-label"><span id={`${ids}-rating`}>{t.projectForm.contentRating}</span><InfoHint>{t.projectForm.contentRatingHint}</InfoHint></div>
+            <div class="language-switcher project-kind-switcher" role="group" aria-labelledby={`${ids}-rating`}>
+              <button type="button" aria-pressed={draft.contentRating !== 'adult'} onClick={() => update({ contentRating: undefined })}>{t.projectForm.contentRatingAll}</button>
+              <button type="button" aria-pressed={draft.contentRating === 'adult'} onClick={() => update({ contentRating: 'adult' })}>{t.projectForm.contentRatingAdult}</button>
+            </div>
+          </div>
           <TagInput tags={mergeTags([], draft.tags)} pending={pendingTag} onPendingChange={setPendingTag}
             placeholder={t.projectForm.addTag} hint={t.projectForm.tagHint} limitMessage={t.tagLimitReached(LIMITS.tags)} labelIcon="tag"
             onChange={tags => update({ tags: tags.join(', ') })} />
@@ -410,7 +421,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
         <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('media')}
           aria-labelledby={sectionTabId('media')} hidden={section !== 'media'}>
           <MediaEditor key={slot} items={draft.media ?? []} title={currentText.title || draft.title}
-            autoPreviewUrl={automatic} disabled={form.busy || mediaBusy} onBusyChange={setMediaBusy}
+            autoPreviewUrl={automatic} previewAccess={previewAccess} disabled={form.busy || mediaBusy} onBusyChange={setMediaBusy}
             onUrlErrorChange={setMediaInvalid}
             onPendingUrlChange={setMediaPending} showPendingUrlWarning={validated && mediaPending}
             onChange={media => update({ media: media.length ? media : undefined })} />
@@ -473,9 +484,9 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
         <button type="button" onClick={() => setPreviewing(true)}><Icon name="eye" />{t.preview}</button>
         <button type="submit" class="primary" disabled={form.busy || mediaBusy || translation.busy || generation.busy}><Icon name={project ? 'save' : 'send'} />{project ? t.projectForm.save : t.projectForm.publish}</button>
       </div>
-      {previewing && <ProjectPreviewDialog fields={draftToFields({ ...draft, groupId }, primary, pendingTag, pendingRole)}
-      authorDid={self} authorName={getDisplayName(self, runtime)} authorImageCid={getProfile(self, runtime)?.imageCid} authorLegacyImage={getProfile(self, runtime)?.legacyImage}
-        group={myGroups.find(group => group.record.groupId === groupId)} onClose={() => setPreviewing(false)} />}
     </ValidatedForm>
+    {previewing && <ProjectPreviewDialog fields={draftToFields({ ...draft, groupId }, primary, pendingTag, pendingRole)}
+      authorDid={self} authorName={getDisplayName(self, runtime)} authorImageCid={getProfile(self, runtime)?.imageCid} authorLegacyImage={getProfile(self, runtime)?.legacyImage}
+      group={myGroups.find(group => group.record.groupId === groupId)} onClose={() => setPreviewing(false)} />}
   </section>
 }

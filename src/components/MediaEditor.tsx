@@ -1,10 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { actionError, messages, useMessages } from '../i18n'
 import { useAction } from '../hooks/useAction'
+import type { MediaAccess } from '../lib/adultContent'
 import { describeMedia, mediaKey, providerNames } from '../lib/media'
 import { ImageUploadValidationError, loadMediaImage, loadThumbnail, MAX_IMAGE_UPLOAD_MB, saveMediaImage, saveThumbnail } from '../lib/thumbnails'
 import { isHttpUrl, isHttpsUrl, LIMITS } from '../lib/wires'
 import type { MediaItem } from '../lib/wires'
+import { AdultBadge } from './AdultGate'
 import { ErrorText } from './common'
 import { FilePicker } from './FilePicker'
 import { Icon } from './Icon'
@@ -13,7 +15,7 @@ import { Thumbnail } from './Thumbnail'
 import '../styles/media-editor.css'
 
 type Props = {
-  items: MediaItem[]; title: string; disabled?: boolean; autoPreviewUrl?: string
+  items: MediaItem[]; title: string; disabled?: boolean; autoPreviewUrl?: string; previewAccess?: MediaAccess
   onChange(items: MediaItem[]): void
   onBusyChange?(busy: boolean): void
   onUrlErrorChange?(invalid: boolean): void
@@ -70,7 +72,7 @@ function MediaPreview({ item, title, index }: { item: MediaItem; title: string; 
   </div>
 }
 
-export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, onBusyChange, onUrlErrorChange, onPendingUrlChange, showPendingUrlWarning }: Props) {
+export function MediaEditor({ items, title, disabled, autoPreviewUrl, previewAccess = 'open', onChange, onBusyChange, onUrlErrorChange, onPendingUrlChange, showPendingUrlWarning }: Props) {
   const t = useMessages()
   const id = useId()
   const [url, setUrl] = useState('')
@@ -240,15 +242,17 @@ export function MediaEditor({ items, title, disabled, autoPreviewUrl, onChange, 
     {upload.busy && <p class="muted" role="status">{t.savingImages(progress.done, progress.total)}</p>}
     <ErrorText message={duplicateImage ? t.duplicateMedia : ''} />
     {full && <p class="muted" role="status">{t.mediaFull(LIMITS.media)}</p>}
-    {items.length === 0 && isHttpUrl(autoPreviewUrl) && <div class="media-editor-empty">
+    {items.length === 0 && previewAccess !== 'blocked' && isHttpUrl(autoPreviewUrl) && <div class="media-editor-empty">
       <div class="media-editor-auto-cover">
         <span class="media-editor-cover-badge">{t.cover}</span>
         <Thumbnail projectUrl={autoPreviewUrl} title={title} />
       </div>
     </div>}
-    {items.length > 0 && <ol ref={list} class="media-editor-grid">
+    {items.length > 0 && <ol ref={list} class={previewAccess === 'blur' ? 'media-editor-grid adult-blur' : 'media-editor-grid'}>
       {items.map((item, index) => <li key={mediaKey(item)} class="media-editor-tile" data-cover={index === 0}>
-        <MediaPreview item={item} title={title} index={index + 1} />
+        {previewAccess === 'blocked' ? <div class="media-editor-preview">
+          <AdultBadge /><span class="media-editor-index" aria-hidden="true">{index + 1}</span>
+        </div> : <MediaPreview item={item} title={title} index={index + 1} />}
         <div class="media-editor-controls">
           <button type="button" class="icon-button" data-action="earlier" aria-label={t.moveEarlier} title={t.moveEarlier}
             disabled={locked || index === 0} onClick={() => move(index, -1)}><Icon name="editorLeft" /></button>

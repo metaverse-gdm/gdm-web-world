@@ -4,6 +4,7 @@ import { GLOBAL_ROOM_ID } from '../config'
 import { createDidIdentity, signStringWithDidIdentity } from '../crypto/didIdentity'
 import type { DidIdentity } from '../crypto/didIdentity'
 import { identities, PROJECT_ID, projectFields, upsert } from '../test/fixtures'
+import { isAdultWork } from './adultContent'
 import { CLOCK_SKEW_MS, DAY_MS } from './delegation'
 import { localizedProject } from './localizedProject'
 import { explicitProjectKind, projectKind } from './projectKind'
@@ -64,6 +65,44 @@ describe('VRChat world flag', () => {
     expect(verifyWire(record)).toBe(true)
     expect(verifyWire({ ...record, vrchatWorld: undefined })).toBe(false)
     const raw = await signWireWithDelegation({ ...signed, vrchatWorld: false }, alice)
+    expect(readRecord(JSON.parse(JSON.stringify(raw)))).toBeUndefined()
+  })
+})
+
+describe('content rating', () => {
+  it('accepts only an absent rating or adult when authoring', () => {
+    expect(validProjectFields(projectFields)).toBe(true)
+    expect(validProjectFields({ ...projectFields, contentRating: undefined })).toBe(true)
+    expect(validProjectFields({ ...projectFields, contentRating: 'adult' })).toBe(true)
+    for (const value of ['all', 'explicit', true, false, null, 18, {}]) expect(validProjectFields({ ...projectFields, contentRating: value })).toBe(false)
+  })
+
+  it('keeps the legacy canonical form for all-ages works and signs the rating when set', async () => {
+    expect(signed).not.toHaveProperty('contentRating')
+    expect(isAdultWork(signed)).toBe(false)
+    expect(readRecord(JSON.parse(JSON.stringify(signed)))).toEqual(signed)
+    expect(verifyWire(signed)).toBe(true)
+    const record = await upsert(alice, { contentRating: 'adult' })
+    expect(readRecord(JSON.parse(JSON.stringify(record)))).toEqual(record)
+    expect(verifyWire(record)).toBe(true)
+    expect(isAdultWork(record)).toBe(true)
+    // The rating cannot be removed or added without breaking the signature.
+    expect(verifyWire({ ...record, contentRating: undefined })).toBe(false)
+    expect(verifyWire({ ...signed, contentRating: 'adult' })).toBe(false)
+  })
+
+  it.each(['explicit', 'R18'])('relays an unknown signed rating (%s) intact and reads it as all ages', async rating => {
+    const raw = await signWireWithDelegation({ ...signed, contentRating: rating }, alice)
+    const record = readRecord(JSON.parse(JSON.stringify(raw)))
+    expect(record?.type).toBe('gdmw:project-upsert')
+    if (record?.type !== 'gdmw:project-upsert') throw new Error('Expected project')
+    expect(isAdultWork(record)).toBe(false)
+    expect(verifyWire(record)).toBe(true)
+    expect(JSON.parse(JSON.stringify(record))).toEqual(raw)
+  })
+
+  it.each([null, 7, true, 'x'.repeat(33)])('rejects a malformed signed rating (%o)', async rating => {
+    const raw = await signWireWithDelegation({ ...signed, contentRating: rating }, alice)
     expect(readRecord(JSON.parse(JSON.stringify(raw)))).toBeUndefined()
   })
 })

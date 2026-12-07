@@ -3,6 +3,7 @@ import type { JsonObject, JsonSchema, Provider, ToolDefinition, ToolHandler } fr
 import { projectGroup } from '../catalogStore'
 import type { Catalog, GroupView } from '../catalogStore'
 import { getProfile } from '../identity'
+import { isAdultWork } from '../adultContent'
 import { searchProjects } from '../projectSearch'
 import { explicitProjectKind } from '../projectKind'
 import { compareStrings } from '../wireSign'
@@ -23,6 +24,10 @@ const pageProperties = {
 }
 const sortProperty = { type: 'string', enum: ['updatedAt', 'createdAt'] }
 const vrchatOnlyProperty = { type: 'boolean', description: 'When true, return only projects whose author wants them published to a VRChat world.' }
+const contentRatingProperty = {
+  type: 'string', enum: ['all', 'adult'],
+  description: 'Filter by audience: adult returns only works the author marked as adult (18+), all returns only the others. Omit to return both.',
+}
 const schema = (properties: JsonObject, required: string[] = []): JsonSchema => ({
   type: 'object', properties, required, additionalProperties: false,
 })
@@ -57,6 +62,8 @@ function projectSummary(catalog: Catalog, project: ProjectRecord): JsonObject {
     ...(project.lang ? { lang: project.lang } : {}),
     ...(kind ? { kind } : {}),
     ...(project.vrchatWorld === true ? { vrchatWorld: true } : {}),
+    // Absent or unrecognized values are all ages.
+    contentRating: isAdultWork(project) ? 'adult' : 'all',
     ...(group ? { groupId: group.record.groupId } : {}),
   }
 }
@@ -96,28 +103,30 @@ export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, g
     })
   }
   register('project.list', definition('List published projects, newest first, with offset pagination.', schema({
-    ...pageProperties, sort: sortProperty, vrchatOnly: vrchatOnlyProperty,
+    ...pageProperties, sort: sortProperty, vrchatOnly: vrchatOnlyProperty, contentRating: contentRatingProperty,
   })), args => {
     const catalog = getCatalog()
     return page(searchProjects(catalog.projects.values(), {
       sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
       vrchatOnly: args.vrchatOnly as boolean | undefined,
+      contentRating: args.contentRating as 'adult' | 'all' | undefined,
     }), args, project => projectSummary(catalog, project))
   })
-  register('project.search', definition('Search published projects by title, summary (including translations) and tags, with filters for recruitment and VRChat world publication preference.', schema({
+  register('project.search', definition('Search published projects by title, summary (including translations) and tags, with filters for recruitment, VRChat world publication preference and audience (contentRating: all or adult).', schema({
     ...pageProperties, sort: sortProperty, query: { type: 'string', maxLength: LIMITS.summary },
     tag: { type: 'string', maxLength: LIMITS.tag }, recruitingOnly: { type: 'boolean' },
-    vrchatOnly: vrchatOnlyProperty,
+    vrchatOnly: vrchatOnlyProperty, contentRating: contentRatingProperty,
   })), args => {
     const catalog = getCatalog()
     return page(searchProjects(catalog.projects.values(), {
       query: args.query as string | undefined, tag: args.tag as string | undefined,
       recruitingOnly: args.recruitingOnly as boolean | undefined,
       vrchatOnly: args.vrchatOnly as boolean | undefined,
+      contentRating: args.contentRating as 'adult' | 'all' | undefined,
       sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
     }), args, project => projectSummary(catalog, project))
   })
-  register('project.get', definition('Get a published project by ID, including its optional kind, official page (url), playable game URL (gameUrl), and public recruitment information. The vrchatWorld field is present and set to true when the author wishes to publish the project to a VRChat world.', schema({
+  register('project.get', definition('Get a published project by ID, including its optional kind, official page (url), playable game URL (gameUrl), and public recruitment information. The contentRating field is adult for works the author marked as adult (18+) and all otherwise. The vrchatWorld field is present and set to true when the author wishes to publish the project to a VRChat world.', schema({
     id: { type: 'string', minLength: 36, maxLength: 36 },
   }, ['id'])), args => {
     if (!validId(args.id)) return error('Invalid project ID')
@@ -149,12 +158,12 @@ export function registerWriteTools(provider: Pick<Provider, 'registerTool'>, get
     }
   }
   const removeCreate = provider.registerTool('project.create', {
-    description: 'Publish a new project after explicit browser confirmation. Title and summary are required. Description and tags default to empty. Optional kind is game, tool, or art. Set vrchatWorld to true to record the author’s preference for VRChat world publication. This does not publish the project to VRChat or integrate with VRChat. Use url for the official website and gameUrl for the playable game. Media and thumbnail URLs must use HTTPS.',
+    description: 'Publish a new project after explicit browser confirmation. Title and summary are required. Description and tags default to empty. Optional kind is game, tool, or art. Optional contentRating is adult for works that are not for people under 18, or all (the default). Set vrchatWorld to true to record the author’s preference for VRChat world publication. This does not publish the project to VRChat or integrate with VRChat. Use url for the official website and gameUrl for the playable game. Media and thumbnail URLs must use HTTPS.',
     inputSchema: schema(createProperties, ['title', 'summary']), annotations,
   }, handler)
   try {
     const removeUpdate = provider.registerTool('project.update', {
-      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change. Use null to clear an optional field, including kind, url (official website), gameUrl (playable game), recruitment, and vrchatWorld. The vrchatWorld field records the author’s preference for VRChat world publication. This does not publish the project to VRChat or integrate with VRChat. Nested objects and arrays replace the whole field.',
+      description: 'Edit your own published project after explicit browser confirmation. Only supplied fields change. Use null to clear an optional field, including kind, url (official website), gameUrl (playable game), recruitment, contentRating (back to all ages), and vrchatWorld. Fields you do not supply, including contentRating, keep their current value. The vrchatWorld field records the author’s preference for VRChat world publication. This does not publish the project to VRChat or integrate with VRChat. Nested objects and arrays replace the whole field.',
       inputSchema: { ...schema(updateProperties, ['projectId']), minProperties: 2 },
       annotations: { ...annotations, destructiveHint: true },
     }, handler)

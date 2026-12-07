@@ -6,7 +6,7 @@ import type { Verified, VerifiedRecord, WirePayload } from './wires'
 const encode = new TextEncoder()
 /** Optional keys added after legacy peers' strict field allowlists; such records are sent alone. */
 const NEWER_KEYS: Partial<Record<VerifiedRecord['type'], readonly string[]>> = {
-  'gdmw:project-upsert': ['gameUrl', 'highlights', 'bgmUrl', 'kind', 'vrchatWorld'],
+  'gdmw:project-upsert': ['gameUrl', 'highlights', 'bgmUrl', 'kind', 'vrchatWorld', 'contentRating'],
   'gdmw:profile': ['links'],
 }
 /** Types added after legacy peers' strict type allowlists; records are sent alone.

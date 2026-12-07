@@ -39,6 +39,10 @@ export const projectKinds = ['game', 'tool', 'art'] as const
 export type ProjectKind = typeof projectKinds[number]
 export const validProjectKind = (value: unknown): value is ProjectKind =>
   projectKinds.some(kind => kind === value)
+export const contentRatings = ['adult'] as const
+export type ContentRating = typeof contentRatings[number]
+export const validContentRating = (value: unknown): value is ContentRating =>
+  contentRatings.some(rating => rating === value)
 export type ProjectFields = ProjectText & {
   /** On received signed records, use explicitProjectKind/projectKind to ignore future categories. */
   kind?: ProjectKind
@@ -55,6 +59,8 @@ export type ProjectFields = ProjectText & {
   recruitment?: ProjectRecruitment
   /** Present when the author selects VRChat world publication. */
   vrchatWorld?: true
+  /** Present only for works the author marks as adult. Absent or unrecognized values mean all ages. */
+  contentRating?: ContentRating
 }
 type ProjectUpsert = ProjectFields & {
   type: 'gdmw:project-upsert'; projectId: string; createdAt: number; updatedAt: number; rev: number
@@ -251,11 +257,11 @@ export function validStandInFields(value: Record<string, unknown>): boolean {
 
 export const projectFieldKeys = [
   'title', 'summary', 'description', 'tags', 'kind', 'lang', 'translations', 'url', 'gameUrl',
-  'bgmUrl', 'highlights', 'repoUrl', 'thumbnailUrl', 'media', 'groupId', 'recruitment', 'vrchatWorld', 'thumbnailCid',
+  'bgmUrl', 'highlights', 'repoUrl', 'thumbnailUrl', 'media', 'groupId', 'recruitment', 'vrchatWorld', 'thumbnailCid', 'contentRating',
 ] as const satisfies readonly (keyof ProjectFields)[]
-export function validProjectFields(value: Record<string, unknown>, allowUnknownKind = false): boolean {
+export function validProjectFields(value: Record<string, unknown>, allowUnknownClassifications = false): boolean {
   return validProjectText(value, false) && validProjectLanguages(value)
-    && (allowUnknownKind || value.kind === undefined || validProjectKind(value.kind))
+    && (allowUnknownClassifications || value.kind === undefined || validProjectKind(value.kind))
     && (value.url === undefined || isHttpUrl(value.url))
     && (value.gameUrl === undefined || isHttpUrl(value.gameUrl))
     && (value.bgmUrl === undefined || isHttpUrl(value.bgmUrl))
@@ -270,6 +276,9 @@ export function validProjectFields(value: Record<string, unknown>, allowUnknownK
     && (value.groupId === undefined || validId(value.groupId))
     && (value.recruitment === undefined || validRecruitment(value.recruitment))
     && (value.vrchatWorld === undefined || value.vrchatWorld === true)
+    // Received records may carry ratings from newer clients: they are relayed unchanged and read as all ages.
+    && (value.contentRating === undefined
+      || (allowUnknownClassifications ? bounded(value.contentRating, 32) : validContentRating(value.contentRating)))
 }
 
 export function validGroupFields(value: Record<string, unknown>): boolean {

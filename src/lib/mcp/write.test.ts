@@ -278,6 +278,42 @@ it('queues requests in order, ignores stale decisions, and waits for publication
   expect(access.saveProject).toHaveBeenCalledTimes(1)
 })
 
+it('sets the audience on create, and leaves the data shape unchanged for all ages', async () => {
+  const adult = await approveCall('project.create', { ...fields, contentRating: 'adult' })
+  expect(adult.approval.fields.contentRating).toBe('adult')
+  expect(saved()).toHaveProperty('contentRating', 'adult')
+  expect(adult.response).toMatchObject({ result: { structuredContent: { contentRating: 'adult' } } })
+  for (const args of [fields, { ...fields, contentRating: 'all' }]) {
+    const plain = await approveCall('project.create', args)
+    expect(plain.approval.fields).not.toHaveProperty('contentRating')
+    expect(saved()).toStrictEqual({ ...fields, description: '', tags: [] })
+    expect(plain.response).toMatchObject({ result: { structuredContent: { contentRating: 'all' } } })
+  }
+  for (const value of ['teen', true, 1, null]) {
+    const rejected = await call('project.create', { ...fields, contentRating: value })
+    expect(rejected).toMatchObject({ error: { code: -32602 } })
+  }
+})
+
+it('keeps the adult audience when other fields are edited, and clears it only when asked', async () => {
+  const created = await approveCall('project.create', { ...fields, contentRating: 'adult' })
+  const projectId = (created.response as { result: { structuredContent: { projectId: string } } }).result.structuredContent.projectId
+  const edited = await approveCall('project.update', { projectId, summary: 'Changed' })
+  expect(edited.approval.fields).toMatchObject({ summary: 'Changed', contentRating: 'adult' })
+  expect(saved()).toMatchObject({ contentRating: 'adult' })
+  expect(access.getCatalog().projects.get(projectId)?.contentRating).toBe('adult')
+  expect(edited.response).toMatchObject({ result: { structuredContent: { summary: 'Changed', contentRating: 'adult' } } })
+  for (const value of [null, 'all']) {
+    const cleared = await approveCall('project.update', { projectId, contentRating: value })
+    expect(cleared.approval.before?.contentRating).toBe('adult')
+    expect(cleared.approval.fields).not.toHaveProperty('contentRating')
+    expect(saved()).not.toHaveProperty('contentRating')
+    expect(access.getCatalog().projects.get(projectId)).not.toHaveProperty('contentRating')
+    const set = await approveCall('project.update', { projectId, contentRating: 'adult' })
+    expect(set.approval.fields.contentRating).toBe('adult')
+  }
+})
+
 it('does not publish an update if the reviewed project changed or permission was revoked', async () => {
   const req = request('project.update', { projectId: PROJECT_ID, title: 'Edited' })
   const pending = writer.confirm(req, fingerprint)

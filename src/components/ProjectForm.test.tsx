@@ -7,6 +7,7 @@ import type { Language } from '../i18n'
 import { emptyLlmConfig, saveLlmConfig } from '@tik-choco/mistai/llm-config'
 import { createLocalPreferences, emptyDraft } from '../lib/localPreferences'
 import type { Draft } from '../lib/localPreferences'
+import { readAdultSettings } from '../lib/adultContent'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { LIMITS } from '../lib/wires'
@@ -14,7 +15,7 @@ import { PROJECT_ID, projectFields } from '../test/fixtures'
 import { ApprovalPrompt, ProjectForm } from './ProjectForm'
 import { translateProjectText } from '../lib/ai/translate'
 import { generateHighlights } from '../lib/ai/highlights'
-import { saveMediaImage, saveThumbnail } from '../lib/thumbnails'
+import { loadMediaImage, saveMediaImage, saveThumbnail } from '../lib/thumbnails'
 import { resolvePreviewImage } from '../lib/linkPreview'
 
 vi.mock('../lib/ai/translate', () => ({ translateProjectText: vi.fn() }))
@@ -31,6 +32,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.mocked(translateProjectText).mockReset()
   vi.mocked(generateHighlights).mockReset()
+  vi.mocked(loadMediaImage).mockClear()
   vi.mocked(saveMediaImage).mockReset()
   vi.mocked(saveThumbnail).mockReset().mockResolvedValue('b'.repeat(32))
   vi.mocked(resolvePreviewImage).mockReset().mockResolvedValue('https://example.com/auto.png')
@@ -110,13 +112,15 @@ function type(selector: string, value: string) {
 
 const activePanel = '.post-languages [role="tabpanel"]:not([hidden])'
 const tab = (lang: string) => host.querySelector<HTMLButtonElement>(`[role="tab"][lang="${lang}"]`)!
+const choiceButtons = (field: 'kind' | 'rating') =>
+  [...host.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-labelledby$="-${field}"] button`)]
 const submit = () => act(async () => {
   host.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }))
 })
 
 it('persists the chosen category in a draft and includes it when publishing', async () => {
   const { preferences, saveProject } = setup(undefined, { ...emptyDraft(), title: 'Title', summary: 'Summary' })
-  const buttons = [...host.querySelectorAll<HTMLButtonElement>('.project-kind-switcher button')]
+  const buttons = choiceButtons('kind')
   expect(buttons.map(button => button.textContent)).toEqual(['Not set', 'Game', 'Tool', 'Art'])
   expect(buttons[0].getAttribute('aria-pressed')).toBe('true')
   act(() => buttons[2].click())
@@ -130,7 +134,7 @@ it('persists the chosen category in a draft and includes it when publishing', as
 it('loads an explicit category for editing and allows clearing it', async () => {
   const project = { ...projectFields, projectId: PROJECT_ID, kind: 'art' } as ProjectRecord
   const { preferences, saveProject } = setup(project)
-  const buttons = [...host.querySelectorAll<HTMLButtonElement>('.project-kind-switcher button')]
+  const buttons = choiceButtons('kind')
   expect(buttons[3].getAttribute('aria-pressed')).toBe('true')
   act(() => buttons[0].click())
   expect(buttons[0].getAttribute('aria-pressed')).toBe('true')
@@ -458,6 +462,90 @@ it('keeps a published VRChat world choice when saving an edit untouched', async 
   const { saveProject } = setup(project)
   await submit()
   expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ vrchatWorld: true }), PROJECT_ID)
+})
+
+const ratingButton = (label: string) => choiceButtons('rating').find(button => button.textContent === label)!
+
+it('offers all ages by default and omits the rating key unless adult is chosen', async () => {
+  const { saveProject } = setup(undefined, { ...emptyDraft(), title: 'Game', summary: 'Summary' })
+  expect(ratingButton('All ages').getAttribute('aria-pressed')).toBe('true')
+  expect(ratingButton('Adult (18+)').getAttribute('aria-pressed')).toBe('false')
+  await submit()
+  expect(saveProject).toHaveBeenCalledOnce()
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('contentRating')
+})
+
+it('restores the adult choice after reopening a draft, can go back to all ages, and saves adult', async () => {
+  setup(undefined, { ...emptyDraft(), title: 'Game', summary: 'Summary' })
+  act(() => ratingButton('Adult (18+)').click())
+  act(() => render(null, host))
+
+  const { saveProject } = setup()
+  expect(ratingButton('Adult (18+)').getAttribute('aria-pressed')).toBe('true')
+  act(() => ratingButton('All ages').click())
+  expect(ratingButton('All ages').getAttribute('aria-pressed')).toBe('true')
+  expect(createLocalPreferences().get().drafts.new.value).not.toHaveProperty('contentRating')
+  act(() => ratingButton('Adult (18+)').click())
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ contentRating: 'adult' }), undefined)
+})
+
+it('restores the adult choice when editing, keeps it when saving untouched, and drops it when changed', async () => {
+  const project = { ...projectFields, projectId: PROJECT_ID, contentRating: 'adult' } as ProjectRecord
+  const untouched = setup(project)
+  expect(ratingButton('Adult (18+)').getAttribute('aria-pressed')).toBe('true')
+  await submit()
+  expect(untouched.saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ contentRating: 'adult' }), PROJECT_ID)
+  act(() => render(null, host))
+
+  const changed = setup(project)
+  act(() => ratingButton('All ages').click())
+  await submit()
+  expect(changed.saveProject).toHaveBeenCalledOnce()
+  expect(changed.saveProject.mock.calls[0][0]).not.toHaveProperty('contentRating')
+})
+
+it('reads an unknown rating on an edited work as all ages', async () => {
+  const project = { ...projectFields, projectId: PROJECT_ID, contentRating: 'future' } as unknown as ProjectRecord
+  const { saveProject } = setup(project)
+  expect(ratingButton('All ages').getAttribute('aria-pressed')).toBe('true')
+  await submit()
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('contentRating')
+})
+
+it('gates adult editor media and lets the author confirm age in the preview without publishing', async () => {
+  const media = [{ cid: 'a'.repeat(32) }, { url: 'https://example.com/cover.png' }]
+  const project = { ...projectFields, projectId: PROJECT_ID, contentRating: 'adult', media } as ProjectRecord
+  const { saveProject } = setup(project)
+  openSection('media')
+  expect(host.querySelectorAll('.media-editor-preview .adult-badge')).toHaveLength(2)
+  expect(host.querySelector('.media-editor-preview img')).toBeNull()
+  expect(loadMediaImage).not.toHaveBeenCalled()
+
+  const preview = [...host.querySelectorAll('button')].find(button => button.textContent === 'Preview')!
+  act(() => preview.click())
+  expect(host.querySelector('.project-preview .adult-cover')).not.toBeNull()
+  expect(host.querySelector('.project-preview img, .project-preview video, .project-preview iframe')).toBeNull()
+  expect(loadMediaImage).not.toHaveBeenCalled()
+
+  const openAgeDialog = () => act(() => host.querySelector<HTMLButtonElement>('.project-preview .adult-cover button')!.click())
+  const respond = (value: 'cancel' | 'confirm') => {
+    const button = host.querySelector<HTMLButtonElement>(`.confirm-dialog button[value="${value}"]`)!
+    act(() => {
+      button.form!.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: button }))
+    })
+  }
+  openAgeDialog()
+  expect(host.querySelector('.confirm-dialog')?.textContent).toContain('Are you 18 or older?')
+  respond('cancel')
+  expect(readAdultSettings().confirmed).toBe(false)
+  expect(loadMediaImage).not.toHaveBeenCalled()
+
+  openAgeDialog()
+  respond('confirm')
+  expect(readAdultSettings()).toEqual({ confirmed: true, mode: 'show' })
+  await vi.waitFor(() => expect(host.querySelector('.project-preview .media-gallery img')).not.toBeNull())
+  expect(saveProject).not.toHaveBeenCalled()
 })
 
 it('publishes a project without a URL and clears its draft', async () => {

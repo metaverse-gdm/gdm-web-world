@@ -1,3 +1,5 @@
+import { listedFor } from './adultContent'
+import type { AdultSettings } from './adultContent'
 import type { Catalog } from './catalogStore'
 import { compareStrings } from './wireSign'
 import { personId } from './wires'
@@ -10,7 +12,9 @@ export type GardenEvent = EventBase & (
   | { type: 'member.joined' }
   | { type: 'standin.note'; noteSignature: string; text: string; projectId?: string }
 )
-export type GardenFeedOptions = { since?: number; viewerDid?: string; limit?: number }
+/** `adult` defaults to the safe setting: events about adult works stay out of the feed and its narration. */
+export type GardenFeedOptions = { since?: number; viewerDid?: string; limit?: number; adult?: AdultSettings }
+const defaultAdult: AdultSettings = { confirmed: false, mode: 'hide' }
 
 const eventKey = (event: GardenEvent) => [
   event.type, event.actor, 'projectId' in event ? event.projectId : '',
@@ -19,14 +23,18 @@ const eventKey = (event: GardenEvent) => [
 
 /** Current visible actions, not a replay of superseded revisions or removals.
  * The lower time bound is exclusive. */
-export function gardenEvents(catalog: Catalog, { since, viewerDid, limit }: GardenFeedOptions = {}): GardenEvent[] {
+export function gardenEvents(catalog: Catalog, { since, viewerDid, limit, adult = defaultAdult }: GardenFeedOptions = {}): GardenEvent[] {
   const events: GardenEvent[] = []
   function add(event: GardenEvent) {
     if (event.actor !== viewerDid && catalog.roles.get(event.actor) && (since === undefined || event.at > since)) events.push(event)
   }
+  const listedWork = (projectId: string) => {
+    const project = catalog.projects.get(projectId)
+    return !!project && listedFor(project, adult)
+  }
   for (const project of catalog.projects.values()) {
     const actor = personId(project)
-    if (!catalog.roles.get(actor)) continue
+    if (!catalog.roles.get(actor) || !listedFor(project, adult)) continue
     const { projectId, createdAt, updatedAt } = project
     add({ type: 'project.published', at: createdAt, actor, projectId })
     if (updatedAt > createdAt) add({ type: 'project.updated', at: updatedAt, actor, projectId })
@@ -45,7 +53,7 @@ export function gardenEvents(catalog: Catalog, { since, viewerDid, limit }: Gard
     for (const note of catalog.standinNotes.get(viewerDid) ?? []) {
       add({ type: 'standin.note', at: note.createdAt, actor: personId(note), mine: true,
         noteSignature: note.signature, text: note.text,
-        ...(note.projectId && catalog.projects.has(note.projectId) && { projectId: note.projectId }) })
+        ...(note.projectId && listedWork(note.projectId) && { projectId: note.projectId }) })
     }
   }
   events.sort((a, b) => b.at - a.at || compareStrings(eventKey(a), eventKey(b)))

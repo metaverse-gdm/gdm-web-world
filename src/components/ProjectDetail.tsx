@@ -2,6 +2,9 @@ import { useContext, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { localizedProject } from '../lib/localizedProject'
 import { galleryItemsFor, previewUrlFor } from '../lib/cover'
+import { isAdultWork } from '../lib/adultContent'
+import { useMediaAccess } from '../hooks/useAdultSettings'
+import { AdultBadge, AdultCover } from './AdultGate'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import { getDisplayName, getProfile } from '../lib/identity'
@@ -33,6 +36,8 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
+  const access = useMediaAccess(fields)
+  const adult = isAdultWork(fields)
   const { title, summary, description, lang } = localizedProject(fields, language)
   const locale = lang && documentLanguages[lang]
   const untitled = preview && !title.trim()
@@ -40,13 +45,14 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
   const url = isHttpUrl(fields.url) ? fields.url : undefined
   const gameUrl = isHttpUrl(fields.gameUrl) ? fields.gameUrl : undefined
   const playable = isPlayableUrl(gameUrl)
-  const previewUrl = previewUrlFor(fields)
+  const previewUrl = adult ? undefined : previewUrlFor(fields)
   const repoUrl = preview && !isHttpUrl(fields.repoUrl) ? undefined : fields.repoUrl
   return <div class="panel detail-panel">
     <div class="row-between detail-heading">
       <h1 id={titleId} lang={untitled ? documentLanguages[language] : locale}>{displayTitle}</h1>
       {headingActions}
     </div>
+    {adult && <p><AdultBadge /></p>}
     <p class="lead" lang={locale}>{summary}</p>
     <Tags tags={fields.tags} link={!preview} />
     <dl class="project-meta">
@@ -54,9 +60,14 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
       {group && <div><dt>{t.group}</dt><dd><GroupLink group={group} link={!preview} /></dd></div>}
       <div><dt>{t.updated}</dt><dd><DateText at={updatedAt} dateOnly /></dd></div>
     </dl>
-    {fields.media?.length
-      ? <MediaGallery items={galleryItemsFor(fields)} title={displayTitle} lang={locale} />
-      : (fields.thumbnailCid || fields.thumbnailUrl || previewUrl) && <Thumbnail cid={fields.thumbnailCid} url={fields.thumbnailUrl} projectUrl={previewUrl} title={displayTitle} />}
+    {access === 'blocked' ? <AdultCover />
+      : <>
+        {fields.media?.length
+          ? <MediaGallery items={galleryItemsFor(fields)} title={displayTitle} lang={locale} noLinkPreview={adult} blur={access === 'blur'} />
+          : (fields.thumbnailCid || fields.thumbnailUrl || previewUrl) && <Thumbnail cid={fields.thumbnailCid} url={fields.thumbnailUrl}
+            projectUrl={previewUrl} title={displayTitle} blur={access === 'blur'} />}
+        {access === 'blur' && <p class="adult-blur-note">{t.adult.blurredNote}</p>}
+      </>}
     {(url || gameUrl || repoUrl) && <div class="actions">
       {playable && <ExternalLink href={gameUrl} className="button primary project-play-link" inert={preview} onOpen={preview ? undefined : () => { onPlay?.(); onOpenProject?.() }}>
         <Icon name="play" />{t.play}

@@ -29,7 +29,8 @@ it('sends category/game projects and reactions individually to keep legacy sync 
   const categorized = await upsert(sender, { rev: 3, updatedAt: 40, kind: 'art' })
   const vrchat = await upsert(sender, { rev: 4, updatedAt: 50, vrchatWorld: true })
   const reaction = await makeWire(sender, { type: 'gdmw:reaction', projectId: PROJECT_ID, emoji: '👍', active: true, updatedAt: 30 })
-  const records = [legacy, game, categorized, vrchat, reaction]
+  const adult = await upsert(sender, { rev: 5, updatedAt: 60, contentRating: 'adult' })
+  const records = [legacy, game, categorized, vrchat, adult, reaction]
   const send = vi.fn()
   const sync = createHistorySync({ identity: sender, snapshot: () => records, has: () => false, send, isPeer: () => true, receive: vi.fn() })
   const request = await makeWire(receiver, { type: 'gdmw:sync-want', keys: records.map(record => record.signature) })
@@ -41,6 +42,7 @@ it('sends category/game projects and reactions individually to keep legacy sync 
     ['receiver', game],
     ['receiver', categorized],
     ['receiver', vrchat],
+    ['receiver', adult],
     ['receiver', reaction],
   ])
 })

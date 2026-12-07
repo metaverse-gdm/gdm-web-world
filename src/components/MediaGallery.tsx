@@ -8,7 +8,12 @@ import type { MediaItem } from '../lib/wires'
 import { Icon } from './Icon'
 import '../styles/media-gallery.css'
 
-type Props = { items: MediaItem[]; title: string; lang?: string }
+type Props = {
+  items: MediaItem[]; title: string; lang?: string
+  /** Adult works never use a page preview service for video posters. */
+  noLinkPreview?: boolean
+  blur?: boolean
+}
 type Slide = { key: string; view: MediaView; index: number; thumb?: string }
 type Sources = ReadonlyMap<string, string | null>
 
@@ -16,7 +21,7 @@ const thumbKey = (slide: Slide) => slide.thumb ? `thumb:${slide.key}` : slide.ke
 
 // Share full-size images between stage and lightbox, using smaller blobs for
 // the filmstrip. Keep fetched URLs alive until the gallery changes or unmounts.
-function useGallerySources(slides: Slide[], index: number, lightboxIndex?: number) {
+function useGallerySources(slides: Slide[], index: number, lightboxIndex?: number, noLinkPreview = false) {
   const [sources, setSources] = useState<Sources>(() => new Map())
   const requestFull = useRef<(slide: Slide) => void>()
   useEffect(() => {
@@ -58,7 +63,7 @@ function useGallerySources(slides: Slide[], index: number, lightboxIndex?: numbe
         if (thumb) request(thumbKey(slide), thumb, true)
         else request(key, view.cid)
       }
-      if (view.kind === 'embed' && !view.embed.poster) {
+      if (view.kind === 'embed' && !view.embed.poster && !noLinkPreview) {
         void resolvePreviewImage(view.embed.watchUrl).then(src => store(key, src), () => store(key, null))
       }
     }
@@ -68,7 +73,7 @@ function useGallerySources(slides: Slide[], index: number, lightboxIndex?: numbe
       for (const retry of retries) clearTimeout(retry)
       for (const src of blobs) URL.revokeObjectURL(src)
     }
-  }, [slides])
+  }, [slides, noLinkPreview])
   useEffect(() => {
     requestFull.current?.(slides[index])
     if (lightboxIndex !== undefined) requestFull.current?.(slides[lightboxIndex])
@@ -191,21 +196,21 @@ function Lightbox({ slides, selected, sources, title, lang, select, dismiss }: {
   </dialog>
 }
 
-export function MediaGallery({ items, title, lang }: Props) {
+export function MediaGallery({ items, title, lang, noLinkPreview, blur }: Props) {
   if (!items.length) return null
   // Reset selection/playback and release old sources when the actual list (not
   // merely its array identity) changes, e.g. after a synced project edit.
-  return <GalleryContent key={JSON.stringify(items.map(item => [mediaKey(item), 'cid' in item ? item.thumb : undefined]))} items={items} title={title} lang={lang} />
+  return <GalleryContent key={JSON.stringify(items.map(item => [mediaKey(item), 'cid' in item ? item.thumb : undefined]))} items={items} title={title} lang={lang} noLinkPreview={noLinkPreview} blur={blur} />
 }
 
-function GalleryContent({ items, title, lang }: Props) {
+function GalleryContent({ items, title, lang, noLinkPreview, blur }: Props) {
   const t = useMessages()
   const [slides] = useState(() => items.map((item, index): Slide => ({
     key: mediaKey(item), view: describeMedia(item), index, thumb: 'cid' in item ? item.thumb : undefined,
   })))
   const [index, setIndex] = useState(0)
   const [lightboxIndex, setLightboxIndex] = useState<number>()
-  const sources = useGallerySources(slides, index, lightboxIndex)
+  const sources = useGallerySources(slides, index, lightboxIndex, noLinkPreview)
   const region = useRef<HTMLElement>(null)
   const selectedThumb = useRef<HTMLButtonElement>(null)
   const previousIndex = useRef(0)
@@ -228,7 +233,7 @@ function GalleryContent({ items, title, lang }: Props) {
     selectedThumb.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [index])
 
-  return <section ref={region} class="media-gallery" aria-roledescription="carousel" aria-label={t.gallery}
+  return <section ref={region} class={blur ? 'media-gallery adult-blur' : 'media-gallery'} aria-roledescription="carousel" aria-label={t.gallery}
     tabIndex={multiple ? 0 : undefined} onKeyDown={event => {
       const direction = arrowDirection(event)
       if (!direction || !multiple || lightboxIndex !== undefined) return

@@ -1,6 +1,8 @@
 import { useContext, useEffect, useId, useState } from 'preact/hooks'
 import { openProjectFromCatalog, personHref, plazaLink } from '../hooks/useHashRoute'
 import { useGardenFeed } from '../hooks/useGardenFeed'
+import { useAdultSettings } from '../hooks/useAdultSettings'
+import { listedProjects } from '../lib/adultContent'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import type { GardenEvent } from '../lib/gardenFeed'
 import { narrate } from '../lib/gardenNarration'
@@ -46,7 +48,8 @@ function RecentWorks({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
   const catalog = runtime.getCatalog().projects
-  const projects = runtime.preferences.getRecentProjects().map(id => catalog.get(id)).filter(project => project !== undefined)
+  const adult = useAdultSettings()
+  const projects = listedProjects(runtime.preferences.getRecentProjects().map(id => catalog.get(id)).filter(project => project !== undefined), adult)
   if (!projects.length) return null
   return <section aria-labelledby="garden-continue-title">
     <h2 id="garden-continue-title">{t.garden.continueWorks}</h2>
@@ -67,7 +70,8 @@ function GardenWorks({ runtime, impressionsActive }: { runtime: Runtime; impress
   const t = useMessages()
   const [kind, setKind] = useState<KindFilter>('all')
   const [sort, setSort] = useState<'createdAt' | 'updatedAt'>('createdAt')
-  const projects = searchProjects([...runtime.getCatalog().projects.values()].filter(project => matchesKind(project, kind)), { sort }).slice(0, 6)
+  const adult = useAdultSettings()
+  const projects = searchProjects(listedProjects(runtime.getCatalog().projects.values(), adult).filter(project => matchesKind(project, kind)), { sort }).slice(0, 6)
   return <section class="garden-works" aria-labelledby="garden-works-title">
     <h2 id="garden-works-title">{t.garden.works}</h2>
     {runtime.getCatalog().projects.size > 0 && <CatalogSyncStatus runtime={runtime} />}

@@ -63,3 +63,34 @@ it('uses only rooted, effective approvals; ties have a deterministic order', asy
   expect(events).toEqual([author.did, reviewer.did].sort().map(actor => ({ type: 'member.joined', actor, at: 20 })))
   expect(gardenEvents(deriveCatalog([...records].reverse(), [root.did], 100))).toEqual(events)
 })
+
+it('keeps events about adult works out of the feed unless the viewer chose to see them', async () => {
+  const [root, viewer, author, reviewer] = await identities()
+  const adultId = crypto.randomUUID()
+  const ownId = crypto.randomUUID()
+  const catalog = deriveCatalog(await Promise.all([
+    approve(root, viewer, 'member', 5),
+    approve(root, author, 'member', 10),
+    approve(root, reviewer, 'member', 15),
+    upsert(author, { projectId: adultId, title: 'Mature', createdAt: 25, updatedAt: 40, contentRating: 'adult' }),
+    upsert(viewer, { projectId: ownId, title: 'Mine', createdAt: 26, updatedAt: 26, contentRating: 'adult' }),
+    makeWire(reviewer, { type: 'gdmw:review', projectId: adultId, reviewId: crypto.randomUUID(), text: 'Hmm', createdAt: 50, updatedAt: 50 }),
+    makeWire(reviewer, { type: 'gdmw:reaction', projectId: adultId, emoji: '👍', active: true, updatedAt: 55 }),
+    makeWire(reviewer, { type: 'gdmw:standin-note', subject: viewer.did, text: 'Hi', projectId: ownId, createdAt: 60 }),
+  ]), [root.did], 100)
+  type Setting = { confirmed: boolean; mode: 'hide' | 'blur' | 'show' }
+  const events = (adult?: Setting) => gardenEvents(catalog, { viewerDid: viewer.did, adult })
+  const about = (projectId: string, adult?: Setting) =>
+    events(adult).filter(event => 'projectId' in event && event.projectId === projectId).map(event => event.type).sort()
+  // Hidden by default, and for a mode that was never confirmed.
+  for (const adult of [undefined, { confirmed: false, mode: 'show' }, { confirmed: true, mode: 'hide' }] as const) {
+    expect(about(adultId, adult)).toEqual([])
+    expect(about(ownId, adult)).toEqual([])
+    // The note itself stays, without a link to the adult work.
+    expect(events(adult).find(event => event.type === 'standin.note')).not.toHaveProperty('projectId')
+  }
+  for (const mode of ['blur', 'show'] as const) {
+    expect(about(adultId, { confirmed: true, mode })).toEqual(['project.published', 'project.updated', 'reaction.added', 'review.added'])
+    expect(events({ confirmed: true, mode }).find(event => event.type === 'standin.note')).toHaveProperty('projectId', ownId)
+  }
+})

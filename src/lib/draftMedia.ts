@@ -54,6 +54,7 @@ export function draftToFields(draft: Draft, primary: Language, pendingTag = '', 
     ...(media?.length ? { media } : {}),
     ...(value.groupId ? { groupId: value.groupId } : {}),
     ...(value.vrchatWorld ? { vrchatWorld: value.vrchatWorld } : {}),
+    ...(value.contentRating === 'adult' ? { contentRating: value.contentRating } : {}),
     ...(recruitment ? { recruitment: { roles: mergeRecruitmentRoles(recruitment.roles, pendingRole), description: recruitment.description, ...(contact ? { contact } : {}) } } : {}),
   }
 }

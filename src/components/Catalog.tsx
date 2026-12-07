@@ -1,6 +1,8 @@
 import type { ComponentChildren } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
+import { useAdultSettings } from '../hooks/useAdultSettings'
+import { listedProjects } from '../lib/adultContent'
 import { getPreviousVisit, isNewSinceVisit } from '../lib/lastVisit'
 import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
@@ -29,7 +31,8 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const [recruitingOnly, setRecruitingOnly] = useState(false)
   const [sort, setSort] = useState<'createdAt' | 'updatedAt'>(() => params.get('sort') === 'createdAt' ? 'createdAt' : 'updatedAt')
   const [kind, setKind] = useState<KindFilter>('all')
-  const entries = useMemo(() => [...projects.values()], [projects])
+  const adult = useAdultSettings()
+  const entries = useMemo(() => listedProjects(projects.values(), adult), [projects, adult])
   const lastVisit = publicCatalog ? getPreviousVisit() : undefined
   const newProjects = useMemo(() => lastVisit === undefined ? undefined : new Set(
     entries.filter(project => isNewSinceVisit(project.createdAt, lastVisit)).map(project => project.projectId),

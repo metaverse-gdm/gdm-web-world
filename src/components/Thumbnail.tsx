@@ -4,9 +4,12 @@ import { resolvePreviewImage, resolveScreenshot } from '../lib/linkPreview'
 import { loadMediaImage, loadThumbnail } from '../lib/thumbnails'
 import { isMistlSite } from '../lib/mistlSite'
 
-type Props = { cid?: string; url?: string; projectUrl?: string; title?: string; decorative?: boolean; onError?: () => void; mediaImage?: boolean }
+type Props = {
+  cid?: string; url?: string; projectUrl?: string; title?: string; decorative?: boolean; onError?: () => void; mediaImage?: boolean
+  blur?: boolean
+}
 
-export function Thumbnail({ cid, url, projectUrl, title, decorative, onError, mediaImage }: Props) {
+export function Thumbnail({ cid, url, projectUrl, title, decorative, onError, mediaImage, blur }: Props) {
   const host = useRef<HTMLDivElement>(null)
   // mistl-hosted sites live on the viewer's loopback: never fetch them for a
   // preview or hand their URL to the screenshot service.
@@ -28,7 +31,7 @@ export function Thumbnail({ cid, url, projectUrl, title, decorative, onError, me
     return () => observer.disconnect()
   }, [cid, source, visible])
 
-  return <div ref={host} class="thumbnail" aria-hidden={decorative || undefined}>
+  return <div ref={host} class={blur ? 'thumbnail adult-blur' : 'thumbnail'} aria-hidden={decorative || undefined}>
     <ThumbnailImage key={visible ? `${source}:${!!mediaImage}` : undefined} cid={visible ? cid : undefined}
       url={visible ? url : undefined} projectUrl={visible ? auto : undefined}
       title={title} decorative={decorative} onError={onError} mediaImage={mediaImage} />

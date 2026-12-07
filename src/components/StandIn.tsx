@@ -2,6 +2,8 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 
 import type { ComponentChildren } from 'preact'
 import { actionError, LanguageContext, useMessages } from '../i18n'
 import { personHref } from '../hooks/useHashRoute'
+import { useAdultSettings } from '../hooks/useAdultSettings'
+import { listedFor } from '../lib/adultContent'
 import { aiConfigured } from '../lib/ai/settings'
 import { getDisplayName } from '../lib/identity'
 import type { Runtime } from '../lib/runtime'
@@ -302,6 +304,7 @@ export function StandInNotes({ runtime, did }: { runtime: Runtime; did: string }
   const toast = useContext(ToastContext)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const adult = useAdultSettings()
   const catalog = runtime.getCatalog(), self = runtime.getSelf().id
   if (!catalog.roles.get(self)) return null
   const notes = (catalog.standinNotes.get(did) ?? []).filter(note => self === did || personId(note) === self)
@@ -318,7 +321,8 @@ export function StandInNotes({ runtime, did }: { runtime: Runtime; did: string }
   return <section class="standin-notes">
     <h2 class="profile-subheading"><Icon name="mail" />{s.notes} <InfoHint>{s.noteHint}</InfoHint></h2>
     <ul>{notes.map(note => {
-      const author = personId(note), work = note.projectId && catalog.projects.get(note.projectId)
+      const linked = note.projectId ? catalog.projects.get(note.projectId) : undefined
+      const author = personId(note), work = linked && listedFor(linked, adult) ? linked : undefined
       return <li key={note.signature}>
         <div class="standin-note-meta">
           <a href={personHref(author)}>{omitDids(getDisplayName(author, runtime) ?? t.unnamedPerson)}</a>

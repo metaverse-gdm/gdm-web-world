@@ -17,6 +17,7 @@ export function McpWriteDialog({ approval, onClose }: {
     highlights: t.highlights, bgmUrl: t.bgm,
     thumbnailUrl: t.thumbnailUrl, thumbnailCid: t.thumbnail, media: t.projectFormTabs.media,
     groupId: t.group, recruitment: t.recruitment.title, vrchatWorld: t.projectForm.vrchatWorld,
+    contentRating: t.projectForm.contentRating,
   }
   const display = (value: unknown) => value === undefined ? '—'
     : typeof value === 'string' ? value || '—' : JSON.stringify(value, null, 2)
