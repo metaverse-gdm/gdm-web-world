@@ -133,7 +133,7 @@ mistl escrow rooms add <room>
 
 ### mistvault のソース
 
-`package.json` は指定の GitHub 依存を宣言し、ロックファイルは取得するリビジョンを固定しています。その公開リビジョンにはスコープ Vault がまだないため、Vite と TypeScript は提供されたローカル参照のランタイムを同梱した `vendor/mistvault` に解決します。ライセンスは同ディレクトリにあります。
+`@tik-choco/mistvault` は npm の公開版（`package.json` で固定し、ロックファイルに配布物の整合性を記録）を使います。スコープ Vault（`createScopeVault`、`ScopeVaultPanel`）と保存・復元もこの公開版の API です。Vite と TypeScript は通常のパッケージ解決を使い、同梱コピーやエイリアスはありません。
 
 ## English
 
@@ -153,4 +153,4 @@ GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游�
 
 ## License
 
-[MPL-2.0](LICENSE). `vendor/mistvault` is also MPL-2.0 (see its own LICENSE).
+[MPL-2.0](LICENSE).

@@ -20,7 +20,7 @@ GDM World の基準は `develop` のコミット [`6d2cc2f94e1ed30e32bf08effac7f
 | `@tik-choco/mistlib-web` | `0.3.1-beta.5` | ブラウザーのルーム参加とストレージ API |
 | `@tik-choco/mistseed` | `0.2.0` | 共有プロフィールの署名付きデータの検証・復元 |
 | `@noble/curves` | `2.0.1`（依存する `@noble/hashes` も `2.0.1`） | カタログ記録と委譲の Ed25519 署名検証 |
-| `@tik-choco/mistvault` | `0.1.0`（`4c2e31ad73e03fc9d302fe4a8a5008e7dc451707`） | アプリのスコープ Vault は同梱の [`vendor/mistvault`](../vendor/mistvault/README.md) を使用。解決先は [Vite](../vite.config.ts) と [TypeScript](../tsconfig.app.json) のエイリアスで指定 |
+| `@tik-choco/mistvault` | `0.1.0`（`4c2e31ad73e03fc9d302fe4a8a5008e7dc451707`） | 基準コミットではスコープ Vault を同梱コピーからエイリアスで解決していた。現在は npm の公開版 `0.3.1` を直接使い、同梱コピーとエイリアスはない。鍵・スロット・自動ルームの導出とチェックポイントの暗号化は同梱コピーと同じ実装 |
 
 ## CLI とブラウザーの照合
 
@@ -31,7 +31,7 @@ GDM World の基準は `develop` のコミット [`6d2cc2f94e1ed30e32bf08effac7f
 | ペアリングコードで DID 連携 | `mistl key pair`（コードの既定待機 `5m`、委譲の既定 TTL `60d`） | mistl デーモンを起動し、`mistl network on` の後に `mistl network status` が `"state": "on"` を返すまで待つ。ブラウザーと mistl が互いを発見できるシグナリングに接続し、試験ブラウザーの Ed25519 `did:key` を用意 | コードから導出した一時ルームで、ブラウザーの leaf に対する署名付き委譲を受け取る。`pairDidDelegation` が `requestDelegation` を呼び、検証済みの委譲を保存する。設定に `mistl key did` と同じルート DID と有効期限が表示され、再読み込みしても維持される | CLI [v0.3.0][key-030]・[v0.4.0-beta.1][key-040]、再起動処理 [v0.3.0][network-restart-030]・[v0.4.0-beta.1][network-restart-040]、発行側 [v0.3.0][pair-030]・[v0.4.0-beta.1][pair-040]、[ペアリング UI](../src/components/MistlPairing.tsx)、[didPairing.ts][did-pairing]、[mistai の pairing.ts][mistai-pairing]、[mistSignaling.ts](../src/lib/mistSignaling.ts) | 未計測 | 未計測 |
 | 委譲 JSON の取り込み | `mistl key delegate --leaf <did:key>`（既定 TTL `60d`） | mistl デーモンを起動。取り込み先プロファイルの **ブラウザー DID** を指定し、端末の時刻を合わせる。JSON の発行・貼り付けにはペアリング用ルームへの接続は不要 | 標準出力の `DelegationV1`（`v`, `root`, `leaf`, `iat`, `exp`, `sig`）を `importDidDelegation` が解析し、leaf・署名・有効期間を検証して保存する。設定のルート DID と期限が再読み込み後も維持され、別 leaf 用の JSON は拒否される | CLI [v0.3.0][key-030]・[v0.4.0-beta.1][key-040]、委譲形式 [v0.3.0][delegation-030]・[v0.4.0-beta.1][delegation-040]、[didPairing.ts][did-pairing]、[GDM World の再検証](../src/lib/delegation.ts)、[mistai の delegation.ts][mistai-delegation] | 未計測 | 未計測 |
 | 共有カタログを Vault に保存 | `mistl escrow rooms add <room>` で登録。`mistl escrow status-json` と `mistl escrow slots <room>` で確認 | ルーム登録後にデーモンを再起動し、`mistl network status` が `"state": "on"` を返すことを確認。パネルに表示される **mistl ルーム** に escrow プロバイダーが参加済み。カタログ P2P に参加し、署名付き記録を持つ書き込み担当のブラウザーを使う | `createSharedVault` が `createCatalogAdapter` のスナップショットを escrow に送る。削除前の保存完了時の `SEQ` を控え、削除後に開始した保存の ACK 後に **保存しました** と表示され、同じスロットの `SEQ` が進むことを確認する | CLI [v0.3.0][escrow-cli-030]・[v0.4.0-beta.1][escrow-cli-040]、[escrow 設定 v0.3.0][escrow-doc-030]・[v0.4.0-beta.1][escrow-doc-040]、[runtime.ts][runtime]、[network.ts](../src/lib/network.ts)、[controllers.ts][controllers]、[catalogAdapter.ts][adapter]、[Vault セッション][session] | 未計測 | 未計測 |
-| 新規ブラウザープロファイルで Vault から復元 | 保存したデーモンを稼働させ、`mistl escrow status-json` / `mistl escrow slots <room>` で対象ルームとスロットを確認。復元操作はブラウザーの **今すぐ復元** | 保存時と同じアプリ ID・スコープ・mistl ルーム・カタログ P2P ルーム（`GLOBAL_ROOM_ID`）を使う。対象の自動モードでは、同じスコープから同じ mistl ルームが導出される。ルート管理者の設定（`VITE_ROOT_ADMIN_DIDS` など）も保存時と揃え、承認を発行したルート DID を信頼する。新規プロファイルの OPFS と localStorage は空で、カタログ履歴を持つ既存ブラウザーはすべて終了 | プロバイダーからチェックポイントを取得し、Vault が検証・復号する。`createCatalogAdapter` が署名付き記録を検証・結合し、アプリが承認と削除を再評価する。**復元しました** と表示され、残した作品と投稿者の承認が戻る。削除済み作品は表示されず、対象作品の署名付き削除記録が復元後の `catalog.tombstones` に残り、保存時と同じ署名を持つ | CLI [v0.3.0][escrow-cli-030]・[v0.4.0-beta.1][escrow-cli-040]、[Vault パネル](../vendor/mistvault/src/preact/ScopeVaultPanel.tsx)、[escrow クライアント](../vendor/mistvault/src/core/client.ts)、[controllers.ts][controllers]、[catalogAdapter.ts][adapter]、[ルームとルート DID の設定](../src/config.ts)、[記録の検証](../src/lib/wires.ts)、[承認と削除の評価](../src/lib/catalogStore.ts)、[runtime.ts][runtime] | 未計測 | 未計測 |
+| 新規ブラウザープロファイルで Vault から復元 | 保存したデーモンを稼働させ、`mistl escrow status-json` / `mistl escrow slots <room>` で対象ルームとスロットを確認。復元操作はブラウザーの **今すぐ復元** | 保存時と同じアプリ ID・スコープ・mistl ルーム・カタログ P2P ルーム（`GLOBAL_ROOM_ID`）を使う。対象の自動モードでは、同じスコープから同じ mistl ルームが導出される。ルート管理者の設定（`VITE_ROOT_ADMIN_DIDS` など）も保存時と揃え、承認を発行したルート DID を信頼する。新規プロファイルの OPFS と localStorage は空で、カタログ履歴を持つ既存ブラウザーはすべて終了 | プロバイダーからチェックポイントを取得し、Vault が検証・復号する。`createCatalogAdapter` が署名付き記録を検証・結合し、アプリが承認と削除を再評価する。**復元しました** と表示され、残した作品と投稿者の承認が戻る。削除済み作品は表示されず、対象作品の署名付き削除記録が復元後の `catalog.tombstones` に残り、保存時と同じ署名を持つ | CLI [v0.3.0][escrow-cli-030]・[v0.4.0-beta.1][escrow-cli-040]、[Vault パネル][mv-panel]、[escrow クライアント][mv-client]、[controllers.ts][controllers]、[catalogAdapter.ts][adapter]、[ルームとルート DID の設定](../src/config.ts)、[記録の検証](../src/lib/wires.ts)、[承認と削除の評価](../src/lib/catalogStore.ts)、[runtime.ts][runtime] | 未計測 | 未計測 |
 
 既存の [DID 連携テスト](../src/components/MistlPairing.test.tsx) はペアリング先をモックし、JSON の検証にはテストの鍵を使います。[Vault 設定テスト](../src/lib/vault/controllers.test.ts) と [カタログアダプターのテスト](../src/lib/vault/catalogAdapter.test.ts) は、ルーム導出や署名付きスナップショットの適用を検証します。両タグの各操作に対応する実ブラウザーと実デーモンの証跡は確認できていないため、実測欄は未計測です。
 
@@ -44,7 +44,7 @@ GDM World の基準は `develop` のコミット [`6d2cc2f94e1ed30e32bf08effac7f
 
 ### 準備
 
-1. Node.js 24 と固定済み依存を用意し、タグごとに GDM World の基準コミットを使い捨てのディレクトリに展開する。そのコピーの [`src/config.ts`](../src/config.ts) で `GLOBAL_ROOM_ID` と `CATALOG_SCOPE_ID` を、それぞれ試行ごとに新しく生成した一意な値に置き換える。`APP_ID` は `gdm-world` のまま使う。署名にはカタログ P2P のルーム、Vault の鍵と自動ルーム導出にはスコープ ID が使われる。 [署名付きレコード](../src/lib/wires.ts)、[Vault の鍵とルーム導出](../vendor/mistvault/src/core/crypto.ts)
+1. Node.js 24 と固定済み依存を用意し、タグごとに GDM World の基準コミットを使い捨てのディレクトリに展開する。そのコピーの [`src/config.ts`](../src/config.ts) で `GLOBAL_ROOM_ID` と `CATALOG_SCOPE_ID` を、それぞれ試行ごとに新しく生成した一意な値に置き換える。`APP_ID` は `gdm-world` のまま使う。署名にはカタログ P2P のルーム、Vault の鍵と自動ルーム導出にはスコープ ID が使われる。 [署名付きレコード](../src/lib/wires.ts)、[Vault の鍵とルーム導出][mv-crypto]
 2. テスト機にそのタグのリリースビルドを用意し、バイナリーの絶対パスを `TEST_MISTL` に、空の状態ディレクトリの絶対パスを `TEST_STATE` に設定する。`TEST_INSTANCE` には試行専用の英数字64文字以内の名前を設定する。すべての CLI に同じ `--state-dir` と `--instance` を渡す。`build-info` の `version`、`commit`、`mistlib_version` を対象タグと照合する。タグからビルドする場合も、対応するリリース手順の依存リビジョンとバージョン設定を使用する。 [インスタンスと状態ディレクトリ][mistl-runtime]、[v0.3.0 のビルド定義][release-030]、[v0.4.0-beta.1 のビルド定義][release-040]
 
    ```sh
@@ -126,4 +126,7 @@ GDM World の基準は `develop` のコミット [`6d2cc2f94e1ed30e32bf08effac7f
 [runtime]: ../src/lib/runtime.ts
 [controllers]: ../src/lib/vault/controllers.ts
 [adapter]: ../src/lib/vault/catalogAdapter.ts
-[session]: ../vendor/mistvault/src/session.ts
+[session]: https://github.com/tik-choco-lab/mistvault/blob/v0.3.1/src/session.ts
+[mv-panel]: https://github.com/tik-choco-lab/mistvault/blob/v0.3.1/src/elements/ScopeVaultPanelElement.ts
+[mv-client]: https://github.com/tik-choco-lab/mistvault/blob/v0.3.1/src/core/client.ts
+[mv-crypto]: https://github.com/tik-choco-lab/mistvault/blob/v0.3.1/src/core/crypto.ts
