@@ -26,7 +26,6 @@ interface GridProps {
   trackProject(id: string, metric: StatsMetric): void
   impressionsActive: boolean
   runtime: Runtime
-  personal?: boolean
 }
 
 export class ProjectGrid extends Component<GridProps, { finePointer: boolean; centeredProject?: string }> {
@@ -118,7 +117,7 @@ export class ProjectGrid extends Component<GridProps, { finePointer: boolean; ce
     this.hasShown = true
   }
 
-  render({ projects, newProjects, label, groupFor, trackProject, runtime, impressionsActive, personal }: GridProps) {
+  render({ projects, newProjects, label, groupFor, trackProject, runtime, impressionsActive }: GridProps) {
     const reviews = runtime.getCatalog().reviews
     return <ul class="work-grid" aria-label={label} hidden={!projects.length} data-ambient-enabled={impressionsActive}
       data-ambient-size={runtime.preferences.get().ambientSize?.value ?? DEFAULT_AMBIENT_SIZE} ref={this.grid}>
@@ -127,7 +126,7 @@ export class ProjectGrid extends Component<GridProps, { finePointer: boolean; ce
         hoverEnabled={impressionsActive && this.state.finePointer}
         mobileActive={impressionsActive && !this.state.finePointer && this.state.centeredProject === project.projectId}
         reviews={reviews?.get(project.projectId)}
-        group={groupFor(project)} runtime={runtime} personal={personal}
+        group={groupFor(project)} runtime={runtime}
         onOpen={() => trackProject(project.projectId, 'click')} />)}
     </ul>
   }

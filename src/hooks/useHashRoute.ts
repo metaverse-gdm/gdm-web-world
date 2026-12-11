@@ -8,7 +8,8 @@ export function readRoute(hash: string) {
   if (!hash || hash === '#/' || hash === '#') return { page: 'garden' } as const
   // Retired launch links still open the Garden.
   if (hash === '#garden-tc-apps' || /^#\/apps\/[a-z0-9-]+$/.test(hash)) return { page: 'garden' } as const
-  if (hash === '#/home') return { page: 'home' } as const
+  // Favorites became part of HOME; old bookmarks still arrive there.
+  if (hash === '#/home' || hash === '#/favorites') return { page: 'home' } as const
   if (hash === '#/plaza') return { page: 'plaza' } as const
   if (hash === '#/works' || hash === '#works-tc-apps') return { page: 'catalog' } as const
   // Keep query-bearing links to the former catalog home usable.
@@ -18,7 +19,6 @@ export function readRoute(hash: string) {
   if (hash === '#/admin') return { page: 'admin' } as const
   if (hash === '#/settings') return { page: 'settings' } as const
   if (hash === '#/groups') return { page: 'groups' } as const
-  if (hash === '#/favorites') return { page: 'favorites' } as const
   if (hash === '#/g/new') return { page: 'group-new' } as const
   const group = /^#\/g\/([^/]+)(\/edit)?$/.exec(hash)
   if (group && validId(group[1])) return { page: group[2] ? 'group-edit' : 'group', id: group[1] } as const
@@ -37,7 +37,7 @@ export function readRoute(hash: string) {
 }
 
 export function isCatalogRoute({ page }: ReturnType<typeof readRoute>) {
-  return page === 'garden' || page === 'catalog' || page === 'detail' || page === 'person' || page === 'group' || page === 'tag' || page === 'favorites'
+  return page === 'garden' || page === 'catalog' || page === 'detail' || page === 'person' || page === 'group' || page === 'tag'
 }
 
 /** The project dialog opens over catalog pages and HOME without moving the page behind it. */
@@ -85,15 +85,21 @@ export function plazaLink(event: TargetedMouseEvent<HTMLAnchorElement>) {
   }
 }
 
+/** The current route, with a retired address rewritten in place. */
+function currentRoute() {
+  if (location.hash === '#/favorites') history.replaceState(history.state, '', '#/home')
+  return readRoute(location.hash)
+}
+
 export function useHashRoute() {
   const [navigation, setNavigation] = useState(() => ({
-    route: readRoute(location.hash),
+    route: currentRoute(),
     betweenGardenAndPlaza: false,
   }))
   useLayoutEffect(() => {
     let previous = readRoute(location.hash)
     function changed() {
-      const next = readRoute(location.hash)
+      const next = currentRoute()
       if (!keepsScroll(previous, next)) window.scrollTo(0, 0)
       const previousPage = previous.page
       previous = next

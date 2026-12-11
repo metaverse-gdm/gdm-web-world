@@ -1,10 +1,12 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useFavorites, useHomeState } from '../hooks/useHome'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
-import { validateWebsiteAddress, makeTitle } from '../lib/launcher/homeUrl'
+import { catalogTarget } from '../lib/launcher/catalogTarget'
+import { migrateFavorites, pendingWorkFavorites } from '../lib/launcher/favoriteMigration'
+import { validateWebsiteAddress, makeTitle, safeHostname } from '../lib/launcher/homeUrl'
 import { finishOnboarding, homeStore, isDisplayableBackground, onboardingDone } from '../lib/launcher/homeStore'
 import type { HomeItem } from '../lib/launcher/homeStore'
-import { isHomeUrl, urlWorkId } from '../lib/launcher/workId'
+import { isHomeUrl } from '../lib/launcher/workId'
 import { localizedProject } from '../lib/localizedProject'
 import type { Runtime } from '../lib/runtime'
 import { LIMITS } from '../lib/wires'
@@ -12,8 +14,7 @@ import { ConfirmDialog, ErrorText } from './common'
 import { HomeDiscover, HomeOnboarding } from './HomeDiscover'
 import { HomeSettingsPanel } from './HomeSettings'
 import { Icon } from './Icon'
-import { DetailLink, FavoriteButton } from './WorkEntryCard'
-import type { FavoritePreferences } from './WorkEntryCard'
+import { DetailLink } from './WorkEntryCard'
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const firstLetter = (title: string) => graphemes.segment(title)[Symbol.iterator]().next().value?.segment.toUpperCase() ?? ''
@@ -91,9 +92,7 @@ function EditForm({ item, shownTitle, onClose }: { item: HomeItem; shownTitle: s
   </form>
 }
 
-function Tiles({ items, runtime, arranging, preferences }: {
-  items: HomeItem[]; runtime?: Runtime; arranging: boolean; preferences: FavoritePreferences
-}) {
+function Tiles({ items, runtime, arranging }: { items: HomeItem[]; runtime?: Runtime; arranging: boolean }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
   const [editing, setEditing] = useState<string>()
@@ -115,9 +114,10 @@ function Tiles({ items, runtime, arranging, preferences }: {
     <ul class="home-tiles" ref={list} aria-label={t.home.shortcuts}>
       {items.map((item, index) => {
         const project = item.workId ? runtime?.getCatalog().projects.get(item.workId) : undefined
+        // Without the catalog, the stored last-known address and title still launch.
+        const live = project && catalogTarget(project, language)
         const current = project && !item.customTitle ? localizedProject(project, language) : undefined
         const title = current?.title ?? item.title
-        const workId = item.workId ?? urlWorkId(item.url)
         const move = (offset: -1 | 1) => {
           const next = index + offset
           if (next < 0 || next >= items.length) return
@@ -137,17 +137,16 @@ function Tiles({ items, runtime, arranging, preferences }: {
             homeStore.move(dragged, index)
             setDragged(undefined)
           }}>
-          <a class="home-tile" href={item.url} target="_blank" rel="noopener noreferrer" draggable={false}>
+          <a class="home-tile" href={live?.url ?? item.url} target="_blank" rel="noopener noreferrer" draggable={false}>
             <span class="home-letter" aria-hidden="true">{firstLetter(title)}</span>
             <span class="home-tile-text">
               <span class="home-tile-title" lang={current?.lang && documentLanguages[current.lang]}>{title}</span>
-              <span class="home-tile-host">{item.hostname}</span>
+              <span class="home-tile-host">{live ? safeHostname(live.url) : item.hostname}</span>
             </span>
             <span class="sr-only">{t.opensInNewTab}</span>
           </a>
           <div class="home-tile-actions">
             {project && <DetailLink projectId={project.projectId} title={title} />}
-            <FavoriteButton workId={workId} title={title} preferences={preferences} />
             {arranging && <>
               <button type="button" class="icon-button home-earlier" data-focus={`${item.id}:-1`} aria-disabled={index === 0}
                 aria-label={t.home.moveEarlier(title)} onClick={() => move(-1)}><Icon name="arrowLeft" /></button>
@@ -172,14 +171,19 @@ function Tiles({ items, runtime, arranging, preferences }: {
 }
 
 /** The personal start page. Everything here comes from this browser, so it works before (or without) the runtime. */
-export function HomePage({ runtime }: { runtime?: Runtime }) {
+export function HomePage({ runtime, failed = false }: { runtime?: Runtime; failed?: boolean }) {
   const t = useMessages()
+  const language = useContext(LanguageContext)
   const { items, settings } = useHomeState()
   const preferences = useFavorites()
-  const [onboarding, setOnboarding] = useState(() => !onboardingDone() && !homeStore.get().items.length)
+  // Someone with favorites is not a first-time visitor: those are about to appear here.
+  const [onboarding, setOnboarding] = useState(() => !onboardingDone() && !homeStore.get().items.length && !preferences.getFavorites().size)
   const [arranging, setArranging] = useState(false)
   const [configuring, setConfiguring] = useState(false)
   const background = isDisplayableBackground(settings.backgroundUrl) ? settings.backgroundUrl : ''
+  useLayoutEffect(() => { migrateFavorites(preferences.getFavorites(), runtime?.getCatalog().projects, language) })
+  // Shown with the runtime too: a catalog still loading from peers may not have the work yet.
+  const pending = pendingWorkFavorites(preferences.getFavorites(), runtime?.getCatalog().projects)
 
   return <div class="home-page" data-tiles={settings.tileStyle} data-background={!!background}
     style={{
@@ -196,15 +200,18 @@ export function HomePage({ runtime }: { runtime?: Runtime }) {
       </div>
     </div>
     <p class="home-note muted">{t.home.note}</p>
+    {pending > 0 && <p class="muted home-favorites-pending" role="status">
+      {failed ? t.home.favoritesFailed(pending) : t.home.favoritesPending(pending)}
+    </p>}
     {configuring && <HomeSettingsPanel settings={settings} preferences={preferences} />}
     {onboarding && <HomeOnboarding onClose={() => {
       finishOnboarding()
       setOnboarding(false)
     }} />}
     {items.length > 0
-      ? <Tiles items={items} runtime={runtime} arranging={arranging} preferences={preferences} />
-      : !onboarding && <p class="home-section empty-state">{t.home.empty}</p>}
+      ? <Tiles items={items} runtime={runtime} arranging={arranging} />
+      : !onboarding && !pending && <p class="home-section empty-state">{t.home.empty}</p>}
     <AddForm />
-    <HomeDiscover runtime={runtime} preferences={preferences} />
+    <HomeDiscover runtime={runtime} />
   </div>
 }

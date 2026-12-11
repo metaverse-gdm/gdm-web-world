@@ -187,9 +187,10 @@ it('lists TC apps and catalog works alike in one neutral order, without tracking
   const tc = card('TC Chat')
   for (const element of [gdm, tc]) {
     expect(element.className).toBe('home-work')
-    for (const selector of ['a.button.primary', '.home-toggle', '.reaction-favorite', '.home-work-source']) {
+    for (const selector of ['a.button.primary', '.home-toggle', '.home-work-source']) {
       expect(element.querySelector(selector), selector).not.toBeNull()
     }
+    expect(element.querySelector('.reaction-favorite')).toBeNull()
   }
   expect(gdm.querySelector('.home-work-source')!.textContent).toBe('GDM World · Maker')
   expect(tc.querySelector('.home-work-source')!.textContent).toBe('TC App')
@@ -199,10 +200,7 @@ it('lists TC apps and catalog works alike in one neutral order, without tracking
 
   host.addEventListener('click', event => event.preventDefault())
   act(() => gdm.querySelector<HTMLAnchorElement>('a.button.primary')!.click())
-  act(() => gdm.querySelector<HTMLButtonElement>('.reaction-favorite')!.click())
-  act(() => tc.querySelector<HTMLButtonElement>('.reaction-favorite')!.click())
   act(() => gdm.querySelector<HTMLButtonElement>('.home-toggle')!.click())
-  expect([...createLocalPreferences().getFavorites()]).toEqual([work.projectId, 'url:tik-choco.github.io/tc-chat'])
   expect(homeStore.get().items).toMatchObject([{ workId: work.projectId, url: 'https://play.example/', title: 'AAA world' }])
   expect(gdm.querySelector('.home-toggle')!.getAttribute('aria-pressed')).toBe('true')
   act(() => host.querySelector<HTMLAnchorElement>('.home-tile')!.click())
@@ -229,4 +227,89 @@ it('filters by purpose and AI need without inventing metadata for catalog works'
   expect(discovered()).toContain('TC Chat')
   expect(discovered()).not.toContain('TC Lingo')
   expect(discovered()).not.toContain('AAA world')
+})
+
+const hrefs = () => [...host.querySelectorAll('.home-tile')].map(element => element.getAttribute('href'))
+
+it('launches stored addresses with no runtime at all, and has no bookmark buttons', () => {
+  homeStore.add({ url: 'https://play.example/world', title: 'World', workId: '190b17ef-7ad2-43e4-b374-351e89cc5c44' })
+  homeStore.add({ url: 'https://a.example:8080/#/app', title: 'App' })
+  draw()
+  expect(hrefs()).toEqual(['https://play.example/world', 'https://a.example:8080/#/app'])
+  expect(host.querySelector('.reaction-favorite')).toBeNull()
+})
+
+it('moves favorites to HOME once, and does not bring a removed one back', async () => {
+  const { runtime, work } = await catalogRuntime()
+  createLocalPreferences().addFavorites(['url:a.example/new#/x', work.projectId])
+  const stored = localStorage.getItem('gdm-world:favorites:v1')
+  draw()
+  expect(tiles()).toEqual(['a'])
+  expect(find<HTMLElement>('.home-favorites-pending').textContent).toBe('Favorites that move to HOME once the works list loads: 1')
+  expect(host.querySelector('.home-onboarding')).toBeNull()
+  act(() => render(<LanguageContext.Provider value="en"><HomePage failed /></LanguageContext.Provider>, host))
+  expect(find<HTMLElement>('.home-favorites-pending').textContent).toBe('Favorites that move to HOME at the next successful connection: 1')
+
+  remount(runtime)
+  expect(tiles()).toEqual(['a', 'AAA world'])
+  expect(hrefs()).toEqual(['https://a.example/new#/x', 'https://play.example/'])
+  expect(host.querySelector('.home-favorites-pending')).toBeNull()
+
+  act(() => homeStore.remove(homeStore.get().items[1].id))
+  remount(runtime)
+  expect(tiles()).toEqual(['a'])
+  expect(localStorage.getItem('gdm-world:favorites:v1')).toBe(stored)
+
+  // A work the loaded catalog does not have yet stays visible as waiting.
+  createLocalPreferences().addFavorites(['99999999-2222-4333-8444-555555555555'])
+  remount(runtime)
+  expect(find<HTMLElement>('.home-favorites-pending').textContent).toBe('Favorites that move to HOME once the works list loads: 1')
+})
+
+it('moves the favorites of an imported GDM World file onto HOME', () => {
+  draw()
+  click('.home-settings-button')
+  type('.home-transfer textarea', JSON.stringify({ format: 'gdm-world-home', v: 1, items: [], settings: {}, favorites: ['url:a.example/x'] }))
+  click('.home-import-check')
+  click('.home-import-merge')
+  expect(hrefs()).toEqual(['https://a.example/x'])
+})
+
+it('imports an uploaded TC Home export file with its theme and warns about the mist background', async () => {
+  const sites = ['c', 'a', 'b'].map(id => ({ id, url: `https://${id}.example/`, title: id, hostname: `${id}.example`, addedAt: 1 }))
+  const settings = { theme: 'dark', backgroundUrl: 'mist:bafyabc', tileStyle: 'frosted', accentColor: '#2563eb' }
+  const text = JSON.stringify({ format: 'tc-home-export', version: 1, exportedAt: 5, sites, settings }, null, 2)
+  draw()
+  click('.home-settings-button')
+  expect(find<HTMLAnchorElement>('.home-tc-link').href).toBe('https://tik-choco.github.io/tc-home/')
+  const input = find<HTMLInputElement>('.home-transfer input[type="file"]')
+  Object.defineProperty(input, 'files', { configurable: true, value: [new File([text], 'tc-home-2026-12-11.json')] })
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+  await vi.waitFor(() => expect(host.querySelector('.home-import-preview')).not.toBeNull())
+  expect(find<HTMLElement>('.home-import-preview').textContent).toContain('3 new, 0 duplicates skipped')
+  expect(find<HTMLElement>('.home-import-mist').textContent).toContain('P2P storage')
+  expect(find<HTMLInputElement>('.home-import-theme input').checked).toBe(true)
+
+  click('.home-import-merge')
+  expect(tiles()).toEqual(['c', 'a', 'b'])
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(localStorage.getItem('tc-theme')).toBe('dark')
+  const status = find<HTMLElement>('.home-transfer [role="status"]').textContent
+  expect(status).toContain('Shortcuts added: 3.')
+  expect(status).toContain('Your TC Home data is untouched.')
+  expect(status).toContain('Set an image URL again')
+
+  // TC Home's default "auto" keeps the choice made here unless the viewer asks for it.
+  type('.home-transfer textarea', text.replace('"dark"', '"auto"'))
+  click('.home-import-check')
+  expect(find<HTMLInputElement>('.home-import-theme input').checked).toBe(false)
+  click('.home-import-merge')
+  expect(localStorage.getItem('tc-theme')).toBe('dark')
+  // Checked, "follow the device" forgets the manual choice.
+  type('.home-transfer textarea', text.replace('"dark"', '"auto"'))
+  click('.home-import-check')
+  click('.home-import-theme input')
+  click('.home-import-merge')
+  expect(localStorage.getItem('tc-theme')).toBeNull()
+  expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
 })

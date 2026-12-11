@@ -265,25 +265,15 @@ function observeImpressions() {
 
 const detailActions = ['.detail-panel .actions a.primary', '.detail-panel .actions a.button:not(.primary)']
 
-it('keeps the favorites page and the works opened from it out of public stats and presence', async () => {
-  const show = observeImpressions()
-  project = { ...project, gameUrl: 'https://example.com/game' }
-  projects = new Map([[PROJECT_ID, project]])
-  createLocalPreferences().toggleFavorite(PROJECT_ID)
-  history.replaceState(null, '', '#/favorites')
-  const { trackProject, setPlaying } = await setup()
-
-  expect(card().textContent).toBe('Train timetable')
-  show()
-  host.addEventListener('click', event => event.preventDefault())
-  for (const selector of ['a.work-play', '.work-actions a.primary', '.work-actions a.button:not(.primary)']) {
-    act(() => host.querySelector<HTMLAnchorElement>(selector)!.click())
-  }
-  act(() => card().click())
-  expect(dialog().open).toBe(true)
-  for (const selector of detailActions) act(() => dialog().querySelector<HTMLAnchorElement>(selector)!.click())
-  expect(trackProject).not.toHaveBeenCalled()
-  expect(setPlaying).not.toHaveBeenCalled()
+it('rewrites a visit to the old favorites address to HOME', async () => {
+  await setup()
+  act(() => {
+    history.replaceState(null, '', '#/favorites')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(location.hash).toBe('#/home')
+  expect(document.title).toBe('HOME – GDM World')
+  expect(host.querySelector('.home-page')).not.toBeNull()
 })
 
 it('still tracks impressions on the public catalog', async () => {
@@ -351,21 +341,39 @@ it('shows HOME when the runtime cannot start', async () => {
   expect(host.querySelector('.home-add')).not.toBeNull()
 })
 
-it('shows favorite apps without the runtime and notes that favorite works are still loading', async () => {
+it('moves old favorites onto HOME: addresses at once, catalog works when the catalog arrives', async () => {
+  project = { ...project, gameUrl: 'https://example.com/game' }
+  projects = new Map([[PROJECT_ID, project]])
   createLocalPreferences().addFavorites(['url:tik-choco.github.io/tc-chat', PROJECT_ID])
+  const stored = localStorage.getItem('gdm-world:favorites:v1')
   history.replaceState(null, '', '#/favorites')
   let finish!: () => void
   const initialization = new Promise<void>(resolve => { finish = resolve })
   await setup('public', undefined, undefined, undefined, undefined, initialization)
+  const tiles = () => [...host.querySelectorAll('.home-tile-title')].map(element => element.textContent)
 
-  expect(host.querySelector('.home-favorite-links h3')?.textContent).toBe('TC Chat')
-  expect(host.querySelector('main [role="status"]')?.textContent).toBe('Favorite works appear once the catalog loads.')
+  expect(location.hash).toBe('#/home')
+  expect(tiles()).toEqual(['TC Chat'])
+  expect(host.querySelector('.home-favorites-pending')?.textContent)
+    .toBe('Favorites that move to HOME once the works list loads: 1')
   await act(async () => {
     finish()
     await initialization
   })
-  expect(card().textContent).toBe('Train timetable')
-  expect(host.querySelector('.home-favorite-links h3')?.textContent).toBe('TC Chat')
+  expect(tiles()).toEqual(['TC Chat', 'Train timetable'])
+  expect([...host.querySelectorAll('.home-tile')].at(-1)?.getAttribute('href')).toBe('https://example.com/game')
+  expect(host.querySelector('.home-favorites-pending')).toBeNull()
+  expect(localStorage.getItem('gdm-world:favorites:v1')).toBe(stored)
+})
+
+it('moves favorite works and follows their address without HOME being open', async () => {
+  project = { ...project, gameUrl: 'https://example.com/game' }
+  projects = new Map([[PROJECT_ID, project]])
+  createLocalPreferences().addFavorites([PROJECT_ID])
+  const { setProjects } = await setup()
+  expect(homeStore.get().items).toMatchObject([{ workId: PROJECT_ID, url: 'https://example.com/game' }])
+  setProjects(new Map([[PROJECT_ID, { ...project, gameUrl: 'https://example.com/moved' }]]))
+  expect(homeStore.get().items).toMatchObject([{ workId: PROJECT_ID, url: 'https://example.com/moved' }])
 })
 
 function press(target: HTMLElement) {
@@ -544,14 +552,13 @@ it('consolidates account actions with a profile link, invitation badge and keybo
   expect(trigger.querySelector('.nav-dot')).not.toBeNull()
   expect(menu.hidden).toBe(true)
   expect(host.querySelector('.app-controls > a[href="#/new"]')).not.toBeNull()
-  expect(host.querySelector('.app-controls > a[href="#/favorites"]')).not.toBeNull()
+  expect(host.querySelector('a[href="#/favorites"]')).toBeNull()
   openAccountMenu()
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   expect(menu.hidden).toBe(false)
   expect(document.activeElement).toBe(menu.querySelector('.header-profile-link'))
   expect(menu.querySelector('a[href="#/admin"]')).not.toBeNull()
   expect(menu.querySelector('a[href="#/groups"] .nav-dot')).not.toBeNull()
-  expect(menu.querySelector('a[href="#/favorites"]')).not.toBeNull()
   expect(menu.querySelector('.identity')?.getAttribute('aria-label')).toMatch(/^Copy DID did:key:/)
   act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
   expect(menu.hidden).toBe(true)
@@ -665,24 +672,25 @@ it('reveals filters with the button or slash, focuses search, and shows active f
   expect(card()).not.toBeNull()
 })
 
-it('shares local favorites across cards, the favorites route and detail, and shows read-only public reactions', async () => {
+it('saves a work with the one HOME action on cards and detail, and shows read-only public reactions', async () => {
+  project = { ...project, gameUrl: 'https://example.com/game' }
+  projects = new Map([[PROJECT_ID, project]])
   const { setReactions } = await setup()
   setReactions([{ emoji: '👍', count: 3, mine: false }])
   const chip = host.querySelector<HTMLButtonElement>('.reaction-chip')!
   expect(chip.disabled).toBe(true)
   expect(chip.textContent).toBe('👍3')
   expect(host.querySelector('.reaction-add')).toBeNull()
-  const add = host.querySelector<HTMLButtonElement>('button[aria-label="Add to favorites (this device only)"]')!
+  expect(host.querySelector('.reaction-favorite')).toBeNull()
+  const add = host.querySelector<HTMLButtonElement>('button[aria-label="Add to HOME: Train timetable"]')!
   act(() => add.click())
   expect(add.getAttribute('aria-pressed')).toBe('true')
-  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/favorites"]')!.click())
-  await vi.waitFor(() => expect(host.querySelector('.work-grid')?.getAttribute('aria-label')).toBe('Favorites'))
-  expect(location.hash).toBe('#/favorites')
-  act(() => card().click())
-  expect(dialog().querySelector('button[aria-label="Remove from favorites"]')).not.toBeNull()
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/home"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.home-tile-title')?.textContent).toBe('Train timetable'))
+  act(() => host.querySelector<HTMLAnchorElement>('.home-tiles .home-detail-link')!.click())
+  expect(dialog().querySelector('button[aria-label="Remove from HOME: Train timetable"]')).not.toBeNull()
+  expect(dialog().querySelector('.reaction-favorite')).toBeNull()
   expect(dialog().querySelector('.review-composer')).toBeNull()
-  act(() => dialog().querySelector<HTMLButtonElement>('button[aria-label="Remove from favorites"]')!.click())
-  expect(host.querySelector('.empty-state')?.textContent).toContain('No favorites yet.')
 })
 
 it('adds a member reaction using the picker, persists recents and toggles it in detail', async () => {

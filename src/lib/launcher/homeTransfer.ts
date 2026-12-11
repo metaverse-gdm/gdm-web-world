@@ -1,12 +1,15 @@
 import { bounded, isObject, LIMITS, validDate } from '../wires'
 import { makeTitle, normalizeUrlKey, safeHostname } from './homeUrl'
-import { MAX_HOME_ID, validAccentColor, validBackground, validTileStyle } from './homeStore'
+import { isDisplayableBackground, MAX_HOME_ID, validAccentColor, validBackground, validTileStyle } from './homeStore'
 import type { HomeItem, HomeSettings, HomeState } from './homeStore'
 import { isHomeUrl, validWorkId } from './workId'
 
 export const MAX_IMPORT_BYTES = 1_000_000
 const FORMAT = 'gdm-world-home'
+/** TC Home's official export file (docs/home-export.md in tc-home). */
+const TC_FORMAT = 'tc-home-export'
 
+export type ImportTheme = 'light' | 'dark' | 'auto'
 export type ImportData = {
   /** In the exported order, without duplicates inside the file. */
   items: HomeItem[]
@@ -17,8 +20,14 @@ export type ImportData = {
   repeated: number
   /** Entries without a usable http(s) address. */
   invalid: number
+  fromTcHome: boolean
+  /** Only for TC Home data that has settings. */
+  theme?: ImportTheme
+  /** The background is a reference into mist storage (TC Home's); the image itself is not in the data. */
+  mistBackground: boolean
 }
-export type ImportResult = { data: ImportData } | { error: 'tooLarge' | 'invalid' }
+export type ImportError = 'tooLarge' | 'invalid' | 'unsupportedVersion'
+export type ImportResult = { data: ImportData } | { error: ImportError }
 export type ImportMode = 'merge' | 'replace'
 
 export function exportHome(state: HomeState, favorites: Iterable<string>, now = Date.now()) {
@@ -34,14 +43,21 @@ function decoded(value: unknown): unknown {
 function importedSettings(value: unknown): Partial<HomeSettings> {
   const settings: Partial<HomeSettings> = {}
   if (!isObject(value)) return settings
-  // TC Home's theme (or legacy darkMode) is ignored: GDM World has one theme for the whole site.
   if (validBackground(value.backgroundUrl)) settings.backgroundUrl = value.backgroundUrl
   if (validTileStyle(value.tileStyle)) settings.tileStyle = value.tileStyle
   if (validAccentColor(value.accentColor)) settings.accentColor = value.accentColor
   return settings
 }
 
-function importedItems(values: unknown[], now: number) {
+/** TC Home's theme, or the `darkMode` flag its older versions wrote. */
+function importedTheme({ theme, darkMode }: Record<string, unknown>): ImportTheme {
+  if (theme === 'light' || theme === 'dark' || theme === 'auto') return theme
+  if (typeof darkMode === 'boolean') return darkMode ? 'dark' : 'light'
+  return 'auto'
+}
+
+/** `ownFields` keeps the catalog link, which only GDM World writes. */
+function importedItems(values: unknown[], now: number, ownFields: boolean) {
   const items: HomeItem[] = []
   const keys = new Set<string>()
   const ids = new Set<string>()
@@ -61,23 +77,36 @@ function importedItems(values: unknown[], now: number) {
       id, url, hostname,
       title: title || makeTitle(hostname),
       addedAt: validDate(value.addedAt) ? value.addedAt : now,
-      ...(validWorkId(value.workId) ? { workId: value.workId } : {}),
-      ...(value.customTitle === true ? { customTitle: true as const } : {}),
+      ...(ownFields && validWorkId(value.workId) ? { workId: value.workId } : {}),
+      ...(ownFields && value.customTitle === true ? { customTitle: true as const } : {}),
     })
   }
   return { items, repeated, invalid }
 }
 
-/** Accepts a GDM World export, a TC Home snapshot, a TC Home sites array or a TC Home localStorage dump. */
+/** Accepts a GDM World export, a TC Home export file, snapshot, sites array or localStorage dump. */
 export function parseImport(text: string, now = Date.now()): ImportResult {
   if (new TextEncoder().encode(text).length > MAX_IMPORT_BYTES) return { error: 'tooLarge' }
+  // trim() also removes a leading byte-order mark.
   const value = decoded(text.trim())
   let sites: unknown
   let settings: unknown
   let favorites: unknown
+  let source: 'gdm' | 'tcExport' | 'tcOther' = 'tcOther'
   if (Array.isArray(value)) sites = value
-  else if (isObject(value) && value.format === FORMAT && value.v === 1) {
-    ({ items: sites, settings, favorites } = value)
+  else if (isObject(value) && typeof value.format === 'string') {
+    if (value.format === TC_FORMAT) {
+      if (value.version !== 1) return { error: 'unsupportedVersion' }
+      if (!isObject(value.settings)) return { error: 'invalid' }
+      source = 'tcExport'
+      sites = value.sites
+      settings = value.settings
+    } else if (value.format === FORMAT) {
+      if (typeof value.v === 'number' && value.v > 1) return { error: 'unsupportedVersion' }
+      if (value.v !== 1) return { error: 'invalid' }
+      source = 'gdm'
+      ;({ items: sites, settings, favorites } = value)
+    }
   } else if (isObject(value) && value.version === 1 && Array.isArray(value.sites)) {
     ({ sites, settings } = value)
   } else if (isObject(value) && ('tc-home-sites' in value || 'tc-home-settings' in value)) {
@@ -85,17 +114,25 @@ export function parseImport(text: string, now = Date.now()): ImportResult {
     settings = decoded(value['tc-home-settings'])
   }
   if (!Array.isArray(sites)) return { error: 'invalid' }
+  const imported = importedItems(sites, now, source !== 'tcExport')
+  // An export whose every address is unusable is a broken file, not an empty HOME.
+  if (source === 'tcExport' && sites.length && !imported.items.length) return { error: 'invalid' }
+  const parsed = importedSettings(settings)
   return { data: {
-    ...importedItems(sites, now),
-    settings: importedSettings(settings),
+    ...imported,
+    settings: parsed,
     favorites: Array.isArray(favorites) ? [...new Set(favorites.filter(validWorkId))] : [],
+    fromTcHome: source !== 'gdm',
+    ...(source !== 'gdm' && isObject(settings) ? { theme: importedTheme(settings) } : {}),
+    mistBackground: !!parsed.backgroundUrl?.startsWith('mist:'),
   } }
 }
 
-/** An import never clears a background or accent colour the viewer already has. */
+/** An import never clears a background or accent colour the viewer already has, nor hides a shown background. */
 function mergedSettings(current: HomeSettings, imported: Partial<HomeSettings>): HomeSettings {
+  const keepShown = imported.backgroundUrl?.startsWith('mist:') && isDisplayableBackground(current.backgroundUrl)
   return {
-    backgroundUrl: imported.backgroundUrl || current.backgroundUrl,
+    backgroundUrl: (keepShown ? '' : imported.backgroundUrl) || current.backgroundUrl,
     tileStyle: imported.tileStyle ?? current.tileStyle,
     accentColor: imported.accentColor || current.accentColor,
   }

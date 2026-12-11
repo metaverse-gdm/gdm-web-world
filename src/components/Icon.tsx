@@ -11,7 +11,6 @@ const icons = {
   editorRight: <path d="M5 12h14m-7-7 7 7-7 7" />,
   search: <><circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4 4" /></>,
   reaction: <><path d="M20 11a9 9 0 1 1-9-9M8 10h.01M14 10h.01M8 14a4 4 0 0 0 7 0M19 2v6m-3-3h6" /></>,
-  bookmark: <path d="M6 3h12v18l-6-4.5L6 21Z" />,
   chevron: <path d="m6 9 6 6 6-6" />,
   play: <path d="M8 5.5 19 12 8 18.5Z" fill="currentColor" />,
   pause: <path d="M9 5v14m6-14v14" />,

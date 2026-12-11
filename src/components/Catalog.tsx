@@ -18,13 +18,11 @@ import type { KindFilter } from './ProjectKindTabs'
 
 const noTracking = () => {}
 
-export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, emptyActions, runtime, initialSearch, publicCatalog, personal = false }: {
+export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, emptyActions, runtime, initialSearch, publicCatalog }: {
   projects: ReadonlyMap<string, ProjectRecord>
   groupFor(project: ProjectRecord): GroupView | undefined
   trackProject?(id: string, metric: StatsMetric): void; impressionsActive: boolean; label?: string; emptyMessage?: string; emptyActions?: ComponentChildren
   runtime: Runtime; initialSearch?: string; publicCatalog?: boolean
-  /** The viewer's own list: nothing done here reaches public stats or presence. */
-  personal?: boolean
 }) {
   const t = useMessages()
   const locale = documentLanguages[useContext(LanguageContext)]
@@ -107,7 +105,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
     </div>
     {!catalogEmpty && <span class="sr-only" role="status">{t.results(shown.length)}</span>}
     <ProjectGrid projects={shown} newProjects={newProjects} order={order} label={label ?? t.catalog} groupFor={groupFor}
-      trackProject={!personal && trackProject || noTracking} personal={personal}
+      trackProject={trackProject || noTracking}
       impressionsActive={impressionsActive} runtime={runtime} />
     {catalogEmpty && <EmptyCatalog runtime={runtime} />}
     {!catalogEmpty && shown.length === 0 && (entries.length === 0

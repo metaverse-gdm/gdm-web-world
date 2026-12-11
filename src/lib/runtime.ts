@@ -107,7 +107,6 @@ function startRuntime(identity: DidIdentity) {
   const offCatalog = store.subscribe(updateCatalog)
   const offRequests = requests.subscribe(emit)
   const offPreferences = preferences.subscribe(emit)
-  const offFavorites = preferences.watchFavorites()
   const offStats = stats.subscribe(emit)
   let statsRollover: ReturnType<typeof setTimeout>
   function scheduleStatsRollover() {
@@ -640,7 +639,7 @@ function startRuntime(identity: DidIdentity) {
       statsPublisher.dispose()
       statsMirror.dispose()
       localPerson.dispose()
-      offCatalog(); offRequests(); offPreferences(); offFavorites()
+      offCatalog(); offRequests(); offPreferences()
       offStats()
       clearTimeout(policyTimer)
       clearTimeout(statsRollover)

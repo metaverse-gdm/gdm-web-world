@@ -76,6 +76,8 @@ export function createHomeStore() {
   // Data written by a newer version stays untouched.
   let writable = true
   let persistRequested = false
+  // Whether the live state is what storage holds.
+  let saved = true
   const listeners = new Set<() => void>()
 
   function get(): HomeState {
@@ -84,6 +86,7 @@ export function createHomeStore() {
     if (raw === seen) return state
     seen = raw
     writable = true
+    saved = true
     try {
       const value: unknown = JSON.parse(raw ?? 'null')
       if (isObject(value) && typeof value.v === 'number' && value.v > 1) writable = false
@@ -96,10 +99,12 @@ export function createHomeStore() {
 
   function set(next: HomeState) {
     state = next
+    saved = false
     if (writable) try {
       const raw = JSON.stringify({ v: 1, ...next })
       localStorage.setItem(KEY, raw)
       seen = raw
+      saved = true
     } catch { /* Quota or restricted storage: keep the live state. */ }
     for (const callback of listeners) callback()
   }
@@ -146,6 +151,25 @@ export function createHomeStore() {
       } else if (next.workId && name !== item.title) next.customTitle = true
       set({ ...current, items: current.items.map(entry => entry.id === id ? next : entry) })
       return true
+    },
+    saved: () => saved,
+    /**
+     * Moves catalog shortcuts to their work's current address, so they keep opening it offline.
+     * An address another shortcut already has is left alone.
+     */
+    syncWorks(target: (workId: string) => { url: string; title: string } | undefined) {
+      const current = get()
+      const items = [...current.items]
+      let changed = false
+      for (const [index, item] of items.entries()) {
+        const next = item.workId === undefined ? undefined : target(item.workId)
+        if (!next || next.url === item.url || !isHomeUrl(next.url)
+          || findHomeItem(items.filter(entry => entry.id !== item.id), next.url)) continue
+        const title = next.title.trim().slice(0, LIMITS.title).trim()
+        items[index] = { ...item, url: next.url, hostname: safeHostname(next.url), title: !item.customTitle && title || item.title }
+        changed = true
+      }
+      if (changed) set({ ...current, items })
     },
     remove(id: string) {
       const current = get()

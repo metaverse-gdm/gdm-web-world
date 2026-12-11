@@ -15,7 +15,6 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
   const [pending, setPending] = useState<{ emoji: string; active: boolean }>()
   const [failed, setFailed] = useState(false)
   const member = !!runtime.getCatalog().roles.get(runtime.getSelf().id)
-  const favorite = runtime.preferences.getFavorites().has(projectId)
   const reactions = runtime.getProjectReactions(projectId)
   const displayed = reactions.map(reaction => pending?.emoji === reaction.emoji ? {
     ...reaction, mine: pending.active, count: reaction.count + Number(pending.active) - Number(reaction.mine),
@@ -25,7 +24,6 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
   }
   const visible = displayed.filter(reaction => reaction.count > 0).sort((a, b) => b.count - a.count)
   const capped = visible.filter(reaction => reaction.mine).length >= MAX_PROJECT_REACTIONS
-  const favoriteLabel = favorite ? t.unfavorite : t.favorite
   const closePicker = useCallback((restoreFocus: boolean) => {
     setOpen(false)
     if (restoreFocus) trigger.current?.focus({ preventScroll: true })
@@ -55,8 +53,6 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
       aria-haspopup="dialog" aria-expanded={open && !capped} aria-controls={open ? pickerId : undefined}
       aria-disabled={capped || !!pending} data-tooltip={capped ? t.reactionLimit : t.addReaction}
       onClick={() => { if (!capped && !pending) setOpen(!open) }}><Icon name="reaction" /></button>}
-    <button type="button" class="reaction-button reaction-favorite" aria-label={favoriteLabel} aria-pressed={favorite}
-      data-tooltip={favoriteLabel} onClick={() => runtime.preferences.toggleFavorite(projectId)}><Icon name="bookmark" /></button>
     <ProjectHomeButton project={runtime.getCatalog().projects?.get(projectId)} />
     {open && member && !capped && trigger.current && <EmojiPicker id={pickerId} anchor={trigger.current}
       recent={runtime.preferences.getRecentEmojis()} onClose={closePicker} onChoose={emoji => {

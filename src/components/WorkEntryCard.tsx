@@ -1,19 +1,8 @@
 import { openProjectFromCatalog } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { WorkEntry } from '../lib/launcher/discover'
-import type { createLocalPreferences } from '../lib/localPreferences'
 import { HomeToggle } from './AddToHome'
 import { Icon } from './Icon'
-
-export type FavoritePreferences = ReturnType<typeof createLocalPreferences>
-
-export function FavoriteButton({ workId, title, preferences }: { workId: string; title: string; preferences: FavoritePreferences }) {
-  const t = useMessages()
-  const favorite = preferences.getFavorites().has(workId)
-  const label = favorite ? t.unfavorite : t.favorite
-  return <button type="button" class="reaction-button reaction-favorite" aria-label={`${label}: ${title}`} aria-pressed={favorite}
-    data-tooltip={label} onClick={() => preferences.toggleFavorite(workId)}><Icon name="bookmark" /></button>
-}
 
 export function DetailLink({ projectId, title }: { projectId: string; title: string }) {
   const t = useMessages()
@@ -25,8 +14,8 @@ export function DetailLink({ projectId, title }: { projectId: string; title: str
   }}>{t.home.details}</a>
 }
 
-/** The same card for TC Apps, catalog works and saved links. Launching is a plain link: nothing is counted. */
-export function WorkEntryCard({ entry, preferences }: { entry: WorkEntry; preferences: FavoritePreferences }) {
+/** The same card for TC Apps and catalog works. Launching is a plain link: nothing is counted. */
+export function WorkEntryCard({ entry }: { entry: WorkEntry }) {
   const t = useMessages()
   return <li class="home-work" data-work={entry.workId}>
     <h3>{entry.title}</h3>
@@ -42,7 +31,6 @@ export function WorkEntryCard({ entry, preferences }: { entry: WorkEntry; prefer
         {t.open}<Icon name="external" />
       </a>
       <HomeToggle url={entry.url} title={entry.title} workId={entry.projectId} labelled />
-      <FavoriteButton workId={entry.workId} title={entry.title} preferences={preferences} />
       {entry.projectId && <DetailLink projectId={entry.projectId} title={entry.title} />}
     </div>
   </li>

@@ -98,13 +98,11 @@ Linux / macOS では Node.js 22.12 以降または Node.js 24 と npm を使え�
 
 ## HOME
 
-`#/home` は自分用のスタートページです。ショートカット・設定・お気に入りはこのブラウザーのローカルストレージに保存し、P2P に接続できないときも使えます。HOME とお気に入りから開いた操作は、公開の統計やプレイ中の表示には送りません。
+`#/home` は自分用のスタートページです。ショートカットと設定はこのブラウザーのローカルストレージに保存し、P2P に接続できないときも使えます。HOME から開いた操作は、公開の統計やプレイ中の表示には送りません。
 
-TC Home のデータは、**HOMEの設定 → データの移行** で読み込みます（別オリジンのため自動では読み取りません）。TC Home に書き出しボタンが付くまでは、TC Home の開発者ツールで次を実行し、結果を貼り付けてください。
+TC Home から移るには、TC Home の **設定 → データの書き出し／読み込み** でファイル（`tc-home-YYYY-MM-DD.json`）を書き出し、GDM World の **HOMEの設定 → データの移行** で選びます。読み込む前に件数・テーマ・背景についての注意を確認できます。TC Home のデータはそのまま残り、元のサイトも引き続き使えます。
 
-```js
-JSON.stringify({ 'tc-home-sites': localStorage['tc-home-sites'], 'tc-home-settings': localStorage['tc-home-settings'] })
-```
+お気に入りは HOME に統合しました。以前のお気に入りは自動で HOME に移ります（カタログの作品は、一覧を読み込んだ時点で移ります）。ポート・パスの大文字小文字・`#` 以降が異なるアドレスは、別のショートカットとして扱います。
 
 ## カタログの保管
 
@@ -151,7 +149,11 @@ GDM World is a static, browser-only catalog for games, tools, and creative work.
 
 Authors and admins can see 7- and 30-day engagement in the project dialog. Signed `gdmw:stats` records count each viewer DID once per project, metric, and UTC day, excluding the author. Stats are kept locally and synced in the public P2P room for 90 UTC days. New DIDs can inflate counts.
 
-**HOME** (`#/home`) is a personal start page. Shortcuts, settings and favorites live in this browser's local storage and work without a P2P connection. Launches from HOME and favorites are not sent to public stats or shown as "playing". To move from TC Home, use **HOME settings → Move your data** (another origin, so nothing is read automatically). Until TC Home has an export button, run `JSON.stringify({ 'tc-home-sites': localStorage['tc-home-sites'], 'tc-home-settings': localStorage['tc-home-settings'] })` in TC Home's devtools and paste the result.
+**HOME** (`#/home`) is a personal start page. Shortcuts and settings live in this browser's local storage and work without a P2P connection. Launches from HOME are not sent to public stats or shown as "playing".
+
+To move from TC Home, open **Settings → Export / import data** there and export the file (`tc-home-YYYY-MM-DD.json`), then choose it in GDM World under **HOME settings → Move your data**. A preview shows the counts, the theme and a note about the background before anything changes. TC Home keeps its data and the old site stays usable.
+
+Favorites are now part of HOME. Old favorites move there automatically (catalog works once the catalog loads). Addresses that differ in port, path case or `#` fragment are separate shortcuts.
 
 ## 中文
 
@@ -163,7 +165,11 @@ GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游�
 
 作者和管理员可以在作品详情对话框中查看过去 7 天和 30 天的互动统计。签名的 `gdmw:stats` 记录按作品、指标和 UTC 日期统计，每个访客 DID 只计一次，作者本人不计入。统计记录保存在本地，并通过公开 P2P 房间同步，保留 90 个 UTC 日。创建新的 DID 可以抬高统计数字。
 
-**HOME**（`#/home`）是个人起始页。快捷方式、设置和收藏保存在本浏览器的本地存储中，无需 P2P 连接即可使用。从 HOME 和收藏页打开的内容不会发送到公开统计，也不会显示为“游玩中”。从 TC Home 迁移请使用 **HOME 设置 → 迁移数据**（两者来源不同，不会自动读取）。在 TC Home 提供导出按钮之前，可在 TC Home 的开发者工具中运行 `JSON.stringify({ 'tc-home-sites': localStorage['tc-home-sites'], 'tc-home-settings': localStorage['tc-home-settings'] })`，然后粘贴结果。
+**HOME**（`#/home`）是个人起始页。快捷方式和设置保存在本浏览器的本地存储中，无需 P2P 连接即可使用。从 HOME 打开的内容不会发送到公开统计，也不会显示为“游玩中”。
+
+从 TC Home 迁移：在 TC Home 打开 **设置 → 导出/导入数据**，导出文件（`tc-home-YYYY-MM-DD.json`），然后在 GDM World 的 **HOME 设置 → 迁移数据** 中选择该文件。导入前可预览数量、主题和背景提示。TC Home 的数据会保留，原网站仍可继续使用。
+
+收藏已并入 HOME。以前的收藏会自动移到 HOME（目录中的作品在目录加载后移入）。端口、路径大小写或 `#` 片段不同的地址视为不同的快捷方式。
 
 ## License
 

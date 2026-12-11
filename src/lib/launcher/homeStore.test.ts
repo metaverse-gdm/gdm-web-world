@@ -42,6 +42,35 @@ it('keeps the display order across instances and rejects duplicates', () => {
   expect(createHomeStore().get().items[1]).toMatchObject({ title: 'moved', hostname: 'moved.example' })
 })
 
+it('follows catalog addresses and titles without taking another shortcut\'s address', () => {
+  const store = createHomeStore()
+  const [one, two, three] = [4, 5, 6].map(n => `190b17ef-7ad2-43e4-b374-351e89cc5c4${n}`)
+  store.add({ url: 'https://old.example/', title: 'Old', workId: one })
+  store.add({ url: 'https://mine.example/', title: 'Catalog name', workId: two })
+  store.update(store.get().items[1].id, { url: 'https://mine.example/', title: 'My name' })
+  store.add({ url: 'https://c.example/', title: 'C', workId: three })
+  store.add({ url: 'https://taken.example/', title: 'Taken' })
+  const catalog: Record<string, { url: string; title: string }> = {
+    [one]: { url: 'https://new.example/app', title: 'New' },
+    [two]: { url: 'https://moved.example/', title: 'Renamed in catalog' },
+    [three]: { url: 'https://taken.example', title: 'C2' },
+  }
+  const listener = vi.fn()
+  const stop = store.subscribe(listener)
+  store.syncWorks(id => catalog[id])
+  expect(createHomeStore().get().items).toMatchObject([
+    { url: 'https://new.example/app', hostname: 'new.example', title: 'New' },
+    { url: 'https://moved.example/', hostname: 'moved.example', title: 'My name', customTitle: true },
+    { url: 'https://c.example/', title: 'C' },
+    { url: 'https://taken.example/', title: 'Taken' },
+  ])
+  expect(listener).toHaveBeenCalledOnce()
+  store.syncWorks(id => catalog[id])
+  store.syncWorks(() => undefined)
+  expect(listener).toHaveBeenCalledOnce()
+  stop()
+})
+
 it('keeps live state when storage cannot be written', () => {
   const fail = () => { throw new DOMException('full', 'QuotaExceededError') }
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: fail })

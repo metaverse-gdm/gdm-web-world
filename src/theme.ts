@@ -28,6 +28,19 @@ export function setTheme(theme: Theme): void {
   listeners.forEach(listener => listener(theme))
 }
 
+/** Forgets the manual choice and follows the system again. */
+export function clearTheme(): void {
+  chosenTheme = null
+  delete document.documentElement.dataset.theme
+  try {
+    window.localStorage.removeItem('tc-theme')
+  } catch {
+    // Following the system still applies for this session.
+  }
+  const theme = getTheme()
+  listeners.forEach(listener => listener(theme))
+}
+
 function onSystemChange(): void {
   if (chosenTheme === null) listeners.forEach(listener => listener(getTheme()))
 }

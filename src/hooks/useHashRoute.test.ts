@@ -11,9 +11,9 @@ it('keeps bookmarked catalog search hashes usable', () => {
   expect(readRoute('#/works?q=game')).toEqual({ page: 'catalog', search: 'q=game' })
 })
 
-it('treats favorites as a catalog route', () => {
-  expect(readRoute('#/favorites')).toEqual({ page: 'favorites' })
-  expect(isCatalogRoute(readRoute('#/favorites'))).toBe(true)
+it('sends old favorites bookmarks to HOME', () => {
+  expect(readRoute('#/favorites')).toEqual({ page: 'home' })
+  expect(isCatalogRoute(readRoute('#/favorites'))).toBe(false)
 })
 
 it.each(['RPG', '日本語', '中文 游戏', 'A/B & C#100%', '🎮'])('round-trips tag %s through a catalog route', tag => {

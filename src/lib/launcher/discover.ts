@@ -7,7 +7,7 @@ import type { ProjectRecord } from '../wires'
 import { findAppGuide } from './appGuide'
 import type { AiNeed, Purpose } from './appGuide'
 import registry from './tcRegistry.json'
-import { urlKeyOf, urlWorkId } from './workId'
+import { urlKeyOf, urlWorkId, workIdMatchesUrl } from './workId'
 import type { HomeItem } from './homeStore'
 import { makeTitle, safeHostname } from './homeUrl'
 
@@ -59,9 +59,13 @@ export function filterEntries(entries: WorkEntry[], purpose: Purpose | 'all', wi
 
 /** Describe a favorited address from the TC registry or the HOME shortcut that has it. */
 export function urlEntry(workId: string, items: readonly HomeItem[], language: Language, tcSource: string, linkSource: string): WorkEntry {
-  const known = tcEntries(language, tcSource).find(entry => entry.workId === workId)
+  const entries = tcEntries(language, tcSource)
+  const exact = entries.find(entry => entry.workId === workId)
+  if (exact) return exact
+  // A legacy ID can fit several addresses: an exact shortcut, then any shortcut, then a registry app.
+  const item = items.find(entry => urlWorkId(entry.url) === workId) ?? items.find(entry => workIdMatchesUrl(workId, entry.url))
+  const known = !item && entries.find(entry => workIdMatchesUrl(workId, entry.url))
   if (known) return known
-  const item = items.find(entry => urlWorkId(entry.url) === workId)
   // An imported favorite without a shortcut still has its normalized address.
   const url = item?.url ?? `https://${urlKeyOf(workId)}`
   return { workId, url, title: item?.title ?? makeTitle(safeHostname(url)), source: linkSource, purposes: [] }

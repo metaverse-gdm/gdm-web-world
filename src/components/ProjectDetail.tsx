@@ -27,7 +27,7 @@ import { ProjectReviews } from './ProjectReviews'
 
 type Props = {
   project: ProjectRecord; runtime: Runtime
-  /** Opened over HOME or favorites: nothing done here reaches public stats or presence. */
+  /** Opened over HOME:nothing done here reaches public stats or presence. */
   personal?: boolean
 } & (
   { variant?: 'page' } | { variant: 'modal'; titleId: string; onDeleted(): void }

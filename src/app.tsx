@@ -6,6 +6,7 @@ import { getDisplayName, getProfile, subscribeProfiles } from './lib/identity'
 import type { NetworkView } from './lib/network'
 import { createLocalPreferences } from './lib/localPreferences'
 import { createBgmController } from './lib/bgm'
+import { followCatalog } from './lib/launcher/followCatalog'
 import { localizedProject } from './lib/localizedProject'
 import type { ProjectRecord } from './lib/wires'
 import { isHttpUrl, personId } from './lib/wires'
@@ -20,7 +21,6 @@ import { CatalogLoading } from './components/EmptyCatalog'
 import { GardenPage } from './components/GardenPage'
 import { PlazaPage } from './components/PlazaPage'
 import { HomePage } from './components/HomePage'
-import { FavoritesPage } from './components/FavoritesPage'
 import { PeopleDirectory } from './components/PeoplePage'
 import { PersonPage } from './components/PersonPage'
 import { TagPage } from './components/TagPage'
@@ -43,7 +43,7 @@ import { getTheme, setTheme, subscribeTheme } from './theme'
 function PrimaryNav({ page, mobile = false }: { page: string; mobile?: boolean }) {
   const t = useMessages()
   const people = page === 'people' || page === 'person' || page.startsWith('group')
-  const works = page === 'catalog' || page === 'tag' || page === 'detail' || page === 'favorites' || page === 'new' || page === 'edit'
+  const works = page === 'catalog' || page === 'tag' || page === 'detail' || page === 'new' || page === 'edit'
   return <nav class={`primary-nav${mobile ? ' primary-nav--mobile' : ''}`} aria-label={t.navigation}>
     <a href="#/" aria-current={page === 'garden' || page === 'plaza' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}</a>
     <a href="#/works" aria-current={works ? 'page' : undefined}><Icon name="gamepad" />{t.garden.nav.works}</a>
@@ -117,8 +117,6 @@ function Header({ runtime, page, lang, setLang, sound }: {
       <div class="app-controls">
         {role && <a class="icon-button" href="#/new" aria-current={page === 'new' ? 'page' : undefined}
           aria-label={t.newProject} data-tooltip={t.newProject}><Icon name="plus" /></a>}
-        <a class="icon-button header-favorites" href="#/favorites" aria-current={page === 'favorites' ? 'page' : undefined}
-            aria-label={t.favorites} data-tooltip={t.favorites}><Icon name="bookmark" /></a>
         <div class="header-account" ref={menuRoot} onFocusOut={event => {
           if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
         }}>
@@ -154,8 +152,6 @@ function Header({ runtime, page, lang, setLang, sound }: {
               <SoundToggle {...sound} showLabel />
             </div>
             <nav class="header-menu-links" aria-label={t.navigation}>
-              <a class="header-menu-action menu-favorites" href="#/favorites" aria-current={page === 'favorites' ? 'page' : undefined}
-                onClick={closeForNavigation}><Icon name="bookmark" />{t.favorites}</a>
               <a class="header-menu-action nav-groups" href="#/groups" aria-current={page.startsWith('group') ? 'page' : undefined}
                 aria-label={groupsLabel} onClick={closeForNavigation}><Icon name="users" />{t.groups.title}{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}</a>
               {role === 'admin' && <a class="header-menu-action" href="#/admin" aria-current={page === 'admin' ? 'page' : undefined}
@@ -199,7 +195,8 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   }, [soundPreferences])
   const catalogRoute = isCatalogRoute(route)
   // Keep the originating project grid mounted behind the dialog, including the garden.
-  const ownBackground = route.page === 'garden' || route.page === 'favorites' || route.page === 'home' ? `${route.page}:`
+  const ownBackground = route.page === 'garden' || route.page === 'home'
+    ? `${route.page}:`
     : route.page === 'catalog' ? `catalog:${'search' in route ? route.search : ''}`
       : route.page === 'person' || route.page === 'group' || route.page === 'tag' ? `${route.page}:${route.id}` : undefined
   const [savedBackground, setSavedBackground] = useState(ownBackground)
@@ -210,8 +207,8 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   const backgroundId = background?.slice(separator + 1) ?? ''
   const dialogRoute = catalogRoute || route.page === 'home'
   const routeKey = dialogRoute ? background ?? 'catalog:' : `${route.page}:${route.id ?? ''}`
-  // The viewer's own pages, and works opened over them, stay out of public stats.
-  const personal = backgroundPage === 'home' || backgroundPage === 'favorites'
+  // The viewer's own page, and works opened over it, stay out of public stats.
+  const personal = backgroundPage === 'home'
   const directoryRoute = route.page === 'people' || route.page === 'groups'
   const navPage = route.page === 'detail' ? backgroundPage ?? 'catalog' : route.page
   const detailId = route.page === 'detail' ? route.id : undefined
@@ -242,7 +239,6 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     case 'groups': pageTitle = t.groups.title; break
     case 'group-new': pageTitle = t.groups.create; break
     case 'group-edit': pageTitle = t.groups.edit; break
-    case 'favorites': pageTitle = t.favorites; break
     case 'new': pageTitle = t.newProject; break
     case 'admin': pageTitle = t.admin; break
     case 'settings': pageTitle = t.settings; break
@@ -265,11 +261,9 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     if (projectId) project = runtime.getCatalog().projects.get(projectId)
     canRequest = !runtime.getCatalog().roles.get(runtime.getSelf().id)
   }
-  // HOME and favorites live in this browser, so they never wait for the runtime.
-  if (backgroundPage === 'home') content = <HomePage runtime={runtime} />
-  else if (backgroundPage === 'favorites') {
-    content = <FavoritesPage runtime={runtime} failed={startupFailure} impressionsActive={!nextModalId} />
-  } else if (startupFailure) content = <ErrorText message={t.startupError} />
+  // HOME lives in this browser, so it never waits for the runtime.
+  if (backgroundPage === 'home') content = <HomePage runtime={runtime} failed={startupFailure} />
+  else if (startupFailure) content = <ErrorText message={t.startupError} />
   else if (!runtime) content = <div class="loading">
     {route.page === 'garden' && <div class="loading-intro">
       <p>{t.loadingIntro}</p>
@@ -366,8 +360,12 @@ export function App() {
   const [lang, setLang] = useState(getInitialLanguage)
   const [runtime, setRuntime] = useState<Runtime>()
   const [startupFailure, setStartupFailure] = useState(false)
-  const [, refresh] = useState(0)
+  const [version, refresh] = useState(0)
   useLayoutEffect(() => { persistLanguage(lang) }, [lang])
+  // Shortcuts to catalog works are kept current wherever the visitor is, for a later offline visit.
+  useLayoutEffect(() => {
+    if (runtime) followCatalog(runtime.getCatalog().projects, lang)
+  }, [runtime, version, lang])
   useEffect(() => {
     const ready = requestAnimationFrame(() => { document.documentElement.dataset.ready = '' })
     return () => cancelAnimationFrame(ready)

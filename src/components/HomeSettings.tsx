@@ -3,9 +3,14 @@ import { useMessages } from '../i18n'
 import { exportHome, MAX_IMPORT_BYTES, mergeImport, parseImport, previewImport } from '../lib/launcher/homeTransfer'
 import type { ImportData, ImportMode } from '../lib/launcher/homeTransfer'
 import { homeStore, isDisplayableBackground, MAX_BACKGROUND } from '../lib/launcher/homeStore'
+import { unmovedFavorites } from '../lib/launcher/favoriteMigration'
 import type { HomeSettings } from '../lib/launcher/homeStore'
+import type { createLocalPreferences } from '../lib/localPreferences'
+import { clearTheme, setTheme } from '../theme'
 import { ErrorText } from './common'
-import type { FavoritePreferences } from './WorkEntryCard'
+
+const TC_HOME_URL = 'https://tik-choco.github.io/tc-home/'
+type FavoritePreferences = ReturnType<typeof createLocalPreferences>
 
 function BackgroundForm({ value }: { value: string }) {
   const t = useMessages()
@@ -42,22 +47,25 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
   const [text, setText] = useState('')
   const [data, setData] = useState<ImportData>()
   const [error, setError] = useState('')
-  const [done, setDone] = useState(false)
+  const [useImportedTheme, setUseImportedTheme] = useState(true)
+  const [done, setDone] = useState<{ added: number; fromTcHome: boolean; mistBackground: boolean }>()
 
   function inspect(source: string) {
-    setDone(false)
+    setDone(undefined)
     const result = parseImport(source)
     if ('error' in result) {
       setData(undefined)
-      setError(result.error === 'tooLarge' ? t.home.importTooLarge : t.home.importInvalid)
+      setError({ tooLarge: t.home.importTooLarge, invalid: t.home.importInvalid, unsupportedVersion: t.home.importUnsupported }[result.error])
     } else {
       setError('')
+      // TC Home's default "auto" must not silently undo a theme chosen here.
+      setUseImportedTheme(result.data.theme !== undefined && result.data.theme !== 'auto')
       setData(result.data)
     }
   }
 
   function download() {
-    const url = URL.createObjectURL(new Blob([exportHome(homeStore.get(), preferences.getFavorites())], { type: 'application/json' }))
+    const url = URL.createObjectURL(new Blob([exportHome(homeStore.get(), unmovedFavorites(preferences.getFavorites()))], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
     link.download = 'gdm-world-home.json'
@@ -67,17 +75,26 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
 
   function apply(mode: ImportMode) {
     if (!data) return
+    const { added } = previewImport(homeStore.get(), data, preferences.getFavorites())
     homeStore.set(mergeImport(homeStore.get(), data, mode))
+    // HOME moves these to shortcuts when it renders.
     preferences.addFavorites(data.favorites)
+    if (data.theme && useImportedTheme) {
+      if (data.theme === 'auto') clearTheme()
+      else setTheme(data.theme)
+    }
     setData(undefined)
     setText('')
-    setDone(true)
+    setDone({ added, fromTcHome: data.fromTcHome, mistBackground: data.mistBackground })
   }
 
   const preview = data && previewImport(homeStore.get(), data, preferences.getFavorites())
   return <div class="form-stack home-transfer">
     <h3>{t.home.transfer}</h3>
     <p class="muted">{t.home.transferHint}</p>
+    <p><a class="home-tc-link" href={TC_HOME_URL} target="_blank" rel="noopener noreferrer">
+      {t.home.openTcHome}<span class="sr-only">{t.opensInNewTab}</span>
+    </a></p>
     <div class="actions"><button type="button" class="home-export" onClick={download}>{t.home.export}</button></div>
     <label>{t.home.importFile}
       <input type="file" accept="application/json,.json" onChange={event => {
@@ -91,12 +108,17 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
         } else void file.text().then(inspect, () => setError(t.home.importInvalid))
       }} />
     </label>
-    <label>{t.home.importPaste}
-      <textarea rows={4} value={text} onInput={event => setText(event.currentTarget.value)} />
-    </label>
-    <div class="actions">
-      <button type="button" class="home-import-check" disabled={!text.trim()} onClick={() => inspect(text)}>{t.home.importCheck}</button>
-    </div>
+    <details class="home-import-advanced">
+      <summary>{t.home.importAdvanced}</summary>
+      <div class="form-stack">
+        <label>{t.home.importPaste}
+          <textarea rows={4} value={text} onInput={event => setText(event.currentTarget.value)} />
+        </label>
+        <div class="actions">
+          <button type="button" class="home-import-check" disabled={!text.trim()} onClick={() => inspect(text)}>{t.home.importCheck}</button>
+        </div>
+      </div>
+    </details>
     <ErrorText message={error} />
     {data && preview && <div class="home-import-preview" role="group" aria-label={t.home.importPreview}>
       <p>{t.home.previewCounts(preview.added, preview.duplicates)}</p>
@@ -104,13 +126,22 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
       {preview.favorites > 0 && <p>{t.home.previewFavorites(preview.favorites)}</p>}
       {preview.invalid > 0 && <p>{t.home.previewInvalid(preview.invalid)}</p>}
       {preview.removed > 0 && data.items.length > 0 && <p>{t.home.previewRemoved(preview.removed)}</p>}
+      {data.mistBackground && <p class="home-import-mist" role="alert">{t.home.importMistWarning}</p>}
+      {data.theme && <label class="check-row home-import-theme">
+        <input type="checkbox" checked={useImportedTheme} onChange={event => setUseImportedTheme(event.currentTarget.checked)} />
+        {t.home.importTheme(t.home.themes[data.theme])}
+      </label>}
       <div class="actions">
         <button type="button" class="primary home-import-merge" onClick={() => apply('merge')}>{t.home.merge}</button>
         <button type="button" class="home-import-replace" disabled={!data.items.length} onClick={() => apply('replace')}>{t.home.replace}</button>
         <button type="button" onClick={() => setData(undefined)}>{t.cancel}</button>
       </div>
     </div>}
-    {done && <p role="status">{t.home.imported}</p>}
+    {done && <p role="status">{[
+      t.home.imported(done.added),
+      done.fromTcHome && t.home.tcHomeUntouched,
+      done.mistBackground && t.home.importMistHint,
+    ].filter(Boolean).join(' ')}</p>}
   </div>
 }
 

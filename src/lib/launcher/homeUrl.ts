@@ -1,5 +1,5 @@
-// Ported from tik-choco/tc-home src/utils/site.ts. Keep the URL rules identical
-// so shortcuts moved from TC Home compare the same way.
+// Ported from tik-choco/tc-home src/utils/site.ts. Duplicate detection differs: TC Home's key is
+// coarser, so anything TC Home kept apart stays apart here.
 export function safeHostname(input: string) {
   try {
     return new URL(input).hostname
@@ -28,8 +28,18 @@ export function validateWebsiteAddress(input: string) {
   }
 }
 
-// ignores protocol, trailing slashes, case
+/** The identity of an address. Ignores the scheme, trailing slashes and host case; port, path case, query and fragment count. */
 export function normalizeUrlKey(url: string) {
+  try {
+    const p = new URL(url)
+    return `${p.host}${p.pathname.replace(/\/+$/, '')}${p.search}${p.hash}`
+  } catch {
+    return url.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  }
+}
+
+/** The key TC Home and GDM World ≤976e673 used; only for recognizing old `url:` work IDs. */
+export function legacyUrlKey(url: string) {
   try {
     const p = new URL(url)
     const path = p.pathname.replace(/\/+$/, '')

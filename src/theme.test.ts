@@ -36,3 +36,16 @@ it('follows the system until chosen and restores the shared choice after reload'
   const reloaded = await import('./theme')
   expect(reloaded.getTheme()).toBe('light')
 })
+
+it('can forget the manual choice and follow the system again', async () => {
+  vi.spyOn(window, 'matchMedia').mockReturnValue(Object.assign(new EventTarget(), { matches: true }) as unknown as MediaQueryList)
+  const { clearTheme, setTheme, subscribeTheme } = await import('./theme')
+  const changed = vi.fn()
+  const unsubscribe = subscribeTheme(changed)
+  setTheme('light')
+  clearTheme()
+  expect(changed.mock.calls).toEqual([['dark'], ['light'], ['dark']])
+  expect(localStorage.getItem('tc-theme')).toBeNull()
+  expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
+  unsubscribe()
+})

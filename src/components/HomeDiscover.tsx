@@ -9,9 +9,8 @@ import { getDisplayName } from '../lib/identity'
 import type { Runtime } from '../lib/runtime'
 import { Icon } from './Icon'
 import { WorkEntryCard } from './WorkEntryCard'
-import type { FavoritePreferences } from './WorkEntryCard'
 
-export function HomeDiscover({ runtime, preferences }: { runtime?: Runtime; preferences: FavoritePreferences }) {
+export function HomeDiscover({ runtime }: { runtime?: Runtime }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
   const [purpose, setPurpose] = useState<Purpose | 'all'>('all')
@@ -38,7 +37,7 @@ export function HomeDiscover({ runtime, preferences }: { runtime?: Runtime; pref
     </div>
     {!runtime && <p class="muted">{t.home.catalogPending}</p>}
     {shown.length ? <ul class="home-works" aria-label={t.home.discover}>
-      {shown.map(entry => <WorkEntryCard key={entry.workId} entry={entry} preferences={preferences} />)}
+      {shown.map(entry => <WorkEntryCard key={entry.workId} entry={entry} />)}
     </ul> : <p class="empty-state" role="status">{t.home.noMatches}</p>}
   </section>
 }

@@ -72,7 +72,9 @@
 .home-accent-field input[type="color"] { width: 72px; padding: 4px; }
 .home-background-form { display: grid; gap: 8px; }
 .home-import-preview { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-m); }
-.home-favorite-links { margin-block: 16px; }
+.home-import-mist { color: var(--rose); }
+.home-import-advanced summary { cursor: pointer; font-size: 13px; }
+.home-import-advanced > div { padding-top: 8px; }
 
 /* A fourth destination needs a tighter header between the mobile bar and wide screens. */
 @media (max-width: 900px) and (min-width: 641px) {

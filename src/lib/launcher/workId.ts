@@ -1,5 +1,5 @@
 import { validId } from '../wires'
-import { normalizeUrlKey } from './homeUrl'
+import { legacyUrlKey, normalizeUrlKey } from './homeUrl'
 
 /** Personal shortcuts may be longer than the URLs published in the catalog. */
 export const MAX_HOME_URL = 2048
@@ -25,6 +25,10 @@ export const isUrlWorkId = (value: unknown): value is string => typeof value ===
   && value.length > PREFIX.length && value.length <= PREFIX.length + MAX_URL_KEY && !/[\s\p{Cc}]/u.test(value)
 
 export const validWorkId = (value: unknown): value is string => validId(value) || isUrlWorkId(value)
+
+/** Whether a work ID names this address, including IDs stored under the old, coarser key. */
+export const workIdMatchesUrl = (workId: string, url: string) =>
+  workId === urlWorkId(url) || workId === `${PREFIX}${legacyUrlKey(url)}`
 
 /** The normalized address inside a URL work ID. */
 export const urlKeyOf = (workId: string) => workId.slice(PREFIX.length)

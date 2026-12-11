@@ -11,8 +11,8 @@ beforeEach(() => localStorage.clear())
 afterEach(() => localStorage.clear())
 
 it('derives one work ID for equivalent addresses', () => {
-  expect(urlWorkId('HTTP://Example.com/App/?q=1')).toBe('url:example.com/app?q=1')
-  expect(urlWorkId('https://example.com/app?q=1')).toBe('url:example.com/app?q=1')
+  expect(urlWorkId('HTTP://Example.com/App/?q=1')).toBe('url:example.com/App?q=1')
+  expect(urlWorkId('https://example.com/App?q=1')).toBe('url:example.com/App?q=1')
   expect(validWorkId(PROJECT)).toBe(true)
   expect(validWorkId('url:example.com')).toBe(true)
   for (const bad of ['url:', 'url:a b', `url:${'a'.repeat(7000)}`, 'example.com', 3]) expect(isUrlWorkId(bad)).toBe(false)
@@ -29,13 +29,12 @@ it('keeps old favorite arrays and accepts URL work IDs', () => {
   localStorage.setItem(FAVORITES, JSON.stringify([PROJECT, 'junk']))
   const preferences = createLocalPreferences()
   expect([...preferences.getFavorites()]).toEqual([PROJECT])
-  preferences.toggleFavorite('url:example.com')
-  preferences.toggleFavorite('not a work')
+  preferences.addFavorites(['url:example.com', 'not a work'])
   expect(JSON.parse(localStorage.getItem(FAVORITES)!)).toEqual([PROJECT, 'url:example.com'])
   // Another instance in this tab sees the change.
   const other = createLocalPreferences()
-  other.toggleFavorite(PROJECT)
-  expect([...preferences.getFavorites()]).toEqual(['url:example.com'])
+  other.addFavorites(['url:other.example'])
+  expect([...preferences.getFavorites()]).toEqual([PROJECT, 'url:example.com', 'url:other.example'])
 })
 
 it('has a guide for registry apps and matches addresses loosely', () => {

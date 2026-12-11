@@ -124,13 +124,9 @@ it('persists only valid device-local favorites across preference instances', () 
   localStorage.clear()
   const id = '190b17ef-7ad2-43e4-b374-351e89cc5c44'
   const prefs = createLocalPreferences()
-  prefs.toggleFavorite(id)
-  prefs.toggleFavorite('invalid')
+  prefs.addFavorites([id, 'invalid'])
   expect([...prefs.getFavorites()]).toEqual([id])
-  const reloaded = createLocalPreferences()
-  expect(reloaded.getFavorites().has(id)).toBe(true)
-  reloaded.toggleFavorite(id)
-  expect(createLocalPreferences().getFavorites().size).toBe(0)
+  expect(createLocalPreferences().getFavorites().has(id)).toBe(true)
 })
 
 it('persists a bounded, deduplicated recent emoji history locally', () => {

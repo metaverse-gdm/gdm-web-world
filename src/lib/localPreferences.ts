@@ -178,27 +178,11 @@ export function createLocalPreferences() {
       readFavorites()
       return favorites
     },
-    toggleFavorite(workId: string) {
-      if (!validWorkId(workId)) return
-      readFavorites()
-      const next = new Set(favorites)
-      if (next.has(workId)) next.delete(workId)
-      else next.add(workId)
-      writeFavorites(next)
-    },
+    /** Favorites are only added by imports now; they are moved to HOME and otherwise left as stored. */
     addFavorites(workIds: readonly string[]) {
       readFavorites()
       const next = new Set([...favorites, ...workIds.filter(validWorkId)])
       if (next.size !== favorites.size) writeFavorites(next)
-    },
-    watchFavorites() {
-      const changed = (event: StorageEvent) => {
-        if (event.key !== FAVORITES_KEY && event.key !== null) return
-        readFavorites()
-        for (const callback of listeners) callback()
-      }
-      window.addEventListener('storage', changed)
-      return () => window.removeEventListener('storage', changed)
     },
     setName(value: string) {
       if (validName(value)) update(() => ({ ...emptyPreferences(), displayName: { at: stamp(state.displayName?.at), value } }))

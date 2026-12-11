@@ -74,7 +74,8 @@ it('previews duplicates, then merges after my order or replaces with the importe
     settings: { backgroundUrl: 'https://example.com/mine.png', tileStyle: 'standard', accentColor: '#000000' },
   }
   const parsed = data(snapshot)
-  expect(previewImport(mine, parsed, new Set())).toEqual({ added: 2, duplicates: 1, invalid: 0, removed: 1, background: true, favorites: 0 })
+  // The snapshot's mist background cannot be shown, so the one shown here stays.
+  expect(previewImport(mine, parsed, new Set())).toEqual({ added: 2, duplicates: 1, invalid: 0, removed: 1, background: false, favorites: 0 })
 
   const merged = mergeImport(mine, parsed, 'merge')
   expect(merged.items.map(item => item.title)).toEqual(['Mine', 'My example', 'Chat', 'ユーナ'])
@@ -101,4 +102,81 @@ it('round-trips an export', () => {
   const parsed = data(text)
   expect(parsed.favorites).toEqual(favorites)
   expect(mergeImport(empty(), parsed, 'replace')).toEqual(state)
+})
+
+it('keeps both of two TC Home sites that differ only in port, fragment or path case', () => {
+  for (const [a, b] of [
+    ['https://a.example/', 'https://a.example:8080/'],
+    ['https://a.example/#/app1', 'https://a.example/#/app2'],
+    ['https://a.example/Docs', 'https://a.example/docs'],
+  ]) {
+    const parsed = data([{ id: 'a', url: a, title: 'A' }, { id: 'b', url: b, title: 'B' }])
+    expect(parsed.items.map(item => item.url)).toEqual([a, b])
+    const first = mergeImport(empty(), data([{ id: 'a', url: a }]), 'merge')
+    expect(previewImport(first, parsed, new Set())).toMatchObject({ added: 1, duplicates: 1 })
+    expect(mergeImport(first, parsed, 'merge').items.map(item => item.url)).toEqual([a, b])
+  }
+})
+
+// TC Home's official export file (develop 08c7a21, docs/home-export.md).
+const exported = [
+  ['c', 'https://c.example/'], ['a', 'https://a.example/path/'], ['b', 'http://b.example/?q=1'],
+].map(([id, url]) => ({ id, url, title: id, hostname: new URL(url).hostname, addedAt: 1 }))
+const exportedSettings = { theme: 'dark', backgroundUrl: 'https://img.example/bg.jpg', tileStyle: 'frosted', accentColor: '#2563eb' }
+const tcFile = (overrides: Record<string, unknown> = {}) => JSON.stringify(
+  { format: 'tc-home-export', version: 1, exportedAt: 5, sites: exported, settings: exportedSettings, ...overrides }, null, 2)
+
+it('imports a TC Home export file directly, with or without a byte-order mark', () => {
+  for (const text of [tcFile(), String.fromCharCode(0xfeff) + tcFile()]) {
+    const parsed = data(text)
+    expect(parsed.items).toEqual(exported)
+    expect(parsed).toMatchObject({ theme: 'dark', fromTcHome: true, mistBackground: false, favorites: [] })
+    expect(mergeImport(empty(), parsed, 'merge')).toEqual({
+      items: exported, settings: { backgroundUrl: 'https://img.example/bg.jpg', tileStyle: 'frosted', accentColor: '#2563eb' },
+    })
+  }
+})
+
+it('reads the TC Home theme, including the legacy darkMode flag', () => {
+  const theme = (settings: Record<string, unknown>) => data(tcFile({ settings })).theme
+  expect(theme({ theme: 'light' })).toBe('light')
+  expect(theme({ theme: 'auto' })).toBe('auto')
+  expect(theme({ darkMode: true })).toBe('dark')
+  expect(theme({ darkMode: false })).toBe('light')
+  expect(theme({ theme: 'neon' })).toBe('auto')
+  expect(theme({})).toBe('auto')
+  expect(data(exported).theme).toBeUndefined()
+  expect(data({ format: 'gdm-world-home', v: 1, items: [], settings: exportedSettings }).theme).toBeUndefined()
+})
+
+it('flags a mist background, keeping a shown one and storing it when there is none', () => {
+  const parsed = data(tcFile({ settings: { ...exportedSettings, backgroundUrl: 'mist:bafyabc' } }))
+  expect(parsed.mistBackground).toBe(true)
+  const shown: HomeState = { items: [], settings: { ...defaultHomeSettings(), backgroundUrl: 'https://example.com/mine.png' } }
+  expect(mergeImport(shown, parsed, 'replace').settings.backgroundUrl).toBe('https://example.com/mine.png')
+  expect(mergeImport(empty(), parsed, 'merge').settings.backgroundUrl).toBe('mist:bafyabc')
+})
+
+it('rejects broken or newer export files and unknown formats', () => {
+  expect(parseImport(tcFile({ version: 2 }))).toEqual({ error: 'unsupportedVersion' })
+  expect(parseImport(JSON.stringify({ format: 'gdm-world-home', v: 2, items: [] }))).toEqual({ error: 'unsupportedVersion' })
+  for (const text of [
+    tcFile({ settings: undefined }), tcFile({ sites: undefined }),
+    tcFile({ sites: [{ id: 'x', url: 'ftp://example.com/' }] }),
+    JSON.stringify({ format: 'other', version: 1, sites: [], settings: {} }),
+  ]) expect(parseImport(text), text).toEqual({ error: 'invalid' })
+  expect(data(tcFile({ sites: [] })).items).toEqual([])
+})
+
+it('ignores unknown fields and drops unusable or repeated sites of an export file', () => {
+  const parsed = data(tcFile({ extra: true, sites: [
+    { ...exported[0], workId: '190b17ef-7ad2-43e4-b374-351e89cc5c44', customTitle: true, extra: 1 },
+    { ...exported[1], id: 'c' },
+    { id: 'x', url: 'javascript:alert(1)' },
+    { ...exported[0], id: 'again' },
+  ] }))
+  expect(parsed.items).toHaveLength(2)
+  expect(parsed.items[0]).toEqual(exported[0])
+  expect(parsed.items[1].id).not.toBe('c')
+  expect(parsed).toMatchObject({ repeated: 1, invalid: 1 })
 })
