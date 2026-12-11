@@ -85,3 +85,8 @@
 @media (max-width: 640px) {
   .primary-nav.primary-nav--mobile { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.home-unsorted { display: grid; gap: 8px; margin-top: 16px; }
+.home-unsorted h3 { margin: 0; font-size: 15px; }
+.home-unsorted p { margin: 0; }
+.home-meet-creators { margin: 12px 0 0; }

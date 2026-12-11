@@ -6,6 +6,7 @@ import { homeStore } from '../lib/launcher/homeStore'
 import { createLocalPreferences } from '../lib/localPreferences'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
+import { personId } from '../lib/wires'
 import { identities, upsert } from '../test/fixtures'
 import { HomePage } from './HomePage'
 
@@ -193,6 +194,8 @@ it('lists TC apps and catalog works alike in one neutral order, without tracking
     expect(element.querySelector('.reaction-favorite')).toBeNull()
   }
   expect(gdm.querySelector('.home-work-source')!.textContent).toBe('GDM World · Maker')
+  // The card leads back to the person who made it.
+  expect(gdm.querySelector('.home-work-creator')!.getAttribute('href')).toBe(`#/u/${personId(work)}`)
   expect(tc.querySelector('.home-work-source')!.textContent).toBe('TC App')
   expect(gdm.querySelector('.home-ai')).toBeNull()
   expect(tc.querySelector('.home-ai')!.textContent).toBe('AI optional')
@@ -210,23 +213,34 @@ it('lists TC apps and catalog works alike in one neutral order, without tracking
   // Offline, the saved snapshot still opens.
   remount()
   expect(tiles()).toEqual(['AAA world'])
-  expect(host.querySelector('.home-tiles .home-detail-link')).toBeNull()
+  // The work page stays reachable from the shortcut; it fills in once the catalog loads.
+  expect(host.querySelector('.home-tiles .home-detail-link')!.getAttribute('href')).toBe(`#/p/${work.projectId}`)
 })
 
 it('filters by purpose and AI need without inventing metadata for catalog works', async () => {
   const { runtime } = await catalogRuntime()
   draw(runtime)
+  const filtered = () => [...host.querySelectorAll('.home-discover > .home-works .home-work h3')].map(element => element.textContent!)
+  const unsorted = () => [...host.querySelectorAll('.home-unsorted .home-work h3')].map(element => element.textContent!)
+  expect(host.querySelector('.home-unsorted')).toBeNull()
+  expect(host.querySelector<HTMLAnchorElement>('.home-meet-creators a')!.getAttribute('href')).toBe('#/works')
   click('.home-discover [data-purpose="connect"]')
-  expect(discovered()).toContain('TC Chat')
-  expect(discovered()).not.toContain('AAA world')
-  expect(discovered()).not.toContain('TC Books')
+  expect(filtered()).toContain('TC Chat')
+  expect(filtered()).not.toContain('AAA world')
+  expect(filtered()).not.toContain('TC Books')
+  // Community works match no filter, and nothing is guessed for them: they stay findable apart, unlabelled.
+  expect(unsorted()).toEqual(['AAA world'])
+  expect(host.querySelector('.home-unsorted .home-ai, .home-unsorted .home-work-tags')).toBeNull()
+  expect(find<HTMLElement>('.home-unsorted').textContent).toContain('(1)')
   click('.home-discover [data-purpose="all"]')
-  expect(discovered()).toContain('AAA world')
+  expect(filtered()).toContain('AAA world')
+  expect(host.querySelector('.home-unsorted')).toBeNull()
   click('.home-discover [data-without-ai="true"]')
-  expect(discovered()).toContain('TC Books')
-  expect(discovered()).toContain('TC Chat')
-  expect(discovered()).not.toContain('TC Lingo')
-  expect(discovered()).not.toContain('AAA world')
+  expect(filtered()).toContain('TC Books')
+  expect(filtered()).toContain('TC Chat')
+  expect(filtered()).not.toContain('TC Lingo')
+  expect(filtered()).not.toContain('AAA world')
+  expect(unsorted()).toEqual(['AAA world'])
 })
 
 const hrefs = () => [...host.querySelectorAll('.home-tile')].map(element => element.getAttribute('href'))

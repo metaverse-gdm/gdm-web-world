@@ -18,7 +18,7 @@ import * as identity from './lib/identity'
 import * as profileBackend from './lib/identity/gdmBackend'
 import * as highlights from './lib/highlights'
 import * as mistClient from './lib/mistClient'
-import { personHref, tagHref } from './hooks/useHashRoute'
+import { personHref, readRoute, tagHref } from './hooks/useHashRoute'
 import { projectGroup } from './lib/catalogStore'
 import type { GroupView, ProjectReaction } from './lib/catalogStore'
 import { LIMITS, makeWire } from './lib/wires'
@@ -306,6 +306,28 @@ it('opens HOME shortcuts and their details without tracking or presence', async 
   expect(location.hash).toBe('#/home')
   expect(trackProject).not.toHaveBeenCalled()
   expect(setPlaying).not.toHaveBeenCalled()
+})
+
+it('adds a community work to HOME from discovery and leads back to the work and its creator', async () => {
+  project = { ...project, gameUrl: 'https://example.com/game' }
+  projects = new Map([[PROJECT_ID, project]])
+  history.replaceState(null, '', '#/home')
+  await setup()
+  const card = () => host.querySelector<HTMLElement>(`.home-discover .home-work[data-work="${PROJECT_ID}"]`)!
+
+  act(() => card().querySelector<HTMLButtonElement>('.home-toggle')!.click())
+  expect(homeStore.get().items).toMatchObject([{ workId: PROJECT_ID, url: 'https://example.com/game' }])
+  // From the shortcut, the work page is one step away.
+  act(() => host.querySelector<HTMLAnchorElement>('.home-tiles .home-detail-link')!.click())
+  expect(dialog().open).toBe(true)
+  await act(async () => dialog().querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click())
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(location.hash).toBe('#/home')
+  // And the discovery card names the creator with a link to their page.
+  const creator = card().querySelector<HTMLAnchorElement>('.home-work-creator')!
+  expect(creator.getAttribute('href')).toMatch(/^#\/u\//)
+  await act(async () => creator.click())
+  await vi.waitFor(() => expect(readRoute(location.hash).page).toBe('person'))
 })
 
 it('shows a usable HOME while the runtime is still starting and keeps it when it arrives', async () => {

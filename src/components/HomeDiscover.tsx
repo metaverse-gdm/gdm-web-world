@@ -10,16 +10,19 @@ import type { Runtime } from '../lib/runtime'
 import { Icon } from './Icon'
 import { WorkEntryCard } from './WorkEntryCard'
 
+const UNSORTED_SHOWN = 6
+
 export function HomeDiscover({ runtime }: { runtime?: Runtime }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
   const [purpose, setPurpose] = useState<Purpose | 'all'>('all')
   const [withoutAi, setWithoutAi] = useState(false)
-  const works = runtime ? catalogEntries(runtime.getCatalog().projects.values(), language, did => {
-    const name = getDisplayName(did, runtime)
-    return `GDM World · ${name ?? `…${did.slice(-6)}`}`
-  }) : []
+  const works = runtime ? sortByTitle(catalogEntries(runtime.getCatalog().projects.values(), language,
+    did => getDisplayName(did, runtime) ?? `…${did.slice(-6)}`), language) : []
+  const filtering = purpose !== 'all' || withoutAi
   const shown = filterEntries(sortByTitle([...tcEntries(language, t.home.tcApp), ...works], language), purpose, withoutAi)
+  // Community works declare no purpose or AI need, and none is guessed: a filter would hide every one of them.
+  const unsorted = filtering ? works : []
 
   return <section class="home-section home-discover" aria-labelledby="home-discover-title">
     <h2 id="home-discover-title">{t.home.discover}</h2>
@@ -39,6 +42,14 @@ export function HomeDiscover({ runtime }: { runtime?: Runtime }) {
     {shown.length ? <ul class="home-works" aria-label={t.home.discover}>
       {shown.map(entry => <WorkEntryCard key={entry.workId} entry={entry} />)}
     </ul> : <p class="empty-state" role="status">{t.home.noMatches}</p>}
+    {unsorted.length > 0 && <div class="home-unsorted" role="group" aria-labelledby="home-unsorted-title">
+      <h3 id="home-unsorted-title">{t.home.unsortedTitle}</h3>
+      <p class="muted">{t.home.unsortedHint(unsorted.length)}</p>
+      <ul class="home-works" aria-labelledby="home-unsorted-title">
+        {unsorted.slice(0, UNSORTED_SHOWN).map(entry => <WorkEntryCard key={entry.workId} entry={entry} />)}
+      </ul>
+    </div>}
+    {runtime && <p class="home-meet-creators"><a href="#/works">{t.home.meetCreators}</a></p>}
   </section>
 }
 
@@ -60,6 +71,7 @@ export function HomeOnboarding({ onClose }: { onClose(): void }) {
         {t.home.purposes[purpose]}
       </button>)}
     </div>
+    <p class="muted home-onboarding-community">{t.home.onboardingCommunity}</p>
     {suggested.length > 0 && <ul class="home-suggestions">
       {suggested.map(entry => {
         const added = !!findHomeItem(items, entry.url)

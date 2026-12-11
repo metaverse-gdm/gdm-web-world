@@ -9,7 +9,7 @@ import type { HomeItem } from '../lib/launcher/homeStore'
 import { isHomeUrl } from '../lib/launcher/workId'
 import { localizedProject } from '../lib/localizedProject'
 import type { Runtime } from '../lib/runtime'
-import { LIMITS } from '../lib/wires'
+import { LIMITS, validId } from '../lib/wires'
 import { ConfirmDialog, ErrorText } from './common'
 import { HomeDiscover, HomeOnboarding } from './HomeDiscover'
 import { HomeSettingsPanel } from './HomeSettings'
@@ -146,7 +146,8 @@ function Tiles({ items, runtime, arranging }: { items: HomeItem[]; runtime?: Run
             <span class="sr-only">{t.opensInNewTab}</span>
           </a>
           <div class="home-tile-actions">
-            {project && <DetailLink projectId={project.projectId} title={title} />}
+            {/* Offered before the catalog loads too: the work page is where its creator is. */}
+            {item.workId && validId(item.workId) && <DetailLink projectId={item.workId} title={title} />}
             {arranging && <>
               <button type="button" class="icon-button home-earlier" data-focus={`${item.id}:-1`} aria-disabled={index === 0}
                 aria-label={t.home.moveEarlier(title)} onClick={() => move(-1)}><Icon name="arrowLeft" /></button>

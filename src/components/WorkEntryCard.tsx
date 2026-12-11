@@ -1,4 +1,4 @@
-import { openProjectFromCatalog } from '../hooks/useHashRoute'
+import { openProjectFromCatalog, personHref } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { WorkEntry } from '../lib/launcher/discover'
 import { HomeToggle } from './AddToHome'
@@ -19,7 +19,8 @@ export function WorkEntryCard({ entry }: { entry: WorkEntry }) {
   const t = useMessages()
   return <li class="home-work" data-work={entry.workId}>
     <h3>{entry.title}</h3>
-    <p class="home-work-source">{entry.source}</p>
+    <p class="home-work-source">{entry.source}{entry.creator && <> · <a class="home-work-creator" href={personHref(entry.creator.did)}
+      aria-label={`${t.home.creatorPage}: ${entry.creator.name}`}>{entry.creator.name}</a></>}</p>
     {(entry.ai || entry.purposes.length > 0) && <p class="home-work-tags">
       {entry.ai && <span class="home-ai" data-ai={entry.ai}>{t.home.ai[entry.ai]}</span>}
       {entry.purposes.map(purpose => <span key={purpose}>{t.home.purposes[purpose]}</span>)}

@@ -17,6 +17,8 @@ export type WorkEntry = {
   description?: string; firstRun?: string; purposes: Purpose[]; ai?: AiNeed
   /** Set for GDM catalog works, which have a detail page. */
   projectId?: string
+  /** The creator of a catalog work, whose page the card links to. */
+  creator?: { did: string; name: string }
 }
 
 export function tcEntries(language: Language, source: string): WorkEntry[] {
@@ -31,16 +33,17 @@ export function tcEntries(language: Language, source: string): WorkEntry[] {
 }
 
 /** Catalog works that can be opened. They carry no purpose or AI metadata, and none is invented. */
-export function catalogEntries(projects: Iterable<ProjectRecord>, language: Language, source: (did: string) => string): WorkEntry[] {
+export function catalogEntries(projects: Iterable<ProjectRecord>, language: Language, creatorName: (did: string) => string): WorkEntry[] {
   const entries: WorkEntry[] = []
   for (const project of projects) {
     if (isAdultWork(project)) continue
     const url = [project.gameUrl, project.url].find(isHttpUrl)
     if (!url) continue
     const { title, summary } = localizedProject(project, language)
+    const did = personId(project)
     entries.push({
       workId: project.projectId, projectId: project.projectId, url, title,
-      source: source(personId(project)), description: summary, purposes: [],
+      source: 'GDM World', creator: { did, name: creatorName(did) }, description: summary, purposes: [],
     })
   }
   return entries
@@ -52,6 +55,7 @@ export function sortByTitle(entries: WorkEntry[], language: Language) {
   return [...entries].sort((a, b) => collator.compare(a.title, b.title) || collator.compare(a.workId, b.workId))
 }
 
+/** Filters need purposes and AI needs, which community works do not declare; callers show those apart. */
 export function filterEntries(entries: WorkEntry[], purpose: Purpose | 'all', withoutAi: boolean) {
   return entries.filter(entry => (purpose === 'all' || entry.purposes.includes(purpose))
     && (!withoutAi || entry.ai === 'none' || entry.ai === 'optional'))
