@@ -2,12 +2,24 @@ import { compareStrings, stableStringify } from './wireSign'
 import { MAX_RECENT_EMOJIS, validEmoji } from './emoji'
 import { bounded, hasOnly, isObject, LIMITS, validCid, validContentRating, validDate, validId, validMediaList, validProjectKind, validProjectLanguages, validRecruitment } from './wires'
 import type { ProjectFields, ProjectRecruitment, ProjectText } from './wires'
+import { validWorkId } from './launcher/workId'
 
 const KEY = 'gdm-world:preferences:v1'
 const FAVORITES_KEY = 'gdm-world:favorites:v1'
 const RECENT_EMOJIS_KEY = 'gdm-world:recent-emojis:v1'
 const RECENT_PROJECTS_KEY = 'gdm-world:recent-projects:v1'
 const MAX_RECENT_PROJECTS = 5
+// Favorites are shared by every preferences instance in this tab.
+const favoriteListeners = new Set<() => void>()
+export function subscribeFavorites(callback: () => void) {
+  favoriteListeners.add(callback)
+  const changed = (event: StorageEvent) => { if (event.key === FAVORITES_KEY || event.key === null) callback() }
+  window.addEventListener('storage', changed)
+  return () => {
+    favoriteListeners.delete(callback)
+    window.removeEventListener('storage', changed)
+  }
+}
 export type Theme = 'light' | 'dark'
 export type AmbientSize = 'compact' | 'wide' | 'extra-wide'
 export const DEFAULT_AMBIENT_SIZE: AmbientSize = 'wide'
@@ -89,6 +101,8 @@ export function createLocalPreferences() {
   let readable = false
   const listeners = new Set<() => void>()
   let favorites = new Set<string>()
+  // The stored text `favorites` came from. A failed write leaves it behind, so the live set survives.
+  let favoritesText: string | null = null
   let recentEmojis: string[] = []
   let recentProjects: string[] = []
   function readRecentProjects() {
@@ -106,9 +120,22 @@ export function createLocalPreferences() {
   }
   function readFavorites() {
     try {
-      const raw: unknown = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? '[]')
-      if (Array.isArray(raw)) favorites = new Set(raw.filter(validId))
+      const text = localStorage.getItem(FAVORITES_KEY)
+      if (text === favoritesText) return
+      const raw: unknown = JSON.parse(text ?? '[]')
+      if (Array.isArray(raw)) favorites = new Set(raw.filter(validWorkId))
+      favoritesText = text
     } catch { /* Keep the live favorites if storage is unavailable. */ }
+  }
+  function writeFavorites(next: Set<string>) {
+    favorites = next
+    try {
+      const text = JSON.stringify([...next])
+      localStorage.setItem(FAVORITES_KEY, text)
+      favoritesText = text
+    } catch { /* Best effort. */ }
+    for (const callback of listeners) callback()
+    for (const callback of favoriteListeners) callback()
   }
   function read() {
     try {
@@ -146,16 +173,23 @@ export function createLocalPreferences() {
       recentEmojis = [emoji, ...recentEmojis.filter(value => value !== emoji)].slice(0, MAX_RECENT_EMOJIS)
       try { localStorage.setItem(RECENT_EMOJIS_KEY, JSON.stringify(recentEmojis)) } catch { /* Best effort. */ }
     },
-    getFavorites: (): ReadonlySet<string> => favorites,
-    toggleFavorite(projectId: string) {
-      if (!validId(projectId)) return
+    /** Work IDs: catalog project IDs, and `url:` IDs for everything else. */
+    getFavorites(): ReadonlySet<string> {
+      readFavorites()
+      return favorites
+    },
+    toggleFavorite(workId: string) {
+      if (!validWorkId(workId)) return
       readFavorites()
       const next = new Set(favorites)
-      if (next.has(projectId)) next.delete(projectId)
-      else next.add(projectId)
-      favorites = next
-      try { localStorage.setItem(FAVORITES_KEY, JSON.stringify([...next])) } catch { /* Best effort. */ }
-      for (const callback of listeners) callback()
+      if (next.has(workId)) next.delete(workId)
+      else next.add(workId)
+      writeFavorites(next)
+    },
+    addFavorites(workIds: readonly string[]) {
+      readFavorites()
+      const next = new Set([...favorites, ...workIds.filter(validWorkId)])
+      if (next.size !== favorites.size) writeFavorites(next)
     },
     watchFavorites() {
       const changed = (event: StorageEvent) => {

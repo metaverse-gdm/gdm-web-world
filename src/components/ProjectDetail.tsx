@@ -25,7 +25,11 @@ import { Thumbnail } from './Thumbnail'
 import { ProjectReactions } from './ProjectReactions'
 import { ProjectReviews } from './ProjectReviews'
 
-type Props = { project: ProjectRecord; runtime: Runtime } & (
+type Props = {
+  project: ProjectRecord; runtime: Runtime
+  /** Opened over HOME or favorites: nothing done here reaches public stats or presence. */
+  personal?: boolean
+} & (
   { variant?: 'page' } | { variant: 'modal'; titleId: string; onDeleted(): void }
 )
 
@@ -85,7 +89,7 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
 }
 
 export function ProjectDetail(props: Props) {
-  const { project, runtime, variant } = props
+  const { project, runtime, variant, personal = false } = props
   const t = useMessages()
   const action = useAction()
   const [opener, setOpener] = useState<HTMLButtonElement>()
@@ -100,8 +104,8 @@ export function ProjectDetail(props: Props) {
     {variant !== 'modal' && <BackLink />}
     <ProjectDetailBody key={project.projectId} fields={project} updatedAt={project.updatedAt} authorDid={author}
     authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} authorLegacyImage={getProfile(author, runtime)?.legacyImage} group={group} titleId={variant === 'modal' ? props.titleId : undefined}
-      onOpenProject={() => runtime.trackProject(project.projectId, 'click')}
-      onPlay={() => runtime.presence.setPlaying(project.projectId)}
+      onOpenProject={personal ? undefined : () => runtime.trackProject(project.projectId, 'click')}
+      onPlay={personal ? undefined : () => runtime.presence.setPlaying(project.projectId)}
       headingActions={(edit || remove) && <div class="actions">
         {edit && <a class="icon-button" href={`#/edit/${project.projectId}`} aria-label={t.edit} data-tooltip={t.edit}><Icon name="edit" /></a>}
         {remove && <button type="button" class="icon-button danger" aria-label={t.remove} data-tooltip={t.remove}

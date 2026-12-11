@@ -96,6 +96,16 @@ Linux / macOS では Node.js 22.12 以降または Node.js 24 と npm を使え�
 - 現在承認されている投稿者の作品が一覧に表示されます。承認を失った投稿者の作品は署名付き履歴に残り、再承認されると削除済みのものを除いて再表示されます。編集できるのは元の投稿者です。削除は投稿者または管理者が行えます。署名された時点の権限から確認できる削除記録も保持します。
 - 承認申請は管理者画面だけに表示されます。申請メッセージは署名付きの公開ルーム通信です。入力は公開できる範囲に留めてください。申請は端末に別保存され、ピア間で同期します。
 
+## HOME
+
+`#/home` は自分用のスタートページです。ショートカット・設定・お気に入りはこのブラウザーのローカルストレージに保存し、P2P に接続できないときも使えます。HOME とお気に入りから開いた操作は、公開の統計やプレイ中の表示には送りません。
+
+TC Home のデータは、**HOMEの設定 → データの移行** で読み込みます（別オリジンのため自動では読み取りません）。TC Home に書き出しボタンが付くまでは、TC Home の開発者ツールで次を実行し、結果を貼り付けてください。
+
+```js
+JSON.stringify({ 'tc-home-sites': localStorage['tc-home-sites'], 'tc-home-settings': localStorage['tc-home-settings'] })
+```
+
 ## カタログの保管
 
 ### P2P と端末ミラー
@@ -141,6 +151,8 @@ GDM World is a static, browser-only catalog for games, tools, and creative work.
 
 Authors and admins can see 7- and 30-day engagement in the project dialog. Signed `gdmw:stats` records count each viewer DID once per project, metric, and UTC day, excluding the author. Stats are kept locally and synced in the public P2P room for 90 UTC days. New DIDs can inflate counts.
 
+**HOME** (`#/home`) is a personal start page. Shortcuts, settings and favorites live in this browser's local storage and work without a P2P connection. Launches from HOME and favorites are not sent to public stats or shown as "playing". To move from TC Home, use **HOME settings → Move your data** (another origin, so nothing is read automatically). Until TC Home has an export button, run `JSON.stringify({ 'tc-home-sites': localStorage['tc-home-sites'], 'tc-home-settings': localStorage['tc-home-settings'] })` in TC Home's devtools and paste the result.
+
 ## 中文
 
 GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游戏、工具和创意作品，发布于 https://gdm.tik-choco.com/worlds/ 。经批准的 Ed25519 `did:key` DID 可以发布签名记录。
@@ -150,6 +162,8 @@ GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游�
 完整的签名目录历史记录保存在一个使用 mistl escrow 的共享分布式保管库中。打开 **设置 → 高级设置 → 分布式保管库**，复制 mistl 房间名，然后运行 `mistl escrow rooms add <room>` 注册该房间。
 
 作者和管理员可以在作品详情对话框中查看过去 7 天和 30 天的互动统计。签名的 `gdmw:stats` 记录按作品、指标和 UTC 日期统计，每个访客 DID 只计一次，作者本人不计入。统计记录保存在本地，并通过公开 P2P 房间同步，保留 90 个 UTC 日。创建新的 DID 可以抬高统计数字。
+
+**HOME**（`#/home`）是个人起始页。快捷方式、设置和收藏保存在本浏览器的本地存储中，无需 P2P 连接即可使用。从 HOME 和收藏页打开的内容不会发送到公开统计，也不会显示为“游玩中”。从 TC Home 迁移请使用 **HOME 设置 → 迁移数据**（两者来源不同，不会自动读取）。在 TC Home 提供导出按钮之前，可在 TC Home 的开发者工具中运行 `JSON.stringify({ 'tc-home-sites': localStorage['tc-home-sites'], 'tc-home-settings': localStorage['tc-home-settings'] })`，然后粘贴结果。
 
 ## License
 

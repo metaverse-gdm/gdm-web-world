@@ -1,0 +1,68 @@
+import { documentLanguages } from '../../i18n'
+import type { Language } from '../languages'
+import { isAdultWork } from '../adultContent'
+import { localizedProject } from '../localizedProject'
+import { isHttpUrl, personId } from '../wires'
+import type { ProjectRecord } from '../wires'
+import { findAppGuide } from './appGuide'
+import type { AiNeed, Purpose } from './appGuide'
+import registry from './tcRegistry.json'
+import { urlKeyOf, urlWorkId } from './workId'
+import type { HomeItem } from './homeStore'
+import { makeTitle, safeHostname } from './homeUrl'
+
+/** One thing a visitor can open, whether it comes from the TC registry, the GDM catalog or HOME. */
+export type WorkEntry = {
+  workId: string; url: string; title: string; source: string
+  description?: string; firstRun?: string; purposes: Purpose[]; ai?: AiNeed
+  /** Set for GDM catalog works, which have a detail page. */
+  projectId?: string
+}
+
+export function tcEntries(language: Language, source: string): WorkEntry[] {
+  return registry.map(({ url, title }) => {
+    const guide = findAppGuide(url)
+    return {
+      workId: urlWorkId(url), url, title, source,
+      description: guide?.description?.[language], firstRun: guide?.firstRun[language],
+      purposes: guide?.purposes ?? [], ai: guide?.ai,
+    }
+  })
+}
+
+/** Catalog works that can be opened. They carry no purpose or AI metadata, and none is invented. */
+export function catalogEntries(projects: Iterable<ProjectRecord>, language: Language, source: (did: string) => string): WorkEntry[] {
+  const entries: WorkEntry[] = []
+  for (const project of projects) {
+    if (isAdultWork(project)) continue
+    const url = [project.gameUrl, project.url].find(isHttpUrl)
+    if (!url) continue
+    const { title, summary } = localizedProject(project, language)
+    entries.push({
+      workId: project.projectId, projectId: project.projectId, url, title,
+      source: source(personId(project)), description: summary, purposes: [],
+    })
+  }
+  return entries
+}
+
+/** One neutral order for every source. */
+export function sortByTitle(entries: WorkEntry[], language: Language) {
+  const collator = new Intl.Collator(documentLanguages[language])
+  return [...entries].sort((a, b) => collator.compare(a.title, b.title) || collator.compare(a.workId, b.workId))
+}
+
+export function filterEntries(entries: WorkEntry[], purpose: Purpose | 'all', withoutAi: boolean) {
+  return entries.filter(entry => (purpose === 'all' || entry.purposes.includes(purpose))
+    && (!withoutAi || entry.ai === 'none' || entry.ai === 'optional'))
+}
+
+/** Describe a favorited address from the TC registry or the HOME shortcut that has it. */
+export function urlEntry(workId: string, items: readonly HomeItem[], language: Language, tcSource: string, linkSource: string): WorkEntry {
+  const known = tcEntries(language, tcSource).find(entry => entry.workId === workId)
+  if (known) return known
+  const item = items.find(entry => urlWorkId(entry.url) === workId)
+  // An imported favorite without a shortcut still has its normalized address.
+  const url = item?.url ?? `https://${urlKeyOf(workId)}`
+  return { workId, url, title: item?.title ?? makeTitle(safeHostname(url)), source: linkSource, purposes: [] }
+}

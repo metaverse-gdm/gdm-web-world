@@ -28,6 +28,7 @@ import { PROJECT_ID, upsert } from './test/fixtures'
 import { sealedRef } from './test/vrm'
 import { CONNECTION_GRACE_MS } from './components/ConnectionNotice'
 import { CATALOG_GRACE_MS } from './components/EmptyCatalog'
+import { homeStore } from './lib/launcher/homeStore'
 
 vi.mock('./lib/runtime', () => ({ createRuntime: vi.fn() }))
 vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null }))
@@ -233,6 +234,139 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     },
   }
 }
+
+/** Report every card watched for impressions as visible for long enough. */
+function observeImpressions() {
+  const observers: { callback: IntersectionObserverCallback; targets: Set<Element> }[] = []
+  vi.stubGlobal('IntersectionObserver', class {
+    entry: (typeof observers)[number]
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      this.entry = { callback, targets: new Set() }
+      if (options?.threshold === 0.5) observers.push(this.entry)
+    }
+    observe(target: Element) { this.entry.targets.add(target) }
+    unobserve(target: Element) { this.entry.targets.delete(target) }
+    disconnect() { this.entry.targets.clear() }
+    takeRecords() { return [] }
+  })
+  return () => {
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        for (const { callback, targets } of observers) callback([...targets].map(target =>
+          ({ target, isIntersecting: true, intersectionRatio: 1 }) as IntersectionObserverEntry), {} as IntersectionObserver)
+        vi.advanceTimersByTime(1100)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+}
+
+const detailActions = ['.detail-panel .actions a.primary', '.detail-panel .actions a.button:not(.primary)']
+
+it('keeps the favorites page and the works opened from it out of public stats and presence', async () => {
+  const show = observeImpressions()
+  project = { ...project, gameUrl: 'https://example.com/game' }
+  projects = new Map([[PROJECT_ID, project]])
+  createLocalPreferences().toggleFavorite(PROJECT_ID)
+  history.replaceState(null, '', '#/favorites')
+  const { trackProject, setPlaying } = await setup()
+
+  expect(card().textContent).toBe('Train timetable')
+  show()
+  host.addEventListener('click', event => event.preventDefault())
+  for (const selector of ['a.work-play', '.work-actions a.primary', '.work-actions a.button:not(.primary)']) {
+    act(() => host.querySelector<HTMLAnchorElement>(selector)!.click())
+  }
+  act(() => card().click())
+  expect(dialog().open).toBe(true)
+  for (const selector of detailActions) act(() => dialog().querySelector<HTMLAnchorElement>(selector)!.click())
+  expect(trackProject).not.toHaveBeenCalled()
+  expect(setPlaying).not.toHaveBeenCalled()
+})
+
+it('still tracks impressions on the public catalog', async () => {
+  const show = observeImpressions()
+  const { trackProject } = await setup()
+  show()
+  expect(trackProject).toHaveBeenCalledWith(PROJECT_ID, 'impression')
+})
+
+it('opens HOME shortcuts and their details without tracking or presence', async () => {
+  const show = observeImpressions()
+  project = { ...project, gameUrl: 'https://example.com/game' }
+  projects = new Map([[PROJECT_ID, project]])
+  homeStore.add({ url: 'https://example.com/game', title: 'Saved title', workId: PROJECT_ID })
+  history.replaceState(null, '', '#/home')
+  const { trackProject, setPlaying } = await setup()
+
+  expect(document.title).toBe('HOME – GDM World')
+  expect(host.querySelector('.site-header .primary-nav [aria-current="page"]')?.textContent).toBe('HOME')
+  expect(host.querySelector('.home-tile-title')?.textContent).toBe('Train timetable')
+  show()
+  host.addEventListener('click', event => event.preventDefault())
+  act(() => host.querySelector<HTMLAnchorElement>('.home-tile')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('.home-tiles .home-detail-link')!.click())
+  expect(dialog().open).toBe(true)
+  expect(host.querySelector('.home-page')).not.toBeNull()
+  for (const selector of detailActions) act(() => dialog().querySelector<HTMLAnchorElement>(selector)!.click())
+  await act(async () => dialog().querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click())
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(location.hash).toBe('#/home')
+  expect(trackProject).not.toHaveBeenCalled()
+  expect(setPlaying).not.toHaveBeenCalled()
+})
+
+it('shows a usable HOME while the runtime is still starting and keeps it when it arrives', async () => {
+  homeStore.add({ url: 'https://example.com/saved', title: 'Saved' })
+  history.replaceState(null, '', '#/home')
+  let finish!: () => void
+  const initialization = new Promise<void>(resolve => { finish = resolve })
+  await setup('public', undefined, undefined, undefined, undefined, initialization)
+
+  expect(host.querySelector('.loading')).toBeNull()
+  expect(host.querySelector<HTMLAnchorElement>('.home-tile')?.getAttribute('href')).toBe('https://example.com/saved')
+  const input = host.querySelector<HTMLInputElement>('.home-add input[name="address"]')!
+  act(() => {
+    input.value = 'half-typed'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => {
+    finish()
+    await initialization
+  })
+  expect(host.querySelector('.home-add input[name="address"]')).toBe(input)
+  expect(input.value).toBe('half-typed')
+})
+
+it('shows HOME when the runtime cannot start', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(createRuntime).mockRejectedValue(new Error('offline'))
+  homeStore.add({ url: 'https://example.com/saved', title: 'Saved' })
+  history.replaceState(null, '', '#/home')
+  await act(async () => render(<App />, host))
+
+  expect(host.querySelector('.home-tile-title')?.textContent).toBe('Saved')
+  expect(host.querySelector('.home-add')).not.toBeNull()
+})
+
+it('shows favorite apps without the runtime and notes that favorite works are still loading', async () => {
+  createLocalPreferences().addFavorites(['url:tik-choco.github.io/tc-chat', PROJECT_ID])
+  history.replaceState(null, '', '#/favorites')
+  let finish!: () => void
+  const initialization = new Promise<void>(resolve => { finish = resolve })
+  await setup('public', undefined, undefined, undefined, undefined, initialization)
+
+  expect(host.querySelector('.home-favorite-links h3')?.textContent).toBe('TC Chat')
+  expect(host.querySelector('main [role="status"]')?.textContent).toBe('Favorite works appear once the catalog loads.')
+  await act(async () => {
+    finish()
+    await initialization
+  })
+  expect(card().textContent).toBe('Train timetable')
+  expect(host.querySelector('.home-favorite-links h3')?.textContent).toBe('TC Chat')
+})
 
 function press(target: HTMLElement) {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))

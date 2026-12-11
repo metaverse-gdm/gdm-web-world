@@ -10,9 +10,9 @@ import { SoundToggle } from './SoundToggle'
 import type { SoundControl } from './SoundToggle'
 import { ToastContext } from './Toast'
 
-export function ProjectDialog({ projectId, project, active, runtime, failed, onExit, sound }: {
+export function ProjectDialog({ projectId, project, active, runtime, failed, onExit, sound, personal = false }: {
   projectId: string; project?: ProjectRecord; active: boolean; runtime?: Runtime; failed: boolean;
-  onExit(): void; sound?: SoundControl
+  onExit(): void; sound?: SoundControl; personal?: boolean
 }) {
   const t = useMessages()
   const showToast = useContext(ToastContext)
@@ -35,15 +35,15 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     element.showModal()
     return () => {
       element.close()
-      if (opener instanceof HTMLAnchorElement && opener.matches('.card-title') && opener.isConnected
-        && ['catalog', 'person', 'group', 'tag', 'favorites'].includes(readRoute(location.hash).page)) opener.focus({ preventScroll: true })
+      if (opener instanceof HTMLAnchorElement && opener.matches('.card-title, .home-detail-link') && opener.isConnected
+        && ['catalog', 'person', 'group', 'tag', 'favorites', 'home'].includes(readRoute(location.hash).page)) opener.focus({ preventScroll: true })
     }
   }, [])
 
   const shownId = project?.projectId
   useLayoutEffect(() => {
-    if (active && shownId) runtime?.trackProject(shownId, 'detail')
-  }, [active, shownId, runtime])
+    if (active && shownId && !personal) runtime?.trackProject(shownId, 'detail')
+  }, [active, shownId, runtime, personal])
 
   useLayoutEffect(() => {
     if (active) return
@@ -105,7 +105,7 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
         <button type="button" class="icon-button" aria-label={t.close} autoFocus onClick={dismiss}><Icon name="close" /></button>
       </div>
       {runtime && project
-        ? <ProjectDetail project={project} runtime={runtime} variant="modal" titleId={titleId} onDeleted={dismiss} />
+        ? <ProjectDetail project={project} runtime={runtime} personal={personal} variant="modal" titleId={titleId} onDeleted={dismiss} />
         : <div class="project-dialog-message">
             <p id={titleId} role={failed ? 'alert' : 'status'}>
               {failed ? t.startupError : timedOut ? t.missingProject : t.findingProject}

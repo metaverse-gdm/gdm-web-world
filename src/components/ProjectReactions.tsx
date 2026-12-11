@@ -5,6 +5,7 @@ import type { Runtime } from '../lib/runtime'
 import { ErrorText } from './common'
 import { EmojiPicker } from './EmojiPicker'
 import { Icon } from './Icon'
+import { ProjectHomeButton } from './AddToHome'
 
 export function ProjectReactions({ projectId, runtime, compact = false }: { projectId: string; runtime: Runtime; compact?: boolean }) {
   const t = useMessages()
@@ -56,6 +57,7 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
       onClick={() => { if (!capped && !pending) setOpen(!open) }}><Icon name="reaction" /></button>}
     <button type="button" class="reaction-button reaction-favorite" aria-label={favoriteLabel} aria-pressed={favorite}
       data-tooltip={favoriteLabel} onClick={() => runtime.preferences.toggleFavorite(projectId)}><Icon name="bookmark" /></button>
+    <ProjectHomeButton project={runtime.getCatalog().projects?.get(projectId)} />
     {open && member && !capped && trigger.current && <EmojiPicker id={pickerId} anchor={trigger.current}
       recent={runtime.preferences.getRecentEmojis()} onClose={closePicker} onChoose={emoji => {
         closePicker(true)

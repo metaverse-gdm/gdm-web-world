@@ -1,0 +1,188 @@
+import { bounded, isObject, LIMITS, validDate } from '../wires'
+import { normalizeUrlKey, safeHostname } from './homeUrl'
+import { isHomeUrl, validWorkId } from './workId'
+
+const KEY = 'gdm-world:home:v1'
+export const MAX_HOME_ID = 64
+/** Large enough for a small data: image while an export stays importable. */
+export const MAX_BACKGROUND = 500_000
+
+export type HomeItem = {
+  id: string; url: string; title: string; hostname: string; addedAt: number
+  /** Set for GDM catalog works (their project ID). */
+  workId?: string
+  /** The viewer renamed a catalog work, so its current catalog title is not shown instead. */
+  customTitle?: true
+}
+export type TileStyle = 'standard' | 'frosted'
+export type HomeSettings = { backgroundUrl: string; tileStyle: TileStyle; accentColor: string }
+export type HomeState = { items: HomeItem[]; settings: HomeSettings }
+
+export const defaultHomeSettings = (): HomeSettings => ({ backgroundUrl: '', tileStyle: 'standard', accentColor: '' })
+const emptyState = (): HomeState => ({ items: [], settings: defaultHomeSettings() })
+
+export const validTileStyle = (value: unknown): value is TileStyle => value === 'standard' || value === 'frosted'
+export const validAccentColor = (value: unknown): value is string =>
+  typeof value === 'string' && (value === '' || /^#[0-9a-fA-F]{6}$/.test(value))
+/** Backgrounds this app can show. */
+export const isDisplayableBackground = (value: string) =>
+  /^data:image\//i.test(value) || /^https?:\/\/[^\s]+$/i.test(value)
+/** TC Home may have kept a `mist:` reference: it is preserved even though it is not shown here. */
+export const validBackground = (value: unknown): value is string => typeof value === 'string'
+  && value.length <= MAX_BACKGROUND && (value === '' || isDisplayableBackground(value) || /^mist:[^\s]+$/.test(value))
+
+export function parseHomeItem(value: unknown): HomeItem | undefined {
+  if (!isObject(value) || !bounded(value.id, MAX_HOME_ID) || !isHomeUrl(value.url) || !bounded(value.title, LIMITS.title)
+    || !bounded(value.hostname, 255) || !validDate(value.addedAt)) return undefined
+  return {
+    id: value.id, url: value.url, title: value.title, hostname: value.hostname, addedAt: value.addedAt,
+    ...(validWorkId(value.workId) ? { workId: value.workId } : {}),
+    ...(value.customTitle === true ? { customTitle: true as const } : {}),
+  }
+}
+
+export function parseHomeSettings(value: unknown): HomeSettings {
+  const settings = defaultHomeSettings()
+  if (!isObject(value)) return settings
+  if (validBackground(value.backgroundUrl)) settings.backgroundUrl = value.backgroundUrl
+  if (validTileStyle(value.tileStyle)) settings.tileStyle = value.tileStyle
+  if (validAccentColor(value.accentColor)) settings.accentColor = value.accentColor
+  return settings
+}
+
+/** Invalid items are dropped one by one so one bad entry never empties HOME. */
+export function parseHomeState(value: unknown): HomeState {
+  if (!isObject(value) || value.v !== 1) return emptyState()
+  const ids = new Set<string>()
+  const items: HomeItem[] = []
+  for (const raw of Array.isArray(value.items) ? value.items : []) {
+    const item = parseHomeItem(raw)
+    if (!item || ids.has(item.id)) continue
+    ids.add(item.id)
+    items.push(item)
+  }
+  return { items, settings: parseHomeSettings(value.settings) }
+}
+
+export function findHomeItem(items: readonly HomeItem[], url: string, workId?: string) {
+  const key = normalizeUrlKey(url)
+  return items.find(item => workId !== undefined && item.workId === workId || normalizeUrlKey(item.url) === key)
+}
+
+export function createHomeStore() {
+  let state = emptyState()
+  // The stored text `state` came from. A failed write leaves it behind, so the live state survives.
+  let seen: string | null = null
+  // Data written by a newer version stays untouched.
+  let writable = true
+  let persistRequested = false
+  const listeners = new Set<() => void>()
+
+  function get(): HomeState {
+    let raw: string | null
+    try { raw = localStorage.getItem(KEY) } catch { return state }
+    if (raw === seen) return state
+    seen = raw
+    writable = true
+    try {
+      const value: unknown = JSON.parse(raw ?? 'null')
+      if (isObject(value) && typeof value.v === 'number' && value.v > 1) writable = false
+      state = parseHomeState(value)
+    } catch {
+      state = emptyState()
+    }
+    return state
+  }
+
+  function set(next: HomeState) {
+    state = next
+    if (writable) try {
+      const raw = JSON.stringify({ v: 1, ...next })
+      localStorage.setItem(KEY, raw)
+      seen = raw
+    } catch { /* Quota or restricted storage: keep the live state. */ }
+    for (const callback of listeners) callback()
+  }
+
+  function requestPersistence() {
+    if (persistRequested) return
+    persistRequested = true
+    try { void navigator.storage?.persist?.().catch(() => {}) } catch { /* Optional. */ }
+  }
+
+  return {
+    get,
+    set(next: HomeState) {
+      get()
+      set(next)
+    },
+    /** Appends a shortcut unless the same address or work is already there. */
+    add({ url, title, workId }: { url: string; title: string; workId?: string }): HomeItem | undefined {
+      const current = get()
+      if (!isHomeUrl(url)) return undefined
+      const existing = findHomeItem(current.items, url, workId)
+      if (existing) return existing
+      const hostname = safeHostname(url)
+      const item: HomeItem = {
+        id: crypto.randomUUID(), url, hostname, addedAt: Date.now(),
+        title: title.trim().slice(0, LIMITS.title).trim() || hostname,
+        ...(validWorkId(workId) ? { workId } : {}),
+      }
+      set({ ...current, items: [...current.items, item] })
+      requestPersistence()
+      return item
+    },
+    /** Returns false when the address is invalid or already used by another shortcut. */
+    update(id: string, { url, title }: { url: string; title: string }) {
+      const current = get()
+      const item = current.items.find(entry => entry.id === id)
+      const name = title.trim().slice(0, LIMITS.title).trim()
+      if (!item || !isHomeUrl(url) || !name || findHomeItem(current.items.filter(entry => entry.id !== id), url)) return false
+      const next: HomeItem = { ...item, url, title: name, hostname: safeHostname(url) }
+      if (normalizeUrlKey(url) !== normalizeUrlKey(item.url)) {
+        // A different address is no longer that catalog work.
+        delete next.workId
+        delete next.customTitle
+      } else if (next.workId && name !== item.title) next.customTitle = true
+      set({ ...current, items: current.items.map(entry => entry.id === id ? next : entry) })
+      return true
+    },
+    remove(id: string) {
+      const current = get()
+      set({ ...current, items: current.items.filter(item => item.id !== id) })
+    },
+    /** Moves a shortcut to a position in the display order. */
+    move(id: string, index: number) {
+      const current = get()
+      const from = current.items.findIndex(item => item.id === id)
+      const to = Math.max(0, Math.min(current.items.length - 1, index))
+      if (from < 0 || from === to) return
+      const items = [...current.items]
+      items.splice(to, 0, ...items.splice(from, 1))
+      set({ ...current, items })
+    },
+    setSettings(patch: Partial<HomeSettings>) {
+      const current = get()
+      set({ ...current, settings: parseHomeSettings({ ...current.settings, ...patch }) })
+    },
+    subscribe(callback: () => void) {
+      listeners.add(callback)
+      const changed = (event: StorageEvent) => { if (event.key === KEY || event.key === null) callback() }
+      window.addEventListener('storage', changed)
+      return () => {
+        listeners.delete(callback)
+        window.removeEventListener('storage', changed)
+      }
+    },
+  }
+}
+
+export const homeStore = createHomeStore()
+
+const ONBOARDING_KEY = 'gdm-world:home-onboarding:v1'
+export function onboardingDone() {
+  try { return localStorage.getItem(ONBOARDING_KEY) !== null } catch { return false }
+}
+export function finishOnboarding() {
+  try { localStorage.setItem(ONBOARDING_KEY, '1') } catch { /* Best effort. */ }
+}

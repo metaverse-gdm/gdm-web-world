@@ -1,0 +1,86 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createHomeStore, parseHomeState } from './homeStore'
+
+const KEY = 'gdm-world:home:v1'
+const item = (id: string, url: string) => ({ id, url, title: id, hostname: new URL(url).hostname, addedAt: 10 })
+const titles = (store: ReturnType<typeof createHomeStore>) => store.get().items.map(entry => entry.title)
+
+beforeEach(() => localStorage.clear())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+it('drops invalid items and settings one by one', () => {
+  const state = parseHomeState({ v: 1, items: [
+    item('a', 'https://a.example/'),
+    { ...item('b', 'https://b.example/'), url: 'javascript:alert(1)' },
+    { ...item('c', 'https://c.example/'), title: '' },
+    { ...item('a', 'https://duplicate-id.example/') },
+    { ...item('d', 'https://d.example/'), workId: 'nonsense' },
+    null,
+  ], settings: { backgroundUrl: 'mist:bafyabc', tileStyle: 'neon', accentColor: '#12AbEf' } })
+  expect(state.items.map(entry => entry.id)).toEqual(['a', 'd'])
+  expect(state.items[1]).not.toHaveProperty('workId')
+  expect(state.settings).toEqual({ backgroundUrl: 'mist:bafyabc', tileStyle: 'standard', accentColor: '#12AbEf' })
+  expect(parseHomeState('broken').items).toEqual([])
+})
+
+it('keeps the display order across instances and rejects duplicates', () => {
+  const store = createHomeStore()
+  for (const name of ['one', 'two', 'three']) store.add({ url: `https://${name}.example/`, title: name })
+  store.add({ url: 'http://ONE.example', title: 'again' })
+  expect(titles(store)).toEqual(['one', 'two', 'three'])
+  store.move(store.get().items[2].id, 0)
+  expect(titles(createHomeStore())).toEqual(['three', 'one', 'two'])
+  store.remove(store.get().items[1].id)
+  expect(titles(createHomeStore())).toEqual(['three', 'two'])
+  const [first, second] = store.get().items
+  expect(store.update(second.id, { url: first.url, title: 'clash' })).toBe(false)
+  expect(store.update(second.id, { url: 'https://moved.example/', title: 'moved' })).toBe(true)
+  expect(createHomeStore().get().items[1]).toMatchObject({ title: 'moved', hostname: 'moved.example' })
+})
+
+it('keeps live state when storage cannot be written', () => {
+  const fail = () => { throw new DOMException('full', 'QuotaExceededError') }
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: fail })
+  const store = createHomeStore()
+  const listener = vi.fn()
+  const stop = store.subscribe(listener)
+  store.add({ url: 'https://a.example/', title: 'A' })
+  store.add({ url: 'https://b.example/', title: 'B' })
+  expect(titles(store)).toEqual(['A', 'B'])
+  expect(listener).toHaveBeenCalledTimes(2)
+  stop()
+})
+
+it('does not overwrite data written by a newer version', () => {
+  const newer = JSON.stringify({ v: 2, items: [], extra: true })
+  localStorage.setItem(KEY, newer)
+  const store = createHomeStore()
+  store.add({ url: 'https://a.example/', title: 'A' })
+  expect(titles(store)).toEqual(['A'])
+  expect(localStorage.getItem(KEY)).toBe(newer)
+})
+
+it('notifies subscribers about changes from another tab', () => {
+  const store = createHomeStore()
+  const listener = vi.fn()
+  const stop = store.subscribe(listener)
+  localStorage.setItem(KEY, JSON.stringify({ v: 1, items: [item('a', 'https://a.example/')], settings: {} }))
+  window.dispatchEvent(new StorageEvent('storage', { key: KEY }))
+  expect(listener).toHaveBeenCalledOnce()
+  expect(titles(store)).toEqual(['a'])
+  stop()
+})
+
+it('asks for persistent storage once, after the first addition', () => {
+  const persist = vi.fn(() => Promise.reject(new Error('denied')))
+  vi.stubGlobal('navigator', { storage: { persist } })
+  const store = createHomeStore()
+  expect(persist).not.toHaveBeenCalled()
+  store.add({ url: 'https://a.example/', title: 'A' })
+  store.add({ url: 'https://b.example/', title: 'B' })
+  expect(persist).toHaveBeenCalledOnce()
+})

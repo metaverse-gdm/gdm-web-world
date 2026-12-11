@@ -19,18 +19,18 @@ import { GroupLink } from './Groups'
 import { Thumbnail } from './Thumbnail'
 import { ProjectReactions } from './ProjectReactions'
 
-export function ProjectCard({ project, group, onOpen, runtime, caption, isNew }: {
+export function ProjectCard({ project, group, onOpen, runtime, caption, isNew, personal }: {
   project: ProjectRecord; group?: GroupView; onOpen(): void; runtime: Runtime
-  caption?: ComponentChildren; isNew?: boolean
+  caption?: ComponentChildren; isNew?: boolean; personal?: boolean
 }) {
   const author = personId(project)
   return <ProjectCardView fields={project} projectId={project.projectId} updatedAt={project.updatedAt}
-    authorDid={author} authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} authorLegacyImage={getProfile(author, runtime)?.legacyImage} group={group} onOpen={onOpen} runtime={runtime} caption={caption} isNew={isNew} />
+    authorDid={author} authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} authorLegacyImage={getProfile(author, runtime)?.legacyImage} group={group} onOpen={onOpen} runtime={runtime} caption={caption} isNew={isNew} personal={personal} />
 }
 
-export function ProjectCardView({ fields, projectId, updatedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, onOpen, runtime, preview = false, caption, isNew }: {
+export function ProjectCardView({ fields, projectId, updatedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, onOpen, runtime, preview = false, caption, isNew, personal = false }: {
   fields: ProjectFields; projectId?: string; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; authorLegacyImage?: boolean; group?: GroupView
-  onOpen?(): void; preview?: boolean; runtime?: Runtime; caption?: ComponentChildren; isNew?: boolean
+  onOpen?(): void; preview?: boolean; runtime?: Runtime; caption?: ComponentChildren; isNew?: boolean; personal?: boolean
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
@@ -45,7 +45,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
   const gameUrl = isHttpUrl(fields.gameUrl) ? fields.gameUrl : undefined
   const playable = isPlayableUrl(gameUrl)
   const onPlay = () => {
-    if (projectId) runtime?.presence.setPlaying(projectId)
+    if (projectId && !personal) runtime?.presence.setPlaying(projectId)
     onOpen?.()
   }
   const repoUrl = preview && !isHttpUrl(fields.repoUrl) ? undefined : fields.repoUrl

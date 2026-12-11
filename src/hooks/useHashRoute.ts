@@ -8,6 +8,7 @@ export function readRoute(hash: string) {
   if (!hash || hash === '#/' || hash === '#') return { page: 'garden' } as const
   // Retired launch links still open the Garden.
   if (hash === '#garden-tc-apps' || /^#\/apps\/[a-z0-9-]+$/.test(hash)) return { page: 'garden' } as const
+  if (hash === '#/home') return { page: 'home' } as const
   if (hash === '#/plaza') return { page: 'plaza' } as const
   if (hash === '#/works' || hash === '#works-tc-apps') return { page: 'catalog' } as const
   // Keep query-bearing links to the former catalog home usable.
@@ -37,6 +38,12 @@ export function readRoute(hash: string) {
 
 export function isCatalogRoute({ page }: ReturnType<typeof readRoute>) {
   return page === 'garden' || page === 'catalog' || page === 'detail' || page === 'person' || page === 'group' || page === 'tag' || page === 'favorites'
+}
+
+/** The project dialog opens over catalog pages and HOME without moving the page behind it. */
+function keepsScroll(previous: ReturnType<typeof readRoute>, next: ReturnType<typeof readRoute>) {
+  return isCatalogRoute(previous) && isCatalogRoute(next)
+    || previous.page === 'home' && next.page === 'detail' || previous.page === 'detail' && next.page === 'home'
 }
 
 export const personHref = (did: string) => `#/u/${did}`
@@ -87,7 +94,7 @@ export function useHashRoute() {
     let previous = readRoute(location.hash)
     function changed() {
       const next = readRoute(location.hash)
-      if (!isCatalogRoute(previous) || !isCatalogRoute(next)) window.scrollTo(0, 0)
+      if (!keepsScroll(previous, next)) window.scrollTo(0, 0)
       const previousPage = previous.page
       previous = next
       setNavigation(current => ({

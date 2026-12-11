@@ -19,6 +19,8 @@ import { CatalogPage } from './components/Catalog'
 import { CatalogLoading } from './components/EmptyCatalog'
 import { GardenPage } from './components/GardenPage'
 import { PlazaPage } from './components/PlazaPage'
+import { HomePage } from './components/HomePage'
+import { FavoritesPage } from './components/FavoritesPage'
 import { PeopleDirectory } from './components/PeoplePage'
 import { PersonPage } from './components/PersonPage'
 import { TagPage } from './components/TagPage'
@@ -46,6 +48,7 @@ function PrimaryNav({ page, mobile = false }: { page: string; mobile?: boolean }
     <a href="#/" aria-current={page === 'garden' || page === 'plaza' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}</a>
     <a href="#/works" aria-current={works ? 'page' : undefined}><Icon name="gamepad" />{t.garden.nav.works}</a>
     <a href="#/people" aria-current={people ? 'page' : undefined}><Icon name="users" />{t.garden.nav.people}</a>
+    <a href="#/home" aria-current={page === 'home' ? 'page' : undefined}><Icon name="home" />{t.home.title}</a>
   </nav>
 }
 
@@ -196,7 +199,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   }, [soundPreferences])
   const catalogRoute = isCatalogRoute(route)
   // Keep the originating project grid mounted behind the dialog, including the garden.
-  const ownBackground = route.page === 'garden' || route.page === 'favorites' ? `${route.page}:`
+  const ownBackground = route.page === 'garden' || route.page === 'favorites' || route.page === 'home' ? `${route.page}:`
     : route.page === 'catalog' ? `catalog:${'search' in route ? route.search : ''}`
       : route.page === 'person' || route.page === 'group' || route.page === 'tag' ? `${route.page}:${route.id}` : undefined
   const [savedBackground, setSavedBackground] = useState(ownBackground)
@@ -205,20 +208,24 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   const separator = background?.indexOf(':') ?? -1
   const backgroundPage = background?.slice(0, separator)
   const backgroundId = background?.slice(separator + 1) ?? ''
-  const routeKey = catalogRoute ? background ?? 'catalog:' : `${route.page}:${route.id ?? ''}`
+  const dialogRoute = catalogRoute || route.page === 'home'
+  const routeKey = dialogRoute ? background ?? 'catalog:' : `${route.page}:${route.id ?? ''}`
+  // The viewer's own pages, and works opened over them, stay out of public stats.
+  const personal = backgroundPage === 'home' || backgroundPage === 'favorites'
   const directoryRoute = route.page === 'people' || route.page === 'groups'
   const navPage = route.page === 'detail' ? backgroundPage ?? 'catalog' : route.page
   const detailId = route.page === 'detail' ? route.id : undefined
   const [modalId, setModalId] = useState(detailId)
   // Keep the dialog mounted when Back reveals the catalog, until its exit animation finishes.
   const previousRoute = useRef(routeKey)
-  const nextModalId = catalogRoute ? detailId ?? (previousRoute.current === routeKey ? modalId : undefined) : undefined
+  const nextModalId = dialogRoute ? detailId ?? (previousRoute.current === routeKey ? modalId : undefined) : undefined
   if (modalId !== nextModalId) setModalId(nextModalId)
   const removeModal = useCallback(() => setModalId(undefined), [])
   const main = useRef<HTMLElement>(null)
   let pageTitle: string | undefined
   switch (route.page) {
     case 'garden': pageTitle = t.garden.nav.garden; break
+    case 'home': pageTitle = t.home.title; break
     case 'plaza': pageTitle = t.plaza.title; break
     case 'catalog': pageTitle = t.garden.nav.works; break
     case 'detail':
@@ -253,7 +260,16 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   let canRequest = false
   let project: ProjectRecord | undefined
   const mcpApproval = runtime?.mcp.getApproval()
-  if (startupFailure) content = <ErrorText message={t.startupError} />
+  if (runtime) {
+    const projectId = nextModalId ?? route.id
+    if (projectId) project = runtime.getCatalog().projects.get(projectId)
+    canRequest = !runtime.getCatalog().roles.get(runtime.getSelf().id)
+  }
+  // HOME and favorites live in this browser, so they never wait for the runtime.
+  if (backgroundPage === 'home') content = <HomePage runtime={runtime} />
+  else if (backgroundPage === 'favorites') {
+    content = <FavoritesPage runtime={runtime} failed={startupFailure} impressionsActive={!nextModalId} />
+  } else if (startupFailure) content = <ErrorText message={t.startupError} />
   else if (!runtime) content = <div class="loading">
     {route.page === 'garden' && <div class="loading-intro">
       <p>{t.loadingIntro}</p>
@@ -269,15 +285,11 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     const catalog = runtime.getCatalog()
     const self = runtime.getSelf()
     const role = catalog.roles.get(self.id)
-    const projectId = nextModalId ?? route.id
-    if (projectId) project = catalog.projects.get(projectId)
-    canRequest = !role
     const denied = <EmptyState message={t.denied}><BackLink /></EmptyState>
     switch (route.page) {
       case 'person':
       case 'group':
       case 'tag':
-      case 'favorites':
       case 'garden':
       case 'catalog':
       case 'detail': content = backgroundPage === 'person'
@@ -286,14 +298,10 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
           ? <GroupPage groupId={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
           : backgroundPage === 'tag'
             ? <TagPage tag={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
-            : backgroundPage === 'favorites'
-              ? <CatalogPage runtime={runtime} projects={new Map([...catalog.projects].filter(([id]) => runtime.preferences.getFavorites().has(id)))}
-                groupFor={runtime.groupFor}
-                trackProject={runtime.trackProject} impressionsActive={!nextModalId} label={t.favorites} emptyMessage={t.noFavorites} />
-              : backgroundPage === 'garden' ? <GardenPage runtime={runtime} impressionsActive={!nextModalId} />
-                : <CatalogPage publicCatalog runtime={runtime} projects={catalog.projects} groupFor={runtime.groupFor}
-                  initialSearch={backgroundPage === 'catalog' ? backgroundId : undefined}
-                  trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
+            : backgroundPage === 'garden' ? <GardenPage runtime={runtime} impressionsActive={!nextModalId} />
+              : <CatalogPage publicCatalog runtime={runtime} projects={catalog.projects} groupFor={runtime.groupFor}
+                initialSearch={backgroundPage === 'catalog' ? backgroundId : undefined}
+                trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
       case 'plaza': content = <PlazaPage runtime={runtime} />; break
       case 'people':
       case 'groups': content = <PeopleDirectory runtime={runtime} groups={route.page === 'groups'} />; break
@@ -338,7 +346,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={directoryRoute ? 'directory' : routeKey}>{content}</div>
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
-      project={project} runtime={runtime} failed={startupFailure}
+      project={project} runtime={runtime} failed={startupFailure} personal={personal}
       onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}
     {mcpApproval && <McpWriteDialog key={mcpApproval.approvalId} approval={mcpApproval}
       onClose={accepted => runtime?.mcp.decide(mcpApproval, accepted)} />}
