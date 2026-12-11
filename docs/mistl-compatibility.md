@@ -35,6 +35,14 @@ GDM World の基準は `develop` のコミット [`6d2cc2f94e1ed30e32bf08effac7f
 
 既存の [DID 連携テスト](../src/components/MistlPairing.test.tsx) はペアリング先をモックし、JSON の検証にはテストの鍵を使います。[Vault 設定テスト](../src/lib/vault/controllers.test.ts) と [カタログアダプターのテスト](../src/lib/vault/catalogAdapter.test.ts) は、ルーム導出や署名付きスナップショットの適用を検証します。両タグの各操作に対応する実ブラウザーと実デーモンの証跡は確認できていないため、実測欄は未計測です。
 
+### 試行の記録
+
+| 日付 | GDM World | mistl | 結果 | 揃わなかった条件 |
+| --- | --- | --- | --- | --- |
+| 2026-12-12 | `develop` `d3a8589` | `v0.4.0-beta.1`（`build-info` の commit `1a58ae8`、mistlib `0.8.0-beta.6`） | 4 操作とも **未計測** | 試験機のサンドボックスで、隔離した `--state-dir` と `--instance` での `mistl daemon start` が `Permission denied (os error 13)` で失敗し、デーモンを起動できなかった。サンドボックスの制限は回避していない。関連する単体テスト（ペアリング、委譲、Vault、カタログ）80 件は通過 |
+
+同じ日に、デーモンを使わない範囲は次の構成で確かめた。ルーム ID とスコープ ID を試験用に置き換えたビルドで、空の Chromium プロファイル 2 つ（Chromium 1255、headless）をローカルの模擬 Nostr リレーにつなぎ、外部への通信は遮断した。作品の投稿・編集・削除が他方のプロファイルに数秒以内に届き、投稿側を閉じたあとも、受け手のプロファイルは再読み込み後に作品を表示した。これは P2P の同期と端末内のキャッシュの確認で、Vault からの復元の証跡ではない。
+
 ## 隔離環境での再現手順
 
 ### 公開後の QA 合格条件
