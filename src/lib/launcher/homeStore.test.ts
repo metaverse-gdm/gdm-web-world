@@ -71,6 +71,31 @@ it('follows catalog addresses and titles without taking another shortcut\'s addr
   stop()
 })
 
+it('follows a catalog title at the same address and keeps the viewer\'s own name', () => {
+  const store = createHomeStore()
+  const [one, two] = [7, 8].map(n => `190b17ef-7ad2-43e4-b374-351e89cc5c4${n}`)
+  store.add({ url: 'https://same.example/', title: 'Old title', workId: one })
+  store.add({ url: 'https://mine.example/', title: 'Catalog name', workId: two })
+  store.update(store.get().items[1].id, { url: 'https://mine.example/', title: 'My name' })
+  const catalog: Record<string, { url: string; title: string }> = {
+    [one]: { url: 'https://same.example/', title: 'New title' },
+    [two]: { url: 'https://mine.example/', title: 'Renamed in catalog' },
+  }
+  const listener = vi.fn()
+  const stop = store.subscribe(listener)
+  store.syncWorks(id => catalog[id])
+  // A fresh start before the catalog arrives reads what was stored.
+  expect(createHomeStore().get().items).toMatchObject([
+    { url: 'https://same.example/', title: 'New title' },
+    { url: 'https://mine.example/', title: 'My name', customTitle: true },
+  ])
+  store.syncWorks(id => catalog[id])
+  store.syncWorks(id => id === one ? { url: 'https://same.example/', title: '  ' } : undefined)
+  expect(titles(store)).toEqual(['New title', 'My name'])
+  expect(listener).toHaveBeenCalledOnce()
+  stop()
+})
+
 it('keeps live state when storage cannot be written', () => {
   const fail = () => { throw new DOMException('full', 'QuotaExceededError') }
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: fail })

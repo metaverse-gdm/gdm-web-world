@@ -154,8 +154,9 @@ export function createHomeStore() {
     },
     saved: () => saved,
     /**
-     * Moves catalog shortcuts to their work's current address, so they keep opening it offline.
-     * An address another shortcut already has is left alone.
+     * Moves catalog shortcuts to their work's current address and title, so they keep opening
+     * and naming it offline. An address another shortcut already has is left alone, and so is
+     * a title the viewer chose.
      */
     syncWorks(target: (workId: string) => { url: string; title: string } | undefined) {
       const current = get()
@@ -163,10 +164,15 @@ export function createHomeStore() {
       let changed = false
       for (const [index, item] of items.entries()) {
         const next = item.workId === undefined ? undefined : target(item.workId)
-        if (!next || next.url === item.url || !isHomeUrl(next.url)
-          || findHomeItem(items.filter(entry => entry.id !== item.id), next.url)) continue
-        const title = next.title.trim().slice(0, LIMITS.title).trim()
-        items[index] = { ...item, url: next.url, hostname: safeHostname(next.url), title: !item.customTitle && title || item.title }
+        if (!next) continue
+        const moves = next.url !== item.url && isHomeUrl(next.url)
+          && !findHomeItem(items.filter(entry => entry.id !== item.id), next.url)
+        // A work that could not move keeps its old name with its old address.
+        if (!moves && next.url !== item.url) continue
+        const name = next.title.trim().slice(0, LIMITS.title).trim()
+        const title = !item.customTitle && name || item.title
+        if (!moves && title === item.title) continue
+        items[index] = moves ? { ...item, url: next.url, hostname: safeHostname(next.url), title } : { ...item, title }
         changed = true
       }
       if (changed) set({ ...current, items })
