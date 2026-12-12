@@ -5,6 +5,7 @@ import { AVATAR_FETCH_TIMEOUT_MS, withTimeout } from '@tik-choco/mistseed/avatar
 import type { DidIdentity } from '../../crypto/didIdentity'
 import type { Catalog } from '../catalogStore'
 import type { Runtime } from '../runtime'
+import { getImageBlob } from '../imageBlobs'
 import { addBlob, getBlob, pinBlob } from '../mistClient'
 import { LIMITS, makeWire, personId, validCid, validProfileLinks } from '../wires'
 import type { ProfileRecord } from '../wires'
@@ -112,7 +113,7 @@ export async function updateMyProfile(patch: ProfilePatch, runtime: Runtime): Pr
   await runtime.saveProfile({ ...patch, ...(!profile && { displayName }) })
 }
 
-const images = createProfileImageSource({ fetch: cid => getBlob(cid),
+const images = createProfileImageSource({ fetch: cid => getImageBlob(cid),
   store: (name, bytes, pin) => pin ? pinBlob(name, bytes) : addBlob(name, bytes) })
 export async function uploadProfileImage(file: File) {
   if (!file.size || file.size > 12 * 1024 * 1024 || !sniffImage(new Uint8Array(await file.slice(0, 12).arrayBuffer()))) {
@@ -139,7 +140,7 @@ export async function loadProfileImage(cid: string) {
 /** Only a matching verified legacy profile authorizes the old image budget.
  * Check the shared format first, then retain the old JPEG/PNG/WebP fallback. */
 export async function loadLegacyProfileImage(cid: string) {
-  const bytes = await withTimeout(getBlob(cid), AVATAR_FETCH_TIMEOUT_MS)
+  const bytes = await withTimeout(getImageBlob(cid), AVATAR_FETCH_TIMEOUT_MS)
   const checked = await checkProfileImage(bytes)
   const mime = checked?.mime ?? sniffImage(bytes)
   if (!mime || bytes.byteLength > 480 * 1024) throw new Error('Invalid legacy profile image')

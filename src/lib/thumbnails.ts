@@ -1,14 +1,15 @@
-import { getBlob, pinBlob } from './mistClient'
+import { getImageBlob } from './imageBlobs'
+import { pinBlob } from './mistClient'
 
 export const MAX_IMAGE_UPLOAD_MB = 12
 const MAX_FILE = MAX_IMAGE_UPLOAD_MB * 1024 * 1024
 const MAX_BYTES = 200 * 1024
 const DIMENSION = 720
 // Gallery images are shown large on the detail view, so they keep more pixels.
-const MEDIA_BYTES = 480 * 1024
+export const MEDIA_BYTES = 480 * 1024
 const MEDIA_DIMENSION = 1600
 
-function imageType(bytes: Uint8Array) {
+export function imageType(bytes: Uint8Array) {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
   if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png'
   const header = new TextDecoder().decode(bytes.subarray(0, 12))
@@ -68,7 +69,7 @@ export const loadThumbnail = (cid: string) => loadImage(cid, MAX_BYTES)
 export const loadMediaImage = (cid: string) => loadImage(cid, MEDIA_BYTES)
 
 async function loadImage(cid: string, maxBytes: number) {
-  const bytes = await getBlob(cid)
+  const bytes = await getImageBlob(cid)
   const type = imageType(bytes)
   if (bytes.byteLength > maxBytes || !type) throw new Error('Invalid thumbnail bytes')
   return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }))

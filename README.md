@@ -114,7 +114,11 @@ TC Home から移るには、TC Home の **設定 → データの書き出し�
 
 ### 共有カタログ Vault
 
-共有スコープは固定の `gdm-world-catalog-0173ebadfb432886a12466acc316b3139b825c29` です。投稿、削除、承認、取消し、プロフィールの署名付き履歴はすべて、mistl の escrow を使う単一の共有分散 Vault に保存されます。接続中のピアのうちノード ID が最小の端末が書き込みを担当します。プロバイダーに保存されたチェックポイントは、元のピアがオフラインでも復元できます。
+共有スコープは固定の `gdm-world-catalog-0173ebadfb432886a12466acc316b3139b825c29` です。投稿、削除、承認、取消し、プロフィールの署名付き履歴はすべて、mistl の escrow を使う単一の共有分散 Vault に保存されます。公開中の作品の画像とギャラリー、プロフィール画像、グループ画像も、本体ごと同じ Vault に入ります。未公開の下書きの画像は入りません。書き込みは、接続中のピアのうちノード ID が最小の端末と、公開中の画像をアップロードしたブラウザーが担当します。プロバイダーに保存されたチェックポイントは、元のピアがオフラインでも復元できます。
+
+この Vault の鍵は公開スコープから導出されるため、内容は誰でも読めます。秘密鍵や個人データは入れません。
+
+画像の本体を保管する前の版で投稿した画像は、投稿に使ったブラウザーで GDM World を開くと自動で保管されます。そのブラウザーのサイトデータが消えている場合は、画像をアップロードし直してください。
 
 1. **設定 → 高度な設定 → 分散保管庫** を開き、**mistl ルーム** をコピーします。既定の自動モードでは、アプリ ID と固定スコープから全ピアで同じルーム名が導出されます。
 2. mistl 側でその名前を登録します。画面の「カタログのスコープ ID」や P2P ルーム名とは別の値です。
@@ -139,13 +143,23 @@ mistl escrow rooms add <room>
 
 ゲームURL（`gameUrl`）はサイト内の「遊ぶ」ボタンで開くブラウザーゲームの URL です。公式ページURL（`url`）は別タブで開きます。従来の `url` だけのレコードは公式ページとして扱い、「開く」ボタンを維持します。`gameUrl` は未指定なら署名付きレコードに含めません。旧バージョンのピアは未知のフィールドを拒否するため、`gameUrl` を含む新しいレコード（およびそれを含む同期バッチ）を受理するには更新が必要です。
 
+### 個人データの保管庫
+
+HOME、お気に入り、下書きとその画像、表示名や音の設定、自分の VRM アバター、自分の閲覧記録と承認申請は、共有 Vault とは別の鍵で暗号化した個人用の保管庫に保存できます。既定ではオフです。
+
+1. **設定 → 個人データの保管庫** でバックアップを有効にします。
+2. 表示された **mistl ルーム** を `mistl escrow rooms add <room>` で登録します。
+3. 別のブラウザーで同じ **保管庫コード** を読み込むと、その端末のデータを残したまま結合します。
+
+保管庫コードを知っている人は中身を読み書きできます。公開しないでください。DID の秘密鍵と委譲、AI の接続設定、MCP 連携、年齢の確認結果は保存しません。
+
 ### mistvault のソース
 
 `@tik-choco/mistvault` は npm の公開版（`package.json` で固定し、ロックファイルに配布物の整合性を記録）を使います。スコープ Vault（`createScopeVault`、`ScopeVaultPanel`）と保存・復元もこの公開版の API です。Vite と TypeScript は通常のパッケージ解決を使い、同梱コピーやエイリアスはありません。
 
 ## English
 
-GDM World is a static, browser-only catalog for games, tools, and creative work. Approved Ed25519 DIDs can publish signed records. One shared distributed vault on mistl escrow holds the full signed catalog history. Run `npm ci` and `npm run dev` with Node.js 24, then open `/worlds/`. Set `VITE_ROOT_ADMIN_DIDS` to bootstrap trusted administrators. Copy the mistl room from **Settings → Advanced → Distributed vault** and register it with `mistl escrow rooms add <room>`.
+GDM World is a static, browser-only catalog for games, tools, and creative work. Approved Ed25519 DIDs can publish signed records. One shared distributed vault on mistl escrow holds the full signed catalog history and the uploaded images of published works, profiles, and groups. Anyone can read that vault. Personal data (HOME, favorites, drafts, preferences) goes to a separate vault with its own secret code, off by default under **Settings**. Run `npm ci` and `npm run dev` with Node.js 24, then open `/worlds/`. Set `VITE_ROOT_ADMIN_DIDS` to bootstrap trusted administrators. Copy the mistl room from **Settings → Advanced → Distributed vault** and register it with `mistl escrow rooms add <room>`.
 
 Authors and admins can see 7- and 30-day engagement in the project dialog. Signed `gdmw:stats` records count each viewer DID once per project, metric, and UTC day, excluding the author. Stats are kept locally and synced in the public P2P room for 90 UTC days. New DIDs can inflate counts.
 
@@ -161,7 +175,7 @@ GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游�
 
 在本地使用 Node.js 24，依次运行 `npm ci` 和 `npm run dev`，然后通过 HTTPS 或在 `localhost` 上打开 `/worlds/`。设置 `VITE_ROOT_ADMIN_DIDS` 可指定初始可信管理员。
 
-完整的签名目录历史记录保存在一个使用 mistl escrow 的共享分布式保管库中。打开 **设置 → 高级设置 → 分布式保管库**，复制 mistl 房间名，然后运行 `mistl escrow rooms add <room>` 注册该房间。
+完整的签名目录历史记录，以及已发布作品、个人资料和群组的上传图片，保存在一个使用 mistl escrow 的共享分布式保管库中，任何人都可以读取。HOME、收藏、草稿等个人数据保存在使用独立密钥的个人保管库中，默认关闭，可在 **设置** 中启用。打开 **设置 → 高级设置 → 分布式保管库**，复制 mistl 房间名，然后运行 `mistl escrow rooms add <room>` 注册该房间。
 
 作者和管理员可以在作品详情对话框中查看过去 7 天和 30 天的互动统计。签名的 `gdmw:stats` 记录按作品、指标和 UTC 日期统计，每个访客 DID 只计一次，作者本人不计入。统计记录保存在本地，并通过公开 P2P 房间同步，保留 90 个 UTC 日。创建新的 DID 可以抬高统计数字。
 

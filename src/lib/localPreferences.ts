@@ -6,8 +6,8 @@ import { validWorkId } from './launcher/workId'
 
 const KEY = 'gdm-world:preferences:v1'
 const FAVORITES_KEY = 'gdm-world:favorites:v1'
-const RECENT_EMOJIS_KEY = 'gdm-world:recent-emojis:v1'
-const RECENT_PROJECTS_KEY = 'gdm-world:recent-projects:v1'
+export const RECENT_EMOJIS_KEY = 'gdm-world:recent-emojis:v1'
+export const RECENT_PROJECTS_KEY = 'gdm-world:recent-projects:v1'
 const MAX_RECENT_PROJECTS = 5
 // Favorites are shared by every preferences instance in this tab.
 const favoriteListeners = new Set<() => void>()
@@ -29,7 +29,7 @@ export type Draft = ProjectText & Pick<ProjectFields, 'kind' | 'lang' | 'transla
   recruitment?: RecruitmentDraft
 }
 type Entry<T> = { at: number; value: T }
-type Preferences = {
+export type Preferences = {
   v: 1; displayName?: Entry<string>; theme?: Entry<Theme>; soundEnabled?: Entry<boolean>; bgmHintShown?: Entry<boolean>; showConnectionStatus?: Entry<boolean>; ambientSize?: Entry<AmbientSize>; mcpEnabled?: Entry<boolean>; mcpWriteEnabled?: Entry<boolean>; drafts: Record<string, Entry<Draft | null>>
 }
 export const emptyDraft = (): Draft => ({ title: '', summary: '', description: '', url: '', repoUrl: '', tags: '' })
@@ -62,7 +62,7 @@ function entry<T>(value: unknown, check: (v: unknown) => v is T): value is Entry
 const validName = (value: unknown): value is string => bounded(value, LIMITS.displayName, true)
 const draftValue = (value: unknown): value is Draft | null => value === null || validDraft(value)
 
-function parsePreferences(value: unknown): Preferences {
+export function parsePreferences(value: unknown): Preferences {
   if (!isObject(value) || !hasOnly(value, ['v', 'displayName', 'theme', 'soundEnabled', 'bgmHintShown', 'showConnectionStatus', 'ambientSize', 'mcpEnabled', 'mcpWriteEnabled', 'drafts']) || value.v !== 1 || !isObject(value.drafts)
     || (value.displayName !== undefined && !entry(value.displayName, validName))
     || (value.theme !== undefined && !entry(value.theme, validTheme))
@@ -84,7 +84,7 @@ function newer<T>(a?: Entry<T>, b?: Entry<T>): Entry<T> | undefined {
   if (!a || !b) return a ?? b
   return (a.at - b.at || compareStrings(stableStringify(a.value), stableStringify(b.value))) >= 0 ? a : b
 }
-function mergePreferences(a: Preferences, b: Preferences): Preferences {
+export function mergePreferences(a: Preferences, b: Preferences): Preferences {
   const drafts: Preferences['drafts'] = {}
   for (const slot of [...new Set([...Object.keys(a.drafts), ...Object.keys(b.drafts)])].sort()) {
     const next = newer(a.drafts[slot], b.drafts[slot])
@@ -245,6 +245,10 @@ export function createLocalPreferences() {
         update(() => ({ v: 1, drafts: { [slot]: { at: stamp(state.drafts[slot]?.at), value } } }))
       }
     },
+    /** Includes what other tabs stored since the last change here. */
+    latest() { read(); return state },
+    /** Newer values win field by field, as between tabs. */
+    merge(next: Preferences) { update(() => next) },
     subscribe(cb: () => void) { listeners.add(cb); return () => { listeners.delete(cb) } },
   }
 }

@@ -32,13 +32,15 @@ export function parseCatalogSnapshot(value: unknown): CatalogSnapshot {
   return { v: 1, records: mergeRecords([], records) }
 }
 
-export function createCatalogAdapter(source: CatalogSource, ready: Promise<void> = Promise.resolve(), profiles?: ProfileSource): VaultAdapter<VaultCatalogSnapshot> {
+export function createCatalogAdapter(source: CatalogSource, ready: Promise<void> = Promise.resolve(), profiles?: ProfileSource,
+  parts?: VaultAdapter<VaultCatalogSnapshot>['parts']): VaultAdapter<VaultCatalogSnapshot> {
   const legacy = (value: VaultCatalogSnapshot) => value.records.filter((record): record is CatalogRecord => typeof record !== 'string')
   const shared = (value: VaultCatalogSnapshot) => value.records.filter((record): record is string => typeof record === 'string')
   const unique = (raw: string[]) => [...new Set(raw)].sort()
   return {
     app: APP_ID,
     schema: 'gdm-world.catalog.v1',
+    ...(parts && { parts }),
     async snapshot() {
       await ready
       await profiles?.ready

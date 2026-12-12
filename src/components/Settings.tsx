@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
-import { ScopeVaultPanel } from '@tik-choco/mistvault/preact'
+import { ScopeVaultPanel, VaultPanel } from '@tik-choco/mistvault/preact'
 import type { VaultLocale } from '@tik-choco/mistvault'
 import type { Runtime } from '../lib/runtime'
 import { getDisplayName, getProfile, saveDisplayNamePreference } from '../lib/identity'
@@ -7,6 +7,7 @@ import { CATALOG_SCOPE_ID } from '../config'
 import { LanguageContext, useMessages } from '../i18n'
 import type { Language } from '../i18n'
 import { LIMITS } from '../lib/wires'
+import { clearVaultLink, pendingVaultCode } from '../lib/vault/vaultLink'
 import { AdultSettingsPanel } from './AdultGate'
 import { BackLink, CopyDid, ErrorText } from './common'
 import { Icon } from './Icon'
@@ -53,6 +54,12 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
   const displayName = preference === '' ? '' : (role ? getProfile(self, runtime)?.displayName : undefined)
     ?? preference ?? getDisplayName(self, runtime) ?? ''
   const admin = role === 'admin'
+  const [vaultCode, setVaultCode] = useState(pendingVaultCode)
+  useEffect(() => {
+    const update = () => setVaultCode(pendingVaultCode())
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
   const advanced = useRef<HTMLDetailsElement>(null)
   const pairingHeading = useRef<HTMLHeadingElement>(null)
   const [advancedOpen] = useState(() => {
@@ -94,6 +101,15 @@ export function SettingsPage({ runtime }: { runtime: Runtime }) {
     <details class="advanced-settings" open={aiOpen} onToggle={event => setAiOpen(event.currentTarget.open)}>
       <summary>{t.aiSettings}<Icon name="chevron" /></summary>
       <div class="advanced-body">{aiOpen && <LazyAiSettings />}</div>
+    </details>
+    <details class="advanced-settings personal-vault" open={vaultCode !== undefined}>
+      <summary>{t.personalVault.title}<Icon name="chevron" /></summary>
+      <div class="advanced-body"><div class="panel">
+        <p>{t.personalVault.saved}</p>
+        <p class="muted">{t.personalVault.separate}</p>
+        <VaultPanel controller={runtime.personalVault} locale={vaultLocales[lang]} appName="GDM World" pendingCode={vaultCode}
+          onPendingHandled={() => { clearVaultLink(); setVaultCode(undefined) }} />
+      </div></div>
     </details>
     <McpSettings runtime={runtime} />
     <details ref={advanced} class="advanced-settings" open={advancedOpen}>

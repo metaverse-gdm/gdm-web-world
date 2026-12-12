@@ -31,7 +31,7 @@ import { CATALOG_GRACE_MS } from './components/EmptyCatalog'
 import { homeStore } from './lib/launcher/homeStore'
 
 vi.mock('./lib/runtime', () => ({ createRuntime: vi.fn() }))
-vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null }))
+vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null, VaultPanel: () => null }))
 const { constructPlazaRenderer, renderPlaza, disposePlazaRenderer } = vi.hoisted(() => ({
   constructPlazaRenderer: vi.fn(), renderPlaza: vi.fn<(scene: Scene) => void>(), disposePlazaRenderer: vi.fn(),
 }))

@@ -34,6 +34,14 @@ function write() {
   } catch { /* Best effort. */ }
 }
 
+export const movedFavorites = (): ReadonlySet<string> => read()
+export function addMovedFavorites(ids: readonly string[]) {
+  const done = read()
+  const before = done.size
+  for (const id of ids) done.add(id)
+  if (done.size !== before) write()
+}
+
 /** Favorites not yet on HOME. Exports carry only these, so a moved favorite removed from HOME does not return on another device. */
 export function unmovedFavorites(favorites: ReadonlySet<string>) {
   const done = read()

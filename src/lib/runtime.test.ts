@@ -25,7 +25,7 @@ vi.mock('./mistClient', () => ({
   createIdentityRecovery: () => ({ start: vi.fn(), setPeerAvailable: vi.fn(), dispose: vi.fn() }),
   catalogReplica: { read: vi.fn(), write: vi.fn() },
   opfsReplica: () => ({ read: async () => null, write: async () => {} }),
-  addBlob: vi.fn(), getBlob: vi.fn(), pinBlob: vi.fn(),
+  addBlob: vi.fn(), getBlob: vi.fn(), pinBlob: vi.fn(), isPinnedBlob: vi.fn(async () => false),
 }))
 vi.mock('./network', () => ({
   createNetwork: vi.fn(() => ({ start: vi.fn(), send: vi.fn(), sendProfile: vi.fn(), isWriter: () => false, dispose: vi.fn() })),

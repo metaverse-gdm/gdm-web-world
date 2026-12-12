@@ -4,7 +4,7 @@ import { withTimeout } from '@tik-choco/mistseed/avatar/core'
 import {
   MistNode, DELIVERY_RELIABLE, EVENT_RAW, EVENT_PEER_CONNECTED, EVENT_PEER_DISCONNECTED,
   EVENT_ALL_CONNECTIONS_LOST, EVENT_ROOM_JOINED, EVENT_ROOM_LEFT, EVENT_ROOM_JOIN_FAILED,
-  storage_add, storage_get, storage_add_pinned, storage_kv_get, storage_kv_set,
+  storage_add, storage_get, storage_add_pinned, storage_is_pinned, storage_kv_get, storage_kv_set,
 } from '@tik-choco/mistlib-web'
 import type { MistNodeLike } from '@tik-choco/mistvault'
 import type { SharedStorageBackend } from '../crypto/didIdentity'
@@ -149,6 +149,12 @@ export async function getBlob(cid: string) {
 export async function pinBlob(name: string, bytes: Uint8Array) {
   await getNode()
   return storage_add_pinned(name, bytes)
+}
+
+/** Pinned blobs were saved by this browser's own uploads. */
+export async function isPinnedBlob(cid: string) {
+  await getNode()
+  return storage_is_pinned(cid)
 }
 
 const IDENTITY_FETCH_TIMEOUT_MS = 10_000

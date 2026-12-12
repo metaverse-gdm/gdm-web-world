@@ -23,7 +23,9 @@ import { utcDay, utcDayStart } from './statsDays'
 import { createStatsPublisher } from './statsPublisher'
 import { createStatsStore, parseStatsSnapshot, STATS_KEY } from './statsStore'
 import { createCatalogAdapter } from './vault/catalogAdapter'
+import { createCatalogImages } from './vault/catalogImages'
 import { createSharedVault } from './vault/controllers'
+import { createPersonalVault } from './vault/personalVault'
 import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validGroupFields, validProjectFields, validStatusFields, validStandInFields, validStandInText } from './wires'
 import { NOTE_COOLDOWN_MS } from './standin/standinNotes'
 import type {
@@ -65,6 +67,8 @@ function startRuntime(identity: DidIdentity) {
   const emit = () => { for (const cb of listeners) cb() }
   const avatars = createSharedAvatars(did => !!catalog.roles.get(did) && !!catalog.roles.get(localPerson.get().id), updateCatalog)
   let catalogReady = false
+  // Found after the first restore has usually begun, so run another one that can upload them.
+  const images = createCatalogImages({ catalog: () => current(), foundUploads: () => { void sharedVault.panel.restoreNow() } })
   const localPerson = createLocalPerson(identity.did, () => {
     profiles.identityChanged()
     presence.refresh()
@@ -83,6 +87,7 @@ function startRuntime(identity: DidIdentity) {
     if (model && catalog.roles.get(self)) bodies.set(self, { vrmRef: model.vrmRef, vrmChecksum: model.sha256,
       attested: model.verdict !== 'redistributable', standinVrm: model.standin })
     catalog.sharedAvatars = bodies
+    if (catalogReady) images.update(catalog)
     nextPolicy = Infinity
     for (const record of records) {
       if (record.type !== 'gdmw:approval' && record.type !== 'gdmw:revocation') continue
@@ -168,10 +173,10 @@ function startRuntime(identity: DidIdentity) {
       emit()
     },
   })
-  const vaultAdapter = createCatalogAdapter(store, mirror.ready, profiles)
+  const vaultAdapter = createCatalogAdapter(store, mirror.ready, profiles, images.parts)
   const openSharedVault = () => createSharedVault({
     identity, adapter: vaultAdapter,
-    isWriter: () => network.isWriter() && store.get().length > 0,
+    isWriter: () => (network.isWriter() || images.hasUploads()) && store.get().length > 0,
     isAdmin,
     selfId: () => localPerson.get().id,
     send: network.send,
@@ -196,6 +201,18 @@ function startRuntime(identity: DidIdentity) {
     approved: did => !!current().roles.get(did), blocks: () => current().avatarBlocks,
     peers: () => networkView.status === 'joined' ? network.avatarPeers() : [],
     sendRights: network.send, sendAvatar: network.sendProfile, changed: updateCatalog })
+  // What is only this person's goes to a vault with its own private code, never to the catalog's.
+  const personalVault = createPersonalVault({
+    preferences, changed: updateCatalog,
+    records: {
+      get: () => [...requests.get(), ...stats.get().filter(record => personId(record) === localPerson.get().id)],
+      merge: records => receive(records, false),
+      subscribe(callback) {
+        const off = [requests.subscribe(callback), stats.subscribe(callback)]
+        return () => { for (const stop of off) stop() }
+      },
+    },
+  })
   const publish = (wire: VerifiedRecord) => {
     receive([wire], false)
     network.send(null, wire)
@@ -280,6 +297,7 @@ function startRuntime(identity: DidIdentity) {
   return {
     get identity() { return identity },
     get scopeVault() { return sharedVault.panel },
+    personalVault,
     preferences, mcp,
     vrm: { own: avatarSharing.own, save: avatarSharing.save, remove: avatarSharing.remove, standin: avatarSharing.standin },
     async blockAvatar(target: { sha256: string } | { cid: string }, reason?: string) {
@@ -630,6 +648,7 @@ function startRuntime(identity: DidIdentity) {
       identityRecovery.dispose()
       void mcp.dispose()
       sharedVault.dispose()
+      personalVault.dispose()
       presence.dispose()
       profiles.dispose()
       avatars.dispose()

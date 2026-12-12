@@ -1,12 +1,11 @@
-import { createMistVaultTransport, createScopeVault } from '@tik-choco/mistvault'
+import { createScopeVault } from '@tik-choco/mistvault'
 import type { ScopeVault, VaultAdapter } from '@tik-choco/mistvault'
 import { APP_ID, CATALOG_SCOPE_ID } from '../../config'
 import type { DidIdentity } from '../../crypto/didIdentity'
-import { addBlob, createVaultRoomHandle, getBlob, retryNodeInitialization } from '../mistClient'
-import { createConnectionBudget } from '../reconnect'
 import { makeWire, personId, readWire } from '../wires'
 import type { Verified } from '../wires'
 import type { VaultCatalogSnapshot } from './catalogAdapter'
+import { createVaultConnection } from './connection'
 
 const CONFIG_KEY = 'gdm-world:scope-config-signature:v1'
 type ConfigWire = Extract<Verified, { type: 'gdmw:vault-config' }>
@@ -19,26 +18,11 @@ export function createSharedVault(options: {
   send: (to: string | null, wire: ConfigWire) => void
 }) {
   const { identity, adapter, isWriter, isAdmin, selfId, send } = options
-  let connectionBudget: ReturnType<typeof createConnectionBudget> | undefined
+  const connection = createVaultConnection()
   const vault = createScopeVault({
     app: APP_ID, roomId: CATALOG_SCOPE_ID, nodeId: identity.did,
     adapter, isWriter,
-    transport() {
-      // The SDK calls the factory for each destination and schedules its own
-      // discovery probes, including immediate probes on browser events.
-      const budget = connectionBudget = createConnectionBudget()
-      const source = createMistVaultTransport({
-        createNode: createVaultRoomHandle, storageAdd: addBlob, storageGet: getBlob,
-      })
-      return {
-        ...source,
-        async join(room) {
-          if (!budget.take()) throw new Error('Vault room retry is unavailable')
-          try { await source.join(room) }
-          finally { budget.finished() }
-        },
-      }
-    },
+    transport: connection.transport,
     // Every browser derives the same escrow room from the app and the catalog scope.
     defaultConfig: () => ({ mode: 'auto', room: '' }),
   })
@@ -70,15 +54,14 @@ export function createSharedVault(options: {
     if (config.by === identity.did) announce(null)
   })
   const offView = vault.subscribe(({ status }) => {
-    if (status === 'upToDate' || status === 'restored' || status === 'saved') connectionBudget?.reset()
+    connection.observe(status)
   })
   const panel: ScopeVault = {
     ...vault,
     configure: (mode, room) => isAdmin(selfId()) && vault.configure(mode, room),
     materializeDefault: async () => isAdmin(selfId()) && vault.materializeDefault(),
     restoreNow() {
-      if (connectionBudget?.exhausted()) connectionBudget.reset()
-      retryNodeInitialization()
+      connection.retry()
       return vault.restoreNow()
     },
     // Peer configuration enters via receive(), after the network verifies the wire.

@@ -153,6 +153,11 @@ export function createHomeStore() {
       return true
     },
     saved: () => saved,
+    /** Whether an absent shortcut was really removed, rather than lost, unreadable or from a newer version. */
+    readable() {
+      get()
+      try { return writable && isObject(JSON.parse(localStorage.getItem(KEY) ?? 'null')) } catch { return false }
+    },
     /**
      * Moves catalog shortcuts to their work's current address and title, so they keep opening
      * and naming it offline. An address another shortcut already has is left alone, and so is
