@@ -30,9 +30,9 @@ GDM World の基準は `develop` のコミット [`6d2cc2f94e1ed30e32bf08effac7f
 | `@tik-choco/mistai` | `0.10.4`（`ad0bffb63f6766f0860ca6e8e739d38e21fbe8ce`） | DID ペアリング、委譲の検証・保存 |
 | `@tik-choco/mistlib` | `0.7.3-beta.6` | ブラウザーの P2P・ストレージ実装 |
 | `@tik-choco/mistlib-web` | `0.3.1-beta.5` | ブラウザーのルーム参加とストレージ API |
-| `@tik-choco/mistseed` | `0.2.0` | 共有プロフィールの署名付きデータの検証・復元 |
+| `@tik-choco/mistseed` | `0.2.0`（現在は `0.3.1`） | 共有プロフィールの署名付きデータの検証・復元 |
 | `@noble/curves` | `2.0.1`（依存する `@noble/hashes` も `2.0.1`） | カタログ記録と委譲の Ed25519 署名検証 |
-| `@tik-choco/mistvault` | `0.1.0`（`4c2e31ad73e03fc9d302fe4a8a5008e7dc451707`） | 基準コミットではスコープ Vault を同梱コピーからエイリアスで解決していた。現在は npm の公開版 `0.3.1` を直接使い、同梱コピーとエイリアスはない。鍵・スロット・自動ルームの導出とチェックポイントの暗号化は同梱コピーと同じ実装 |
+| `@tik-choco/mistvault` | `0.1.0`（`4c2e31ad73e03fc9d302fe4a8a5008e7dc451707`） | 基準コミットではスコープ Vault を同梱コピーからエイリアスで解決していた。現在は npm の公開版 `0.4.1` を直接使い、同梱コピーとエイリアスはない。鍵・スロット・自動ルームの導出とチェックポイントの暗号化は同梱コピーと同じ実装 |
 
 ## CLI とブラウザーの照合
 
@@ -55,6 +55,18 @@ GDM World の基準は `develop` のコミット [`6d2cc2f94e1ed30e32bf08effac7f
 | 2026-12-12（正午総点検の報告） | `develop` `727f7c9`（CI 成功） | `v0.4.0-beta.1`（公開版、engine `0.8.0-beta.6`） | 4 操作とも **未計測**。外部ネットワークを無効にした隔離デーモンは起動できた。`mistl key delegate` で発行した JSON を、テスト用 DOM 上で GDM World の読み込み・保存処理に通し、2 件とも期待どおりだった。対象端末用の委譲は保存され、再取得できた。別端末用の委譲は拒否され、既存の連携は維持された | 実ブラウザーでの操作ではないため、JSON 取り込みも実測とはしていない。ペアリングコードによる連携と、Vault から空のプロファイルへの自動復元には実ブラウザーが必要 |
 
 同じ日に、デーモンを使わない範囲は次の構成で確かめた。ルーム ID とスコープ ID を試験用に置き換えたビルドで、空の Chromium プロファイル 2 つ（Chromium 1255、headless）をローカルの模擬 Nostr リレーにつなぎ、外部への通信は遮断した。作品の投稿・編集・削除が他方のプロファイルに数秒以内に届き、投稿側を閉じたあとも、受け手のプロファイルは再読み込み後に作品を表示した。これは P2P の同期と端末内のキャッシュの確認で、Vault からの復元の証跡ではない。
+
+### mistvault `0.4.1` / mistseed `0.3.1` への更新確認（2026-12-12）
+
+公開中の `44dde1c`（mistvault `0.3.1` / mistseed `0.2.0`）のビルドと、この2パッケージだけを更新したビルドを、同じオリジンで切り替えて headless Chromium で確かめた。ルーム、スコープ、管理者 DID は配信時に試験用の値へ置き換え、シグナリングは手元の模擬 Nostr リレー、保管先は `@tik-choco/mistvault/testing` の `MemoryProvider` を P2P につないだページを使った。外部への通信は遮断した。**実際の mistl デーモンとの保存・復元は未計測**で、上の表の実測欄は変わらない。
+
+| 確認 | 結果 |
+| --- | --- |
+| 更新版で投稿し、投稿側をすべて閉じてから空のプロファイルで開く | 作品と画像を復元 |
+| `b034f12` → `44dde1c` → 更新版の順に、同じプロファイルを開く | DID、作品、画像、HOME、下書きと画像、個人用保管庫のルームを維持 |
+| 更新版が保存した内容を、`44dde1c` の空のプロファイルで開く | 作品と画像を復元 |
+| 個人用保管庫のコードを別のプロファイルで読み込む | HOME と下書きを復元。HOME の追加と削除が互いに反映。`44dde1c` の端末も同じ保管庫を読める |
+| 更新版を使ったプロファイルを `44dde1c` に戻す | 作品、画像、HOME、個人用保管庫が使える |
 
 ## 隔離環境での再現手順
 
@@ -147,7 +159,7 @@ GDM World の基準は `develop` のコミット [`6d2cc2f94e1ed30e32bf08effac7f
 [runtime]: ../src/lib/runtime.ts
 [controllers]: ../src/lib/vault/controllers.ts
 [adapter]: ../src/lib/vault/catalogAdapter.ts
-[session]: https://github.com/tik-choco-lab/mistvault/blob/v0.3.1/src/session.ts
-[mv-panel]: https://github.com/tik-choco-lab/mistvault/blob/v0.3.1/src/elements/ScopeVaultPanelElement.ts
-[mv-client]: https://github.com/tik-choco-lab/mistvault/blob/v0.3.1/src/core/client.ts
-[mv-crypto]: https://github.com/tik-choco-lab/mistvault/blob/v0.3.1/src/core/crypto.ts
+[session]: https://github.com/tik-choco-lab/mistvault/blob/v0.4.1/src/session.ts
+[mv-panel]: https://github.com/tik-choco-lab/mistvault/blob/v0.4.1/src/elements/ScopeVaultPanelElement.ts
+[mv-client]: https://github.com/tik-choco-lab/mistvault/blob/v0.4.1/src/core/client.ts
+[mv-crypto]: https://github.com/tik-choco-lab/mistvault/blob/v0.4.1/src/core/crypto.ts
