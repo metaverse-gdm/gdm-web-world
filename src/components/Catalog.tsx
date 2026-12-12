@@ -8,7 +8,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
-import { CatalogSyncStatus, EmptyCatalog } from './EmptyCatalog'
+import { CatalogSyncStatus, EmptyCatalog, isWaitingForPeers } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { Icon } from './Icon'
 import { ProjectGrid } from './ProjectGrid'
@@ -50,6 +50,8 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const filterId = useId()
   const active = !!(query.trim() || activeTag || recruitingOnly || sort !== 'updatedAt' || kind !== 'all')
   const catalogEmpty = publicCatalog && entries.length === 0
+  // Zero is only meaningful once there is a catalog to count and updates can arrive.
+  const showNewCount = !!newProjects && entries.length > 0 && (newProjects.size > 0 || !isWaitingForPeers(runtime))
   const open = expanded
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
   useEffect(() => {
@@ -74,7 +76,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
     {publicCatalog && entries.length > 0 && <CatalogSyncStatus runtime={runtime} />}
     <div class="catalog-toolbar">
       <ProjectKindTabs value={kind} onChange={setKind} />
-      {newProjects && <span class="muted">{t.newWorkCount(newProjects.size)}</span>}
+      {showNewCount && <span class="muted">{t.newWorkCount(newProjects.size)}</span>}
       {active && !catalogEmpty && <span class="muted">{t.results(shown.length)}</span>}
       <button ref={toggle} type="button" class="icon-button filter-toggle" aria-label={open ? t.hideFilters : t.showFilters}
         data-tooltip={open ? t.hideFilters : t.showFilters} aria-expanded={open} aria-controls={filterId}

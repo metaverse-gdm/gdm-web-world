@@ -98,9 +98,9 @@ it('keeps the works catalog focused on works while loading and after restore', (
 })
 
 it.each([
-  ['ja', 'ほかの利用者に接続して、作品一覧を読み込んでいます…', '作品一覧を取得するため、ほかの利用者に接続しています。ネットワークによっては時間がかかったり、直接接続できなかったりすることがあります。', '再試行'],
-  ['en', 'Connecting to other users and loading the catalog…', 'Connecting to other visitors to load the works catalog. Some networks can slow down or block these connections.', 'Retry'],
-  ['zh', '正在连接其他用户并加载作品目录…', '正在连接其他访客以加载作品目录。某些网络可能会减慢或阻止这种连接。', '重试'],
+  ['ja', 'ほかの利用者に接続して、作品一覧を読み込んでいます…', '作品一覧をまだ取得できていません。', '再試行'],
+  ['en', 'Connecting to other users and loading the catalog…', 'The works catalog could not be loaded yet.', 'Retry'],
+  ['zh', '正在连接其他用户并加载作品目录…', '尚未能加载作品目录。', '重试'],
 ] as const)('offers recovery after 10 seconds in %s and clears it when works arrive', async (language, loading, message, retryLabel) => {
   const [author] = await identities()
   const project = await upsert(author, { title: 'Summer game' })
@@ -115,9 +115,9 @@ it.each([
   expect(host.querySelector('.loading [role="status"]')?.textContent).toBe(loading)
 
   act(() => { vi.advanceTimersByTime(1) })
-  expect(host.querySelector('.catalog-placeholder-grid')).not.toBeNull()
-  expect(host.querySelector('.catalog-placeholder-grid--animated')).toBeNull()
-  expect(host.querySelector('.loading [role="status"]')?.textContent).toBe(message)
+  expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()
+  expect(host.querySelector('.loading [role="status"] strong')?.textContent).toBe(message)
+  expect(host.querySelector('.empty-state')).toBeNull()
   expect(recovery()!.querySelector('a')).toBeNull()
   const retry = recovery()!.querySelector('button')!
   expect(retry.textContent).toBe(retryLabel)
@@ -196,4 +196,34 @@ it.each([
   expect(marker?.closest('article')?.querySelector('h2')?.textContent).toBe('Recent work')
   expect(marker?.textContent).toBe(badge)
   expect(marker?.closest('[aria-hidden="true"], [hidden], [inert]')).toBeNull()
+})
+
+it('does not report zero new works until the catalog can be counted', async () => {
+  const [author] = await identities()
+  const older = await upsert(author, { title: 'Older work', createdAt: 20, updatedAt: 60 })
+  const newer = await upsert(author, { title: 'Recent work', projectId: crypto.randomUUID(), createdAt: 50, updatedAt: 50 })
+  const catalogOf = (...records: ProjectRecord[]) => deriveCatalog(records, [author.did], Date.now()).projects
+  localStorage.setItem(visitKey, '40')
+  vi.useFakeTimers()
+  const { state, draw } = setup()
+  const toolbar = () => host.querySelector('.catalog-toolbar')!.textContent
+  state.network = { status: 'joining', peers: 0 }
+  draw()
+  expect(toolbar()).not.toContain('new work')
+  act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS) })
+  expect(host.querySelector('.catalog-load-failed')).not.toBeNull()
+  expect(toolbar()).not.toContain('new work')
+
+  // Saved works are shown while updates are pending, but zero is not final yet.
+  draw('en', catalogOf(older))
+  expect(toolbar()).not.toContain('new work')
+  draw('en', catalogOf(older, newer))
+  expect(toolbar()).toContain('1 new work')
+
+  state.network = { status: 'joined', peers: 1 }
+  draw('en', catalogOf(older))
+  expect(toolbar()).toContain('0 new works')
+  draw('en', new Map())
+  expect(host.querySelector('.empty-state')?.textContent).toContain('There are no works yet.')
+  expect(toolbar()).not.toContain('new work')
 })

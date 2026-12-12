@@ -492,7 +492,7 @@ it('replaces the Garden placeholders when works arrive from the catalog', async 
   const placeholders = host.querySelector('.garden-works .catalog-placeholder-grid')
   expect(placeholders?.getAttribute('aria-hidden')).toBe('true')
   expect(placeholders?.querySelectorAll('.work-card')).toHaveLength(6)
-  expect(host.querySelector('.garden-works .sr-only[role="status"]')?.textContent).toContain('loading the catalog')
+  expect(host.querySelector('.garden-works .catalog-loading [role="status"]')?.textContent).toContain('loading the catalog')
 
   setProjects(new Map([[PROJECT_ID, project]]))
   expect(host.querySelector('.catalog-placeholder-grid')).toBeNull()

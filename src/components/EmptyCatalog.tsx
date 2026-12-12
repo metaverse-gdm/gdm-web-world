@@ -3,6 +3,7 @@ import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import { reducedMotionQuery } from '../styles/motion'
 import { EmptyState } from './common'
+import { Icon } from './Icon'
 import { InfoHint } from './InfoHint'
 
 export const CATALOG_GRACE_MS = 10_000
@@ -17,30 +18,37 @@ export function CatalogLoading({ retry, startup = false }: { retry(): void; star
     return () => clearTimeout(timer)
   }, [timedOut])
 
-  const animate = !timedOut && !window.matchMedia(reducedMotionQuery).matches
+  const animate = !window.matchMedia(reducedMotionQuery).matches
 
   return <>
-    <p class={timedOut ? undefined : 'sr-only'} role="status">
-      {timedOut ? t.catalogLoadingTimeout : startup ? t.loading : t.catalogConnecting}
-    </p>
-    {timedOut && <div class="catalog-recovery">
+    <div class={timedOut ? 'catalog-load-failed' : startup ? 'sr-only' : 'catalog-load-progress'} role="status">
+      {timedOut ? <>
+        <p><Icon name="connectionLost" /><strong>{t.catalogLoadFailed}</strong></p>
+        <p>{t.catalogLoadFailedHint}</p>
+      </> : <p>{startup ? t.loading : t.catalogConnecting}</p>}
+    </div>
+    {timedOut ? <div class="catalog-recovery">
       <button type="button" onClick={() => { setTimedOut(false); retry() }}>{t.connectionNotice.retry}</button>
-    </div>}
-    <ul class={`work-grid catalog-placeholder-grid${animate ? ' catalog-placeholder-grid--animated' : ''}`} aria-hidden="true">
+    </div> : <ul class={`work-grid catalog-placeholder-grid${animate ? ' catalog-placeholder-grid--animated' : ''}`} aria-hidden="true">
       {Array.from({ length: 6 }, (_, index) => <li key={index}>
         <div class="work-card">
           <div class="work-visual"><div class="thumbnail" /></div>
           <div class="work-content"><span /><span /><span /></div>
         </div>
       </li>)}
-    </ul>
+    </ul>}
   </>
+}
+
+/** The network exposes connectivity, but no end-of-history signal. */
+export function isWaitingForPeers(runtime: Runtime) {
+  const { status, peers } = runtime.getNetwork()
+  return status !== 'joined' || peers === 0
 }
 
 export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
-  const { status, peers } = runtime.getNetwork()
-  return status !== 'joined' || peers === 0
+  return isWaitingForPeers(runtime)
     ? <p class="muted field-label">
       <span role="status">{t.catalogSyncing}</span><InfoHint label={t.catalogSyncHelp}>{t.catalogSyncHint}</InfoHint>
     </p>
@@ -51,9 +59,7 @@ export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
 export function useCatalogWaiting(runtime: Runtime) {
   const vault = runtime.scopeVault
   const [restoreStatus, setRestoreStatus] = useState(() => vault.getView().status)
-  const network = runtime.getNetwork()
-  // The network exposes connectivity, but no end-of-history signal.
-  const waitingForPeers = network.status !== 'joined' || network.peers === 0
+  const waitingForPeers = isWaitingForPeers(runtime)
   const waitingForVault = restoreStatus === 'searching' || restoreStatus === 'restoring'
     || restoreStatus === 'error' || restoreStatus === 'noProvider'
 
