@@ -2,12 +2,13 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LanguageContext } from '../i18n'
-import { homeStore } from '../lib/launcher/homeStore'
+import { createHomeStore, homeStore } from '../lib/launcher/homeStore'
 import { createLocalPreferences } from '../lib/localPreferences'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { personId } from '../lib/wires'
 import { identities, upsert } from '../test/fixtures'
+import { clearTheme } from '../theme'
 import { HomePage } from './HomePage'
 
 let host: HTMLDivElement
@@ -16,6 +17,7 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement('div'))
 })
 afterEach(() => {
+  vi.unstubAllGlobals()
   act(() => render(null, host))
   host.remove()
   localStorage.clear()
@@ -326,4 +328,62 @@ it('imports an uploaded TC Home export file with its theme and warns about the m
   click('.home-import-merge')
   expect(localStorage.getItem('tc-theme')).toBeNull()
   expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
+})
+
+/** Makes storing one key fail, as with a full quota, until the returned function is called. */
+function blockWrites(blocked: string) {
+  const real = localStorage
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => real.getItem(key),
+    removeItem: (key: string) => real.removeItem(key),
+    setItem(key: string, value: string) {
+      if (key === blocked) throw new DOMException('full', 'QuotaExceededError')
+      real.setItem(key, value)
+    },
+  })
+  return () => { vi.unstubAllGlobals() }
+}
+
+it.each(['gdm-world:home:v1', 'gdm-world:favorites:v1'])('keeps HOME and the preview when %s cannot be stored, then imports on retry', blocked => {
+  draw()
+  add('https://old.example/', 'Old')
+  const stored = localStorage.getItem('gdm-world:home:v1')
+  click('.home-settings-button')
+  type('.home-transfer textarea', JSON.stringify({
+    format: 'gdm-world-home', v: 1, settings: { accentColor: '#123456' }, favorites: ['url:fav.example/x'],
+    items: ['a', 'b'].map(id => ({ id, url: `https://${id}.example/`, title: id })),
+  }))
+  click('.home-import-check')
+
+  const allow = blockWrites(blocked)
+  for (const button of ['.home-import-replace', '.home-import-merge']) {
+    click(button)
+    expect(find<HTMLElement>('.home-transfer [role="alert"]').textContent).toContain('HOME is unchanged')
+    expect(host.querySelector('.home-transfer [role="status"]')).toBeNull()
+    expect(host.querySelector('.home-import-preview')).not.toBeNull()
+    expect(find<HTMLTextAreaElement>('.home-transfer textarea').value).not.toBe('')
+    expect(tiles()).toEqual(['Old'])
+    expect(localStorage.getItem('gdm-world:home:v1')).toBe(stored)
+    expect(localStorage.getItem('gdm-world:favorites:v1')).toBeNull()
+    expect(createHomeStore().get()).toEqual(homeStore.get())
+  }
+
+  allow()
+  click('.home-import-merge')
+  expect(host.querySelector('.home-transfer [role="alert"]')).toBeNull()
+  expect(find<HTMLElement>('.home-transfer [role="status"]').textContent).toContain('Shortcuts added: 2.')
+  expect(tiles().slice(0, 3)).toEqual(['Old', 'a', 'b'])
+  expect(hrefs()).toContain('https://fav.example/x')
+  expect(createHomeStore().get()).toEqual(homeStore.get())
+})
+
+it('says so when only the imported theme could not be stored', () => {
+  draw()
+  click('.home-settings-button')
+  type('.home-transfer textarea', JSON.stringify({ format: 'tc-home-export', version: 1, sites: [], settings: { theme: 'dark' } }))
+  click('.home-import-check')
+  blockWrites('tc-theme')
+  click('.home-import-merge')
+  expect(find<HTMLElement>('.home-transfer [role="status"]').textContent).toContain('The theme could not be saved')
+  act(() => { clearTheme() })
 })

@@ -4,7 +4,7 @@ import { isHomeUrl, validWorkId } from './workId'
 
 const KEY = 'gdm-world:home:v1'
 export const MAX_HOME_ID = 64
-/** Large enough for a small data: image while an export stays importable. */
+/** Large enough for a small data: image without filling the browser's storage. */
 export const MAX_BACKGROUND = 500_000
 
 export type HomeItem = {
@@ -97,15 +97,20 @@ export function createHomeStore() {
     return state
   }
 
-  function set(next: HomeState) {
-    state = next
-    saved = false
-    if (writable) try {
+  function write(next: HomeState) {
+    if (!writable) return false
+    try {
       const raw = JSON.stringify({ v: 1, ...next })
       localStorage.setItem(KEY, raw)
       seen = raw
-      saved = true
-    } catch { /* Quota or restricted storage: keep the live state. */ }
+      return true
+    } catch { return false /* Quota or restricted storage. */ }
+  }
+
+  /** Keeps the live state even when it could not be stored. */
+  function set(next: HomeState) {
+    state = next
+    saved = write(next)
     for (const callback of listeners) callback()
   }
 
@@ -120,6 +125,15 @@ export function createHomeStore() {
     set(next: HomeState) {
       get()
       set(next)
+    },
+    /** Switches to `next` only if it could be stored; otherwise nothing changes and it returns false. */
+    trySet(next: HomeState) {
+      get()
+      if (!write(next)) return false
+      state = next
+      saved = true
+      for (const callback of listeners) callback()
+      return true
     },
     /** Appends a shortcut unless the same address or work is already there. */
     add({ url, title, workId }: { url: string; title: string; workId?: string }): HomeItem | undefined {

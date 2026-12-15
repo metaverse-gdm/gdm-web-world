@@ -17,28 +17,33 @@ export function getTheme(): Theme {
   return chosenTheme ?? (systemTheme.matches ? 'dark' : 'light')
 }
 
-export function setTheme(theme: Theme): void {
+/** Returns false when the choice only lasts for this session. */
+export function setTheme(theme: Theme): boolean {
+  let saved = true
   chosenTheme = theme
   document.documentElement.dataset.theme = theme
   try {
     window.localStorage.setItem('tc-theme', theme)
   } catch {
-    // The manual choice still applies for this session.
+    saved = false
   }
   listeners.forEach(listener => listener(theme))
+  return saved
 }
 
-/** Forgets the manual choice and follows the system again. */
-export function clearTheme(): void {
+/** Forgets the manual choice and follows the system again. Returns false when that only lasts for this session. */
+export function clearTheme(): boolean {
+  let saved = true
   chosenTheme = null
   delete document.documentElement.dataset.theme
   try {
     window.localStorage.removeItem('tc-theme')
   } catch {
-    // Following the system still applies for this session.
+    saved = false
   }
   const theme = getTheme()
   listeners.forEach(listener => listener(theme))
+  return saved
 }
 
 function onSystemChange(): void {

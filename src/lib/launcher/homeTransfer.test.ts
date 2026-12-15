@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
-import { defaultHomeSettings } from './homeStore'
+import { defaultHomeSettings, MAX_BACKGROUND } from './homeStore'
 import type { HomeState } from './homeStore'
 import { exportHome, MAX_IMPORT_BYTES, mergeImport, parseImport, previewImport } from './homeTransfer'
 import type { ImportData } from './homeTransfer'
+import { MAX_HOME_URL } from './workId'
 
 const sites = [
   { id: 's-3', url: 'https://tik-choco.github.io/tc-chat/', title: 'Chat', hostname: 'tik-choco.github.io', addedAt: 3000 },
@@ -102,6 +103,31 @@ it('round-trips an export', () => {
   const parsed = data(text)
   expect(parsed.favorites).toEqual(favorites)
   expect(mergeImport(empty(), parsed, 'replace')).toEqual(state)
+})
+
+it('reads back its own export of a full background and many long addresses', () => {
+  const items = Array.from({ length: 300 }, (_, index) => {
+    const base = `https://long-${index}.example/?q=`
+    return { id: `i-${index}`, url: base + 'x'.repeat(MAX_HOME_URL - base.length), title: '長'.repeat(100), hostname: `long-${index}.example`, addedAt: index + 1 }
+  })
+  const prefix = 'data:image/png;base64,'
+  const state: HomeState = { items, settings: { ...defaultHomeSettings(), backgroundUrl: prefix + 'A'.repeat(MAX_BACKGROUND - prefix.length) } }
+  const text = exportHome(state, [])
+  expect(new TextEncoder().encode(text).length).toBeGreaterThan(1_000_000)
+  expect(mergeImport(empty(), data(text), 'replace')).toEqual(state)
+})
+
+it('reads back an export of as much text as localStorage can hold', () => {
+  const quota = 5 * 1024 * 1024
+  const size = (state: HomeState) => JSON.stringify({ v: 1, ...state }).length
+  // Wide titles cost the most bytes; tiny entries cost the most indentation.
+  for (const title of ['長'.repeat(100), 'a']) {
+    const make = (index: number) => ({ id: `${index}`, url: `http://${index}.a/`, title, hostname: `${index}.a`, addedAt: 1 })
+    const count = Math.floor(quota / (JSON.stringify(make(99_999)).length + 1))
+    const state: HomeState = { items: Array.from({ length: count }, (_, index) => make(index)), settings: defaultHomeSettings() }
+    expect(size(state)).toBeGreaterThan(quota * 0.9)
+    expect(new TextEncoder().encode(exportHome(state, [])).length).toBeLessThanOrEqual(MAX_IMPORT_BYTES)
+  }
 })
 
 it('keeps both of two TC Home sites that differ only in port, fragment or path case', () => {

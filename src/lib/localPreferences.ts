@@ -184,6 +184,34 @@ export function createLocalPreferences() {
       const next = new Set([...favorites, ...workIds.filter(validWorkId)])
       if (next.size !== favorites.size) writeFavorites(next)
     },
+    /**
+     * Stores favorites together with the HOME they were imported with: if either cannot be stored,
+     * both stay as they were and it returns false.
+     */
+    importFavorites(workIds: readonly string[], saveHome: () => boolean): boolean {
+      readFavorites()
+      const added = workIds.filter(validWorkId)
+      if (!added.length) return saveHome()
+      const next = new Set([...favorites, ...added])
+      const text = JSON.stringify([...next])
+      let previous: string | null
+      try {
+        previous = localStorage.getItem(FAVORITES_KEY)
+        if (text !== previous) localStorage.setItem(FAVORITES_KEY, text)
+      } catch { return false }
+      if (!saveHome()) {
+        try {
+          if (previous === null) localStorage.removeItem(FAVORITES_KEY)
+          else if (text !== previous) localStorage.setItem(FAVORITES_KEY, previous)
+        } catch { /* The extra favorites only wait to be moved to HOME. */ }
+        return false
+      }
+      favorites = next
+      favoritesText = text
+      for (const callback of listeners) callback()
+      for (const callback of favoriteListeners) callback()
+      return true
+    },
     setName(value: string) {
       if (validName(value)) update(() => ({ ...emptyPreferences(), displayName: { at: stamp(state.displayName?.at), value } }))
     },

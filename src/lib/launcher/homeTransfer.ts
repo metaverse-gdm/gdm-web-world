@@ -4,7 +4,11 @@ import { isDisplayableBackground, MAX_HOME_ID, validAccentColor, validBackground
 import type { HomeItem, HomeSettings, HomeState } from './homeStore'
 import { isHomeUrl, validWorkId } from './workId'
 
-export const MAX_IMPORT_BYTES = 1_000_000
+/**
+ * Every HOME this browser can store must be importable again. localStorage holds about 5 Mi UTF-16
+ * units per site, each at most 3 bytes in the exported UTF-8 (its indentation stays within that).
+ */
+export const MAX_IMPORT_BYTES = 16_000_000
 const FORMAT = 'gdm-world-home'
 /** TC Home's official export file (docs/home-export.md in tc-home). */
 const TC_FORMAT = 'tc-home-export'

@@ -48,7 +48,7 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
   const [data, setData] = useState<ImportData>()
   const [error, setError] = useState('')
   const [useImportedTheme, setUseImportedTheme] = useState(true)
-  const [done, setDone] = useState<{ added: number; fromTcHome: boolean; mistBackground: boolean }>()
+  const [done, setDone] = useState<{ added: number; fromTcHome: boolean; mistBackground: boolean; themeSaved: boolean }>()
 
   function inspect(source: string) {
     setDone(undefined)
@@ -76,16 +76,18 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
   function apply(mode: ImportMode) {
     if (!data) return
     const { added } = previewImport(homeStore.get(), data, preferences.getFavorites())
-    homeStore.set(mergeImport(homeStore.get(), data, mode))
-    // HOME moves these to shortcuts when it renders.
-    preferences.addFavorites(data.favorites)
-    if (data.theme && useImportedTheme) {
-      if (data.theme === 'auto') clearTheme()
-      else setTheme(data.theme)
+    // HOME moves the favorites to shortcuts when it renders.
+    if (!preferences.importFavorites(data.favorites, () => homeStore.trySet(mergeImport(homeStore.get(), data, mode)))) {
+      // The preview stays open, so the same data can be tried again.
+      setError(t.home.importNotSaved)
+      return
     }
+    let themeSaved = true
+    if (data.theme && useImportedTheme) themeSaved = data.theme === 'auto' ? clearTheme() : setTheme(data.theme)
+    setError('')
     setData(undefined)
     setText('')
-    setDone({ added, fromTcHome: data.fromTcHome, mistBackground: data.mistBackground })
+    setDone({ added, fromTcHome: data.fromTcHome, mistBackground: data.mistBackground, themeSaved })
   }
 
   const preview = data && previewImport(homeStore.get(), data, preferences.getFavorites())
@@ -134,13 +136,17 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
       <div class="actions">
         <button type="button" class="primary home-import-merge" onClick={() => apply('merge')}>{t.home.merge}</button>
         <button type="button" class="home-import-replace" disabled={!data.items.length} onClick={() => apply('replace')}>{t.home.replace}</button>
-        <button type="button" onClick={() => setData(undefined)}>{t.cancel}</button>
+        <button type="button" onClick={() => {
+          setData(undefined)
+          setError('')
+        }}>{t.cancel}</button>
       </div>
     </div>}
     {done && <p role="status">{[
       t.home.imported(done.added),
       done.fromTcHome && t.home.tcHomeUntouched,
       done.mistBackground && t.home.importMistHint,
+      !done.themeSaved && t.home.importThemeNotSaved,
     ].filter(Boolean).join(' ')}</p>}
   </div>
 }
