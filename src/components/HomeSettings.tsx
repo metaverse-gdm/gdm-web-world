@@ -94,6 +94,7 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
   return <div class="form-stack home-transfer">
     <h3>{t.home.transfer}</h3>
     <p class="muted">{t.home.transferHint}</p>
+    <p class="muted home-transfer-unavailable">{t.home.transferUnavailable}</p>
     <p><a class="home-tc-link" href={TC_HOME_URL} target="_blank" rel="noopener noreferrer">
       {t.home.openTcHome}<span class="sr-only">{t.opensInNewTab}</span>
     </a></p>

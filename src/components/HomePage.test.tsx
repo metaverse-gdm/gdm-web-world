@@ -298,6 +298,8 @@ it('imports an uploaded TC Home export file with its theme and warns about the m
   draw()
   click('.home-settings-button')
   expect(find<HTMLAnchorElement>('.home-tc-link').href).toBe('https://tik-choco.github.io/tc-home/')
+  // The public TC Home can lag behind this guide, so the missing menu item is explained too.
+  expect(find<HTMLElement>('.home-transfer-unavailable').textContent).toContain('does not support exporting yet')
   const input = find<HTMLInputElement>('.home-transfer input[type="file"]')
   Object.defineProperty(input, 'files', { configurable: true, value: [new File([text], 'tc-home-2026-12-11.json')] })
   await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
