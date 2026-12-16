@@ -73,7 +73,7 @@ it('renders the garden, activity-ordered members, six works and linked notices; 
   expect(host.querySelector('.garden-hero a[href^="http"]')).toBeNull()
   expect([...host.querySelectorAll('.garden-works .work-grid > li .card-title')].map(card => card.textContent))
     .toEqual(['art 6', 'tool 5', 'game 4', 'uncategorized 3', 'art 2', 'tool 1'])
-  expect(host.querySelector('.garden-all-works')?.getAttribute('href')).toBe('#/works')
+  expect(host.querySelector('.garden-works a[href="#/works"]')).toBeNull()
   expect(host.querySelector('.garden-news h2')?.textContent).toBe('庭園からのお便り')
   expect(host.querySelector('.garden-narration p')?.textContent).toBe('ようこそ！庭園をのぞいてみよう')
   expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)

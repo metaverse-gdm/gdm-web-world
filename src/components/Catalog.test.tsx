@@ -41,6 +41,7 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
     retryConnection,
     getNetwork: () => state.network,
     getSelf: () => ({ id: 'viewer' }),
+    subscribe: () => () => {},
     getCatalog: () => ({ profiles: new Map(), roles: new Map(state.approved ? [['viewer', 'member']] : []) }),
     displayNameFor: () => 'Author',
     getProjectReactions: () => [],

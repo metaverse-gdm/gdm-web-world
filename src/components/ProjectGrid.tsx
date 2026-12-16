@@ -17,7 +17,7 @@ import { ProjectCard } from './ProjectCard'
 
 export const MESSAGE_HOVER_MS = 80
 
-interface GridProps {
+export interface GridProps {
   projects: ProjectRecord[]
   newProjects?: ReadonlySet<string>
   order: string

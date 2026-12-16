@@ -515,6 +515,9 @@ main:focus { outline: none; box-shadow: none; }
   --ambient-mask: radial-gradient(ellipse closest-side, #000 40%, rgb(0 0 0 / 65%) 60%, rgb(0 0 0 / 25%) 79%, transparent 99%);
 }
 .work-grid[hidden] { display: none; }
+.work-list { min-width: 0; }
+.work-list-end { height: 1px; }
+.work-list-more { display: block; margin: 20px auto 0; }
 .work-grid > li { position: relative; min-width: 0; }
 .work-grid > li:focus-within > .work-card, .work-grid > li:has(:is(.person-name-popup, .info-hint-popup)[data-open="true"]) > .work-card { z-index: 1; }
 .work-card {
@@ -1313,7 +1316,6 @@ main:has(.garden-page) { width: min(100% - 32px, 1360px); }
 /* Keep filters above the isolated .work-grid so card ambient glows pass underneath them. */
 .garden-works-toolbar, .catalog-toolbar { position: relative; z-index: 1; }
 .garden-works-toolbar .select-field { width: 130px; }
-.garden-all-works { justify-self: center; padding-inline: 20px; }
 .garden-news {
   grid-column: 2; grid-row: 1; position: sticky; top: 96px; max-height: calc(100dvh - 120px); overflow: auto;
   display: grid; gap: 16px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-l);

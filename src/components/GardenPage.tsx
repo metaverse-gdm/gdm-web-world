@@ -22,10 +22,10 @@ import { GardenConverse } from './GardenConverse'
 import type { GardenMember } from './GardenMembers'
 import { Icon } from './Icon'
 import { InfoHint } from './InfoHint'
-import { ProjectGrid } from './ProjectGrid'
 import { matchesKind, ProjectKindTabs } from './ProjectKindTabs'
 import type { KindFilter } from './ProjectKindTabs'
 import { Select } from './Select'
+import { WorkList } from './WorkList'
 
 function GardenHero({ members }: { members: GardenMember[] }) {
   const t = useMessages()
@@ -71,7 +71,7 @@ function GardenWorks({ runtime, impressionsActive }: { runtime: Runtime; impress
   const [kind, setKind] = useState<KindFilter>('all')
   const [sort, setSort] = useState<'createdAt' | 'updatedAt'>('createdAt')
   const adult = useAdultSettings()
-  const projects = searchProjects(listedProjects(runtime.getCatalog().projects.values(), adult).filter(project => matchesKind(project, kind)), { sort }).slice(0, 6)
+  const projects = searchProjects(listedProjects(runtime.getCatalog().projects.values(), adult).filter(project => matchesKind(project, kind)), { sort })
   return <section class="garden-works" aria-labelledby="garden-works-title">
     <h2 id="garden-works-title">{t.garden.works}</h2>
     {runtime.getCatalog().projects.size > 0 && <CatalogSyncStatus runtime={runtime} />}
@@ -81,12 +81,11 @@ function GardenWorks({ runtime, impressionsActive }: { runtime: Runtime; impress
         { value: 'createdAt', label: t.garden.newest }, { value: 'updatedAt', label: t.garden.updated },
       ]} />
     </div>
-    <ProjectGrid projects={projects} order={projects.map(project => project.projectId).join(',')} label={t.garden.works}
+    <WorkList projects={projects} initial={6} view={`${kind}:${sort}`} label={t.garden.works}
       groupFor={runtime.groupFor} trackProject={runtime.trackProject} impressionsActive={impressionsActive} runtime={runtime} />
     {!projects.length && (runtime.getCatalog().projects.size
       ? <EmptyState message={t.noMatches}><button type="button" onClick={() => setKind('all')}>{t.clearFilters}</button></EmptyState>
       : <EmptyCatalog runtime={runtime} />)}
-    <a class="button garden-all-works" href="#/works">{t.garden.seeWorks}<Icon name="arrowRight" /></a>
   </section>
 }
 

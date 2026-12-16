@@ -11,10 +11,10 @@ import type { ProjectRecord, StatsMetric } from '../lib/wires'
 import { CatalogSyncStatus, EmptyCatalog, isWaitingForPeers } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { Icon } from './Icon'
-import { ProjectGrid } from './ProjectGrid'
 import { Select } from './Select'
 import { matchesKind, ProjectKindTabs } from './ProjectKindTabs'
 import type { KindFilter } from './ProjectKindTabs'
+import { WorkList } from './WorkList'
 
 const noTracking = () => {}
 
@@ -44,7 +44,6 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const activeTag = tags.includes(tag) ? tag : ''
   const shown = useMemo(() => searchProjects(entries.filter(project => matchesKind(project, kind)), { query, tag: activeTag, sort, locale, recruitingOnly }),
     [entries, activeTag, query, sort, locale, recruitingOnly, kind])
-  const order = useMemo(() => shown.map(project => project.projectId).join(','), [shown])
   const [expanded, setExpanded] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
   const filterId = useId()
@@ -106,7 +105,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
       </div>
     </div>
     {!catalogEmpty && <span class="sr-only" role="status">{t.results(shown.length)}</span>}
-    <ProjectGrid projects={shown} newProjects={newProjects} order={order} label={label ?? t.catalog} groupFor={groupFor}
+    <WorkList projects={shown} view={JSON.stringify([query, activeTag, recruitingOnly, sort, kind])} newProjects={newProjects} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject || noTracking}
       impressionsActive={impressionsActive} runtime={runtime} />
     {catalogEmpty && <EmptyCatalog runtime={runtime} />}

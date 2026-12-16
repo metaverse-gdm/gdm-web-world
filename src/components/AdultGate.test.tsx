@@ -181,6 +181,7 @@ describe('lists per setting', () => {
   function runtime() {
     return {
       retryConnection: vi.fn(), getNetwork: () => ({ status: 'joined', peers: 1 }), getSelf: () => ({ id: 'viewer' }),
+      subscribe: () => () => {},
       getCatalog: () => ({ profiles: new Map(), roles: new Map() }), displayNameFor: () => 'Author', getProjectReactions: () => [],
       preferences: { get: () => ({}), getFavorites: () => new Set() },
       scopeVault: { restoreNow: vi.fn(), getView: () => ({ status: 'upToDate' }), subscribe: () => () => {} },
