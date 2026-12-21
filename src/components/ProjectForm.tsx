@@ -17,6 +17,7 @@ import { useMediaAccess } from '../hooks/useAdultSettings'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { aiConfigured, subscribeAiSettings } from '../lib/ai/settings'
 import { PostingApprovalNotice } from './PostingApprovalNotice'
+import { JoinGuide } from './JoinGuide'
 import { BackLink, ErrorText } from './common'
 import { InfoHint } from './InfoHint'
 import { BgmPreview } from './BgmPreview'
@@ -42,7 +43,10 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
   return <section class="content-width">
     <BackLink />
     <div class="panel">
-      <PostingApprovalNotice linked={!!self.delegation} pending={pending} publicNoteId={publicNoteId} />
+      <JoinGuide />
+      <div class="section-divider">
+        <PostingApprovalNotice linked={!!self.delegation} pending={pending} publicNoteId={publicNoteId} detailed />
+      </div>
       {!self.delegation && <p class="muted"><a href="#/settings" onClick={showAdvancedSettings}>{t.shareApproval}</a></p>}
       {!pending && <ValidatedForm class="form-stack section-divider" onSubmit={event => {
         event.preventDefault()

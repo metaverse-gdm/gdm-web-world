@@ -895,6 +895,15 @@ time { font-variant-numeric: tabular-nums; }
 .request-message { white-space: pre-wrap; }
 .settings-identity { display: grid; gap: 5px; min-width: 0; }
 .settings-identity > span:first-child { font-size: 13px; font-weight: 650; }
+.join-guide { display: grid; gap: 14px; min-width: 0; line-height: 1.7; }
+.join-guide h1 { font-size: clamp(20px, 5vw, 24px); line-height: 1.4; }
+.join-guide h2 { font-size: 16px; }
+.join-guide section { display: grid; gap: 6px; min-width: 0; }
+.join-guide :is(ul, ol) { margin: 0; padding-inline-start: 1.5em; }
+.join-guide li + li { margin-block-start: 4px; }
+.public-request-warning {
+  padding: 12px; border-radius: var(--radius-m); background-color: var(--rose-soft); line-height: 1.7;
+}
 .pairing-steps { margin: 0; padding-inline-start: 1.5em; }
 .pairing-steps li + li { margin-block-start: 6px; }
 .pairing-status { padding: 12px; border-radius: var(--radius-m); background-color: var(--surface-muted); }

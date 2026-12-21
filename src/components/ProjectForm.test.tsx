@@ -55,6 +55,16 @@ it.each([
   draw()
   expect(host.textContent).toContain(requirement)
   expect(host.textContent).toContain(publicNote)
+  const guide = messages[language].joinGuide
+  expect(host.querySelector('h1')?.textContent).toBe(guide.title)
+  expect([...host.querySelectorAll('.join-guide h2')].map(heading => heading.textContent))
+    .toEqual([guide.canTitle, guide.whyTitle, guide.flowTitle, guide.firstTitle])
+  expect(host.querySelectorAll('.join-guide ul li')).toHaveLength(guide.can.length)
+  expect(host.querySelectorAll('.join-guide ol li')).toHaveLength(guide.flow.length)
+  for (const text of [guide.why, guide.first]) expect(host.textContent).toContain(text)
+  const warning = host.querySelector('.public-request-warning')
+  expect(warning?.textContent).toContain(guide.publicWarning)
+  expect(host.querySelector('textarea')?.getAttribute('aria-describedby')).toBe(warning?.id)
   expect(host.textContent).not.toContain(root)
   expect(host.querySelector('button[type="submit"]')?.textContent).toBe(action)
 
@@ -64,6 +74,8 @@ it.each([
   expect(host.textContent).toContain(root)
   expect(host.querySelector('[role="status"]')?.textContent).toContain(waiting)
   expect(host.querySelector('form')).toBeNull()
+  expect(host.textContent).toContain(guide.flow[2])
+  expect(host.querySelector('.public-request-warning')).not.toBeNull()
 })
 
 function setup(project?: ProjectRecord, draft?: Draft, language: Language = 'en') {
