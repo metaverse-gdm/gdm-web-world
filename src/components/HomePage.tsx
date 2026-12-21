@@ -1,218 +1,160 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import type { TargetedDragEvent } from 'preact'
 import { useFavorites, useHomeState } from '../hooks/useHome'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
-import { catalogTarget } from '../lib/launcher/catalogTarget'
+import { findAppGuide } from '../lib/launcher/appGuide'
+import { catalogDetailUrl, catalogTarget } from '../lib/launcher/catalogTarget'
 import { migrateFavorites, pendingWorkFavorites } from '../lib/launcher/favoriteMigration'
-import { validateWebsiteAddress, makeTitle, safeHostname } from '../lib/launcher/homeUrl'
-import { finishOnboarding, homeStore, isDisplayableBackground, onboardingDone } from '../lib/launcher/homeStore'
+import { homeStore, isDisplayableBackground } from '../lib/launcher/homeStore'
 import type { HomeItem } from '../lib/launcher/homeStore'
-import { isHomeUrl } from '../lib/launcher/workId'
 import { localizedProject } from '../lib/localizedProject'
 import type { Runtime } from '../lib/runtime'
-import { LIMITS, validId } from '../lib/wires'
-import { ConfirmDialog, ErrorText } from './common'
-import { HomeDiscover, HomeOnboarding } from './HomeDiscover'
-import { HomeSettingsPanel } from './HomeSettings'
-import { Icon } from './Icon'
+import { validId } from '../lib/wires'
 import { DetailLink } from './WorkEntryCard'
+import { HomeDialog } from './HomeDialog'
+import { Icon } from './Icon'
+import { iconColor, LauncherIcon } from './LauncherIcon'
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-const firstLetter = (title: string) => graphemes.segment(title)[Symbol.iterator]().next().value?.segment.toUpperCase() ?? ''
+type Drag = { id: string; kind: 'item' | 'folder'; folderId?: string }
 
-/** The typed address as a URL a shortcut may open. */
-function parseAddress(input: string) {
-  const result = validateWebsiteAddress(input)
-  if ('error' in result) return undefined
-  return isHomeUrl(result.url.href) ? result.url : undefined
-}
-
-function AddForm() {
-  const t = useMessages()
-  const [address, setAddress] = useState('')
-  const [title, setTitle] = useState('')
-  const [error, setError] = useState('')
-  return <form class="home-section home-add" noValidate aria-label={t.home.addTitle} onSubmit={event => {
-    event.preventDefault()
-    const url = parseAddress(address)
-    if (!url) {
-      setError(t.home.invalidAddress)
-      return
-    }
-    const count = homeStore.get().items.length
-    homeStore.add({ url: url.href, title: title.trim() || makeTitle(url.hostname) })
-    if (homeStore.get().items.length === count) {
-      setError(t.home.duplicate)
-      return
-    }
-    setAddress('')
-    setTitle('')
-    setError('')
-  }}>
-    <label>{t.home.address}
-      <input name="address" inputMode="url" autoComplete="off" value={address} placeholder="https://" aria-invalid={!!error}
-        onInput={event => { setAddress(event.currentTarget.value); setError('') }} />
-    </label>
-    <label>{t.home.name}
-      <input name="title" value={title} maxLength={LIMITS.title} onInput={event => setTitle(event.currentTarget.value)} />
-    </label>
-    <button type="submit" class="primary"><Icon name="plus" />{t.home.add}</button>
-    <ErrorText message={error} />
-  </form>
-}
-
-function EditForm({ item, shownTitle, onClose }: { item: HomeItem; shownTitle: string; onClose(): void }) {
-  const t = useMessages()
-  const [address, setAddress] = useState(item.url)
-  const [title, setTitle] = useState(shownTitle)
-  const [error, setError] = useState('')
-  return <form class="home-edit" noValidate onSubmit={event => {
-    event.preventDefault()
-    const url = parseAddress(address)
-    if (!url) {
-      setError(t.home.invalidAddress)
-      return
-    }
-    const typed = title.trim() || makeTitle(url.hostname)
-    // Leaving a catalog title as shown keeps following the catalog.
-    const name = typed === shownTitle && !item.customTitle ? item.title : typed
-    if (homeStore.update(item.id, { url: address === item.url ? item.url : url.href, title: name })) onClose()
-    else setError(t.home.duplicate)
-  }}>
-    <label>{t.home.address}
-      <input name="address" inputMode="url" value={address} aria-invalid={!!error} onInput={event => setAddress(event.currentTarget.value)} />
-    </label>
-    <label>{t.home.name}
-      <input name="title" value={title} maxLength={LIMITS.title} onInput={event => setTitle(event.currentTarget.value)} />
-    </label>
-    <ErrorText message={error} />
-    <div class="actions">
-      <button type="submit" class="primary">{t.home.save}</button>
-      <button type="button" onClick={onClose}>{t.cancel}</button>
-    </div>
-  </form>
-}
-
-function Tiles({ items, runtime, arranging }: { items: HomeItem[]; runtime?: Runtime; arranging: boolean }) {
-  const t = useMessages()
-  const language = useContext(LanguageContext)
-  const [editing, setEditing] = useState<string>()
-  const [removing, setRemoving] = useState<{ item: HomeItem; title: string; opener: HTMLButtonElement }>()
-  const [dragged, setDragged] = useState<string>()
-  const list = useRef<HTMLUListElement>(null)
-  // Reordering moves DOM nodes, which drops keyboard focus; put it back on the same control.
-  const refocus = useRef<string>()
-  useLayoutEffect(() => {
-    if (!refocus.current) return
-    // Compared as data: imported item IDs must not have to be safe inside a selector.
-    const target = [...list.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? []]
-      .find(element => element.dataset.focus === refocus.current)
-    target?.focus({ preventScroll: true })
-    refocus.current = undefined
-  }, [items])
-
-  return <>
-    <ul class="home-tiles" ref={list} aria-label={t.home.shortcuts}>
-      {items.map((item, index) => {
-        const project = item.workId ? runtime?.getCatalog().projects.get(item.workId) : undefined
-        // Without the catalog, the stored last-known address and title still launch.
-        const live = project && catalogTarget(project, language)
-        const current = project && !item.customTitle ? localizedProject(project, language) : undefined
-        const title = current?.title ?? item.title
-        const move = (offset: -1 | 1) => {
-          const next = index + offset
-          if (next < 0 || next >= items.length) return
-          refocus.current = `${item.id}:${offset}`
-          homeStore.move(item.id, next)
-        }
-        return <li key={item.id} data-item={item.id} data-dragging={dragged === item.id} draggable={editing !== item.id}
-          onDragStart={event => {
-            setDragged(item.id)
-            event.dataTransfer?.setData('text/plain', item.id)
-          }}
-          onDragEnd={() => setDragged(undefined)}
-          onDragOver={event => { if (dragged) event.preventDefault() }}
-          onDrop={event => {
-            if (!dragged) return
-            event.preventDefault()
-            homeStore.move(dragged, index)
-            setDragged(undefined)
-          }}>
-          <a class="home-tile" href={live?.url ?? item.url} target="_blank" rel="noopener noreferrer" draggable={false}>
-            <span class="home-letter" aria-hidden="true">{firstLetter(title)}</span>
-            <span class="home-tile-text">
-              <span class="home-tile-title" lang={current?.lang && documentLanguages[current.lang]}>{title}</span>
-              <span class="home-tile-host">{live ? safeHostname(live.url) : item.hostname}</span>
-            </span>
-            <span class="sr-only">{t.opensInNewTab}</span>
-          </a>
-          <div class="home-tile-actions">
-            {/* Offered before the catalog loads too: the work page is where its creator is. */}
-            {item.workId && validId(item.workId) && <DetailLink projectId={item.workId} title={title} />}
-            {arranging && <>
-              <button type="button" class="icon-button home-earlier" data-focus={`${item.id}:-1`} aria-disabled={index === 0}
-                aria-label={t.home.moveEarlier(title)} onClick={() => move(-1)}><Icon name="arrowLeft" /></button>
-              <button type="button" class="icon-button home-later" data-focus={`${item.id}:1`} aria-disabled={index === items.length - 1}
-                aria-label={t.home.moveLater(title)} onClick={() => move(1)}><Icon name="arrowRight" /></button>
-              <button type="button" class="icon-button home-edit-button" aria-label={t.home.editItem(title)}
-                aria-expanded={editing === item.id} onClick={() => setEditing(editing === item.id ? undefined : item.id)}><Icon name="edit" /></button>
-              <button type="button" class="icon-button danger home-remove" aria-label={t.home.removeItem(title)}
-                onClick={event => setRemoving({ item, title, opener: event.currentTarget })}><Icon name="trash" /></button>
-            </>}
-          </div>
-          {arranging && editing === item.id && <EditForm item={item} shownTitle={title} onClose={() => setEditing(undefined)} />}
-        </li>
-      })}
-    </ul>
-    {removing && <ConfirmDialog message={t.home.removeConfirm(removing.title)} confirm={t.remove} opener={removing.opener}
-      onClose={accepted => {
-        setRemoving(undefined)
-        if (accepted) homeStore.remove(removing.item.id)
-      }} />}
-  </>
-}
-
-/** The personal start page. Everything here comes from this browser, so it works before (or without) the runtime. */
+/** The personal start page works even before the catalog is available. */
 export function HomePage({ runtime, failed = false }: { runtime?: Runtime; failed?: boolean }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
-  const { items, settings } = useHomeState()
+  const state = useHomeState()
+  const { items, folders, settings } = state
   const preferences = useFavorites()
-  // Someone with favorites is not a first-time visitor: those are about to appear here.
-  const [onboarding, setOnboarding] = useState(() => !onboardingDone() && !homeStore.get().items.length && !preferences.getFavorites().size)
-  const [arranging, setArranging] = useState(false)
-  const [configuring, setConfiguring] = useState(false)
+  const [adding, setAdding] = useState<HTMLButtonElement>()
+  const [open, setOpen] = useState<string>()
+  const [dragged, setDragged] = useState<Drag>()
+  const trigger = useRef<HTMLButtonElement>()
+  const closeButton = useRef<HTMLButtonElement>(null)
   const background = isDisplayableBackground(settings.backgroundUrl) ? settings.backgroundUrl : ''
-  useLayoutEffect(() => { migrateFavorites(preferences.getFavorites(), runtime?.getCatalog().projects, language) })
-  // Shown with the runtime too: a catalog still loading from peers may not have the work yet.
-  const pending = pendingWorkFavorites(preferences.getFavorites(), runtime?.getCatalog().projects)
+  const projects = runtime?.getCatalog().projects
+  useLayoutEffect(() => { migrateFavorites(preferences.getFavorites(), projects, language) })
+  const pending = pendingWorkFavorites(preferences.getFavorites(), projects)
+  const folder = folders.find(entry => entry.id === open)
+  useLayoutEffect(() => {
+    if (!open) return
+    closeButton.current?.focus({ preventScroll: true })
+    closeButton.current?.closest('section')?.scrollIntoView({ block: 'nearest' })
+  }, [open])
+  function closeFolder() {
+    setOpen(undefined)
+    trigger.current?.focus()
+  }
+
+  const groups = new Map<string | undefined, HomeItem[]>()
+  for (const item of items) {
+    const group = groups.get(item.folderId) ?? []
+    group.push(item)
+    groups.set(item.folderId, group)
+  }
+
+  function dragHandlers(source: Drag, index: number) {
+    return {
+      draggable: true,
+      'data-dragging': dragged?.kind === source.kind && dragged.id === source.id,
+      onDragStart(event: TargetedDragEvent<HTMLLIElement>) {
+        setDragged(source)
+        event.dataTransfer?.setData('text/plain', source.id)
+      },
+      onDragEnd: () => setDragged(undefined),
+      onDragOver(event: TargetedDragEvent<HTMLLIElement>) {
+        if (dragged && (dragged.kind === 'item' || source.kind === 'folder')) event.preventDefault()
+      },
+      onDrop(event: TargetedDragEvent<HTMLLIElement>) {
+        if (!dragged) return
+        event.preventDefault()
+        setDragged(undefined)
+        if (source.kind === 'folder') {
+          if (dragged.kind === 'folder') homeStore.moveFolder(dragged.id, index)
+          else homeStore.moveToFolder(dragged.id, source.id)
+        } else if (dragged.kind === 'item') {
+          homeStore.moveToFolder(dragged.id, source.folderId, index)
+        }
+      },
+    }
+  }
+
+  function tile(item: HomeItem, index: number) {
+    const project = item.workId ? projects?.get(item.workId) : undefined
+    const current = project && localizedProject(project, language)
+    const title = current && !item.customTitle ? current.title : item.title
+    const lang = !item.customTitle && current?.lang
+    const url = (project && catalogTarget(project, language)?.url) || item.url
+    const guide = findAppGuide(url)
+    const detailId = validId(item.workId) && url === catalogDetailUrl(item.workId) ? item.workId : undefined
+    const description = current?.summary || guide?.description?.[language] || guide?.firstRun[language] || item.hostname
+    const content = <>
+      <LauncherIcon title={title} url={url} projectId={item.workId} project={project} ai={guide?.ai} />
+      <span class="home-tile-title" lang={lang ? documentLanguages[lang] : undefined}>{title}</span>
+    </>
+    return <li key={`item:${item.id}`} data-item={item.id} {...dragHandlers({ kind: 'item', id: item.id, folderId: item.folderId }, index)}>
+      {detailId ? <DetailLink projectId={detailId} title={title} description={description} className="home-tile home-detail-link">
+        {content}
+      </DetailLink> : <a class="home-tile" href={url} title={description} target="_blank" rel="noopener noreferrer" draggable={false}>
+        {content}<span class="sr-only">{t.opensInNewTab}</span>
+      </a>}
+    </li>
+  }
 
   return <div class="home-page" data-tiles={settings.tileStyle} data-background={!!background}
-    style={{
+    data-initial={!items.length && !folders.length} style={{
       ...(background ? { backgroundImage: `url(${JSON.stringify(background)})` } : {}),
       ...(settings.accentColor ? { '--home-accent': settings.accentColor } : {}),
     }}>
-    <div class="home-heading">
-      <h1>{t.home.title}</h1>
-      <div class="actions">
-        {items.length > 0 && <button type="button" class="home-arrange" aria-pressed={arranging}
-          onClick={() => setArranging(!arranging)}><Icon name={arranging ? 'check' : 'edit'} />{arranging ? t.home.done : t.home.arrange}</button>}
-        <button type="button" class="home-settings-button" aria-expanded={configuring} aria-controls="home-settings"
-          onClick={() => setConfiguring(!configuring)}><Icon name="settings" />{t.home.settings}</button>
+    <h1 class="sr-only">{t.home.title}</h1>
+    <ul class="home-tiles" aria-label={t.home.shortcuts}>
+      <li><a class="home-tile" href="#/" title={t.garden.nav.garden}>
+        <span class="launcher-icon home-world"><Icon name="world" /></span>
+        <span>{t.home.world}</span>
+      </a></li>
+      <li><a class="home-tile" href="#/plaza" title={t.plaza.enter}>
+        <span class="launcher-icon home-plaza"><Icon name="plaza" /></span>
+        <span>{t.plaza.title}</span>
+      </a></li>
+      {folders.map((entry, index) => <li key={`folder:${entry.id}`} {...dragHandlers({ kind: 'folder', id: entry.id }, index)}>
+        <button type="button" class="home-tile home-folder" aria-label={`${t.home.folder} ${entry.title}`}
+          aria-expanded={open === entry.id} aria-controls={open === entry.id ? 'home-folder-panel' : undefined}
+          onClick={event => {
+            trigger.current = event.currentTarget
+            setOpen(open === entry.id ? undefined : entry.id)
+          }}>
+          <span class="launcher-icon folder-icon" aria-hidden="true">
+            {groups.get(entry.id)?.slice(0, 4).map(item =>
+              <span key={item.id} style={{ backgroundColor: iconColor(item.url, item.workId) }} />)}
+          </span>
+          <span>{entry.title}</span>
+        </button>
+      </li>)}
+      {groups.get(undefined)?.map(tile)}
+      <li onDragOver={event => { if (dragged?.kind === 'item') event.preventDefault() }}
+        onDrop={event => {
+          if (dragged?.kind !== 'item') return
+          event.preventDefault()
+          if (dragged.folderId) homeStore.moveToFolder(dragged.id)
+          else homeStore.move(dragged.id, items.length)
+          setDragged(undefined)
+        }}>
+        <button type="button" class="home-tile home-add-button" aria-haspopup="dialog" aria-label={t.home.addToHome}
+          onClick={event => setAdding(event.currentTarget)}>
+          <span class="launcher-icon home-plus"><Icon name="plus" /></span>
+          <span>{t.home.add}</span>
+        </button>
+      </li>
+    </ul>
+    {folder && <section id="home-folder-panel" class="home-folder-panel" aria-labelledby="home-folder-title"
+      onKeyDown={event => { if (event.key === 'Escape') closeFolder() }}>
+      <div class="home-dialog-heading">
+        <h2 id="home-folder-title">{folder.title}</h2>
+        <button type="button" ref={closeButton} class="icon-button" aria-label={t.home.closeFolder} onClick={closeFolder}>
+          <Icon name="close" />
+        </button>
       </div>
-    </div>
-    <p class="home-note muted">{t.home.note}</p>
-    {pending > 0 && <p class="muted home-favorites-pending" role="status">
-      {failed ? t.home.favoritesFailed(pending) : t.home.favoritesPending(pending)}
-    </p>}
-    {configuring && <HomeSettingsPanel settings={settings} preferences={preferences} />}
-    {onboarding && <HomeOnboarding onClose={() => {
-      finishOnboarding()
-      setOnboarding(false)
-    }} />}
-    {items.length > 0
-      ? <Tiles items={items} runtime={runtime} arranging={arranging} />
-      : !onboarding && !pending && <p class="home-section empty-state">{t.home.empty}</p>}
-    <AddForm />
-    <HomeDiscover runtime={runtime} />
+      <ul class="home-tiles" aria-labelledby="home-folder-title">{groups.get(folder.id)?.map(tile)}</ul>
+    </section>}
+    {adding && <HomeDialog state={state} preferences={preferences} opener={adding} onClose={() => setAdding(undefined)}
+      pending={pending ? failed ? t.home.favoritesFailed(pending) : t.home.favoritesPending(pending) : undefined} />}
   </div>
 }

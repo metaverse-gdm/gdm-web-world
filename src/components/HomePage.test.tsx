@@ -6,10 +6,10 @@ import { createHomeStore, homeStore } from '../lib/launcher/homeStore'
 import { createLocalPreferences } from '../lib/localPreferences'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
-import { personId } from '../lib/wires'
 import { identities, upsert } from '../test/fixtures'
 import { clearTheme } from '../theme'
 import { HomePage } from './HomePage'
+import { WorksPage } from './WorksPage'
 
 let host: HTMLDivElement
 beforeEach(() => {
@@ -41,6 +41,7 @@ function type(selector: string, value: string) {
   })
 }
 function add(address: string, title = '') {
+  if (!find('.home-add')) click('.home-add-button')
   type('.home-add input[name="address"]', address)
   type('.home-add input[name="title"]', title)
   click('.home-add button[type="submit"]')
@@ -57,7 +58,7 @@ it('adds, rejects, edits, reorders and removes shortcuts, and keeps them after a
   add('HTTP://Example.org/path/')
   expect(find('.home-add .error').textContent).toBe('That address is already added.')
   expect(tiles()).toEqual(['example', 'Second', 'Third'])
-  const link = find<HTMLAnchorElement>('.home-tile')
+  const link = find<HTMLAnchorElement>('[data-item] .home-tile')
   expect(link.getAttribute('href')).toBe('https://example.org/path')
   expect(link.target).toBe('_blank')
   expect(link.rel).toBe('noopener noreferrer')
@@ -87,18 +88,29 @@ it('reorders by drag and drop', () => {
   homeStore.add({ url: 'https://a.example/', title: 'A' })
   homeStore.add({ url: 'https://b.example/', title: 'B' })
   draw()
-  const rows = () => host.querySelectorAll<HTMLElement>('.home-tiles > li')
+  const rows = () => host.querySelectorAll<HTMLElement>('.home-tiles > [data-item]')
   // Preact keeps the handler name's case when the DOM lacks an `on…` property (happy-dom has no drag events).
   const fire = (target: HTMLElement, name: 'DragStart' | 'Drop') =>
     target.dispatchEvent(new Event(`on${name.toLowerCase()}` in target ? name.toLowerCase() : name, { bubbles: true, cancelable: true }))
   act(() => { fire(rows()[1], 'DragStart') })
   act(() => { fire(rows()[0], 'Drop') })
   expect(tiles()).toEqual(['B', 'A'])
+  act(() => { homeStore.createFolder('Tools') })
+  act(() => { fire(rows()[0], 'DragStart') })
+  act(() => { fire(find('.home-folder'), 'Drop') })
+  expect(tiles()).toEqual(['A'])
+  click('.home-folder')
+  expect(find('.home-folder-panel .home-tile-title').textContent).toBe('B')
+  act(() => { fire(find('.home-folder-panel [data-item]'), 'DragStart') })
+  act(() => { fire(find('.home-add-button'), 'Drop') })
+  expect(tiles()).toEqual(['A', 'B'])
+  expect(find('.home-folder-panel .home-tile-title')).toBeNull()
 })
 
 it('applies settings to the HOME container and keeps a mist background it cannot show', () => {
   homeStore.setSettings({ backgroundUrl: 'mist:bafyabc' })
   draw()
+  click('.home-add-button')
   click('.home-settings-button')
   expect(find<HTMLElement>('.home-mist-note').textContent).toContain('stored in mist')
   expect(find<HTMLElement>('.home-page').style.backgroundImage).toBe('')
@@ -124,6 +136,7 @@ it('applies settings to the HOME container and keeps a mist background it cannot
 it('previews pasted TC Home data before merging it', () => {
   homeStore.add({ url: 'https://a.example/', title: 'A' })
   draw()
+  click('.home-add-button')
   click('.home-settings-button')
   type('.home-transfer textarea', JSON.stringify({ 'tc-home-sites': JSON.stringify([
     { id: '1', url: 'https://c.example/', title: 'C' }, { id: '2', url: 'https://a.example', title: 'dup' },
@@ -135,24 +148,65 @@ it('previews pasted TC Home data before merging it', () => {
   expect(tiles()).toEqual(['A', 'C'])
 })
 
-it('suggests apps by purpose on the first visit only', () => {
+it('starts with only World, Plaza and Add, with the form and settings inside a dialog', () => {
   draw()
-  const onboarding = () => host.querySelector<HTMLElement>('.home-onboarding')
-  expect(onboarding()).not.toBeNull()
-  expect(onboarding()!.querySelector('.home-suggestions')).toBeNull()
-  click('.home-onboarding [data-purpose="learning"]')
-  const names = [...onboarding()!.querySelectorAll('.home-suggestions strong')].map(element => element.textContent)
-  expect(names).toContain('TC Lingo')
-  expect(names).not.toContain('TC Chat')
-  click('button[aria-label="Add to HOME: TC Lingo"]')
-  expect(tiles()).toEqual(['TC Lingo'])
-  expect(onboarding()).not.toBeNull()
-  click('.home-onboarding-done')
-  expect(onboarding()).toBeNull()
-  homeStore.remove(homeStore.get().items[0].id)
+  expect(host.querySelectorAll('h1')).toHaveLength(1)
+  expect(find('h1.sr-only').textContent).toBe('HOME')
+  expect([...host.querySelectorAll('.home-tile')].map(tile => tile.textContent)).toEqual(['World', 'Plaza', 'Add'])
+  expect(find('.home-world').closest('a')!.getAttribute('href')).toBe('#/')
+  expect(find('.home-plaza').closest('a')!.getAttribute('href')).toBe('#/plaza')
+  expect(host.querySelector('form, .home-settings, .home-discover, .home-onboarding')).toBeNull()
+  expect(homeStore.get().items).toEqual([])
+  click('.home-add-button')
+  expect(find<HTMLDialogElement>('dialog').open).toBe(true)
+  expect(find('.home-find').getAttribute('href')).toBe('#/works')
+  expect(document.activeElement).toBe(find('.home-add input'))
+  click('[aria-label="Close"]')
+  expect(document.activeElement).toBe(find('.home-add-button'))
+})
+
+it('creates, opens, renames and deletes a folder, moving shortcuts both ways', () => {
+  const item = homeStore.add({ title: 'TC Chat', url: 'https://tik-choco.github.io/tc-chat/' })!
+  draw()
+  const arrange = () => { click('.home-add-button'); click('.home-arrange') }
+  const move = (folder: string) => {
+    const input = find<HTMLSelectElement>('select[aria-label="Move TC Chat to"]')
+    act(() => {
+      input.value = folder
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+  }
+  arrange()
+  type('.home-folder-form input', 'Friends')
+  click('.home-folder-form button')
+  const id = homeStore.get().folders[0].id
+  move(id)
+  expect(tiles()).toEqual([])
+  click('[aria-label="Close"]')
+  const trigger = find('.home-folder')
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  expect(trigger.querySelectorAll('.folder-icon > span')).toHaveLength(1)
+  click('.home-folder')
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(find('.home-folder-panel .home-letter').textContent).toBe('C')
+  expect(find('[data-ai="optional"]').title).toBe('AI optional')
+  expect(find('[data-item] a').title).toContain('chat')
+  click('[aria-label="Close folder"]')
+  expect(document.activeElement).toBe(trigger)
+  expect(tiles()).toEqual([])
+  arrange()
+  click('[aria-label="Edit Friends"]')
+  type('.home-row .home-folder-form input', 'Social')
+  click('.home-row .home-folder-form button')
+  move('')
+  expect(tiles()).toEqual(['TC Chat'])
+  move(id)
+  click('[aria-label="Remove Social"]')
+  click('button[value="confirm"]')
   remount()
-  expect(onboarding()).toBeNull()
-  expect(host.textContent).toContain('No shortcuts yet.')
+  expect(find('.home-folder')).toBeNull()
+  expect(tiles()).toEqual(['TC Chat'])
+  expect(homeStore.get().items[0].id).toBe(item.id)
 })
 
 async function catalogRuntime() {
@@ -171,81 +225,67 @@ async function catalogRuntime() {
   } as unknown as Runtime
   return { runtime, work, trackProject, setPlaying }
 }
-const discovered = () => [...host.querySelectorAll('.home-discover .home-work h3')].map(element => element.textContent!)
+function works(runtime?: Runtime) {
+  act(() => render(<LanguageContext.Provider value="en"><WorksPage runtime={runtime} impressionsActive /></LanguageContext.Provider>, host))
+}
+const discovered = () => [...host.querySelectorAll('.works-card h2')].map(element => element.textContent!)
 
-it('lists TC apps and catalog works alike in one neutral order, without tracking', async () => {
+it('mixes TC apps with visible creator works and saves a launcher that also works offline', async () => {
   const { runtime, work, trackProject, setPlaying } = await catalogRuntime()
-  draw(runtime)
+  works(runtime)
   const titles = discovered()
   expect(titles).toHaveLength(20)
-  expect(titles).toContain('AAA world')
+  expect(titles[0]).toBe('AAA world')
   expect(titles).not.toContain('Adult work')
   expect(titles).toEqual([...titles].sort(new Intl.Collator('en').compare))
-  // The catalog work sorts among the apps by title alone.
-  expect(titles[0]).toBe('AAA world')
-
-  const card = (title: string) => [...host.querySelectorAll('.home-discover .home-work')]
-    .find(element => element.querySelector('h3')!.textContent === title)!
-  const gdm = card('AAA world')
-  const tc = card('TC Chat')
-  for (const element of [gdm, tc]) {
-    expect(element.className).toBe('home-work')
-    for (const selector of ['a.button.primary', '.home-toggle', '.home-work-source']) {
-      expect(element.querySelector(selector), selector).not.toBeNull()
-    }
-    expect(element.querySelector('.reaction-favorite')).toBeNull()
-  }
-  expect(gdm.querySelector('.home-work-source')!.textContent).toBe('GDM World · Maker')
-  // The card leads back to the person who made it.
-  expect(gdm.querySelector('.home-work-creator')!.getAttribute('href')).toBe(`#/u/${personId(work)}`)
-  expect(tc.querySelector('.home-work-source')!.textContent).toBe('TC App')
-  expect(gdm.querySelector('.home-ai')).toBeNull()
-  expect(tc.querySelector('.home-ai')!.textContent).toBe('AI optional')
-  expect(tc.querySelector('.home-first-run')).not.toBeNull()
-
-  host.addEventListener('click', event => event.preventDefault())
-  act(() => gdm.querySelector<HTMLAnchorElement>('a.button.primary')!.click())
-  act(() => gdm.querySelector<HTMLButtonElement>('.home-toggle')!.click())
+  const gdm = find(`[data-project="${work.projectId}"]`)
+  expect(gdm.querySelector('[data-ai]')).toBeNull()
+  expect(gdm.querySelector('a')!.getAttribute('href')).toBe(`#/p/${work.projectId}`)
+  expect(find('.works-card [data-ai="required"]').title).toBe('Needs AI')
+  click('button[aria-label="Add to HOME: AAA world"]')
   expect(homeStore.get().items).toMatchObject([{ workId: work.projectId, url: 'https://play.example/', title: 'AAA world' }])
   expect(gdm.querySelector('.home-toggle')!.getAttribute('aria-pressed')).toBe('true')
-  act(() => host.querySelector<HTMLAnchorElement>('.home-tile')!.click())
   expect(trackProject).not.toHaveBeenCalled()
   expect(setPlaying).not.toHaveBeenCalled()
-
-  // Offline, the saved snapshot still opens.
   remount()
   expect(tiles()).toEqual(['AAA world'])
-  // The work page stays reachable from the shortcut; it fills in once the catalog loads.
-  expect(host.querySelector('.home-tiles .home-detail-link')!.getAttribute('href')).toBe(`#/p/${work.projectId}`)
+  expect(hrefs()).toEqual(['https://play.example/'])
+  click('.home-add-button')
+  click('.home-arrange')
+  expect(find('.home-detail-link').getAttribute('href')).toBe(`#/p/${work.projectId}`)
 })
 
-it('filters by purpose and AI need without inventing metadata for catalog works', async () => {
+it('combines text, kind, purpose and strictly no AI, including deselection and no matches', async () => {
   const { runtime } = await catalogRuntime()
-  draw(runtime)
-  const filtered = () => [...host.querySelectorAll('.home-discover > .home-works .home-work h3')].map(element => element.textContent!)
-  const unsorted = () => [...host.querySelectorAll('.home-unsorted .home-work h3')].map(element => element.textContent!)
-  expect(host.querySelector('.home-unsorted')).toBeNull()
-  expect(host.querySelector<HTMLAnchorElement>('.home-meet-creators a')!.getAttribute('href')).toBe('#/works')
-  click('.home-discover [data-purpose="connect"]')
-  expect(filtered()).toContain('TC Chat')
-  expect(filtered()).not.toContain('AAA world')
-  expect(filtered()).not.toContain('TC Books')
-  // Community works match no filter, and nothing is guessed for them: they stay findable apart, unlabelled.
-  expect(unsorted()).toEqual(['AAA world'])
-  expect(host.querySelector('.home-unsorted .home-ai, .home-unsorted .home-work-tags')).toBeNull()
-  expect(find<HTMLElement>('.home-unsorted').textContent).toContain('(1)')
-  click('.home-discover [data-purpose="all"]')
-  expect(filtered()).toContain('AAA world')
-  expect(host.querySelector('.home-unsorted')).toBeNull()
-  click('.home-discover [data-without-ai="true"]')
-  expect(filtered()).toContain('TC Books')
-  expect(filtered()).toContain('TC Chat')
-  expect(filtered()).not.toContain('TC Lingo')
-  expect(filtered()).not.toContain('AAA world')
-  expect(unsorted()).toEqual(['AAA world'])
+  works(runtime)
+  expect(find<HTMLInputElement>('input[type="search"]').placeholder).toBe('Search works and apps')
+  expect(host.querySelector('.filter-toggle, .filter-reveal')).toBeNull()
+  click('[data-purpose="connect"]')
+  expect(discovered()).toContain('TC Chat')
+  expect(discovered()).not.toContain('AAA world')
+  expect(discovered()).not.toContain('TC Books')
+  click('.works-no-ai')
+  expect(discovered()).not.toContain('TC Chat')
+  expect(discovered()).toContain('TC Space')
+  click('.kind-tabs button:nth-child(2)')
+  expect(discovered()).toEqual(['TC Space'])
+  type('input[type="search"]', 'missing')
+  expect(find('.works-empty').textContent).toBe('No matches')
+  click('.search-clear')
+  click('[data-purpose="connect"]')
+  expect(discovered()).toContain('魔法使いユーナ')
+  expect(discovered()).not.toContain('AAA world')
+  click('.works-no-ai')
+  expect(discovered()).toContain('AAA world')
+  click('.kind-tabs button:nth-child(3)')
+  expect(discovered()).not.toContain('TC Space')
+  type('input[type="search"]', 'research papers')
+  expect(discovered()).toContain('TC Papers')
+  click('button[aria-label="Add to HOME: TC Papers"]')
+  expect(homeStore.get().items[0].title).toBe('TC Papers')
 })
 
-const hrefs = () => [...host.querySelectorAll('.home-tile')].map(element => element.getAttribute('href'))
+const hrefs = () => [...host.querySelectorAll('[data-item] .home-tile')].map(element => element.getAttribute('href'))
 
 it('launches stored addresses with no runtime at all, and has no bookmark buttons', () => {
   homeStore.add({ url: 'https://play.example/world', title: 'World', workId: '190b17ef-7ad2-43e4-b374-351e89cc5c44' })
@@ -261,6 +301,7 @@ it('moves favorites to HOME once, and does not bring a removed one back', async 
   const stored = localStorage.getItem('gdm-world:favorites:v1')
   draw()
   expect(tiles()).toEqual(['a'])
+  click('.home-add-button')
   expect(find<HTMLElement>('.home-favorites-pending').textContent).toBe('Favorites that move to HOME once the works list loads: 1')
   expect(host.querySelector('.home-onboarding')).toBeNull()
   act(() => render(<LanguageContext.Provider value="en"><HomePage failed /></LanguageContext.Provider>, host))
@@ -279,11 +320,13 @@ it('moves favorites to HOME once, and does not bring a removed one back', async 
   // A work the loaded catalog does not have yet stays visible as waiting.
   createLocalPreferences().addFavorites(['99999999-2222-4333-8444-555555555555'])
   remount(runtime)
+  click('.home-add-button')
   expect(find<HTMLElement>('.home-favorites-pending').textContent).toBe('Favorites that move to HOME once the works list loads: 1')
 })
 
 it('moves the favorites of an imported GDM World file onto HOME', () => {
   draw()
+  click('.home-add-button')
   click('.home-settings-button')
   type('.home-transfer textarea', JSON.stringify({ format: 'gdm-world-home', v: 1, items: [], settings: {}, favorites: ['url:a.example/x'] }))
   click('.home-import-check')
@@ -296,6 +339,7 @@ it('imports an uploaded TC Home export file with its theme and warns about the m
   const settings = { theme: 'dark', backgroundUrl: 'mist:bafyabc', tileStyle: 'frosted', accentColor: '#2563eb' }
   const text = JSON.stringify({ format: 'tc-home-export', version: 1, exportedAt: 5, sites, settings }, null, 2)
   draw()
+  click('.home-add-button')
   click('.home-settings-button')
   expect(find<HTMLAnchorElement>('.home-tc-link').href).toBe('https://tik-choco.github.io/tc-home/')
   // The public TC Home can lag behind this guide, so the missing menu item is explained too.
@@ -350,6 +394,7 @@ it.each(['gdm-world:home:v1', 'gdm-world:favorites:v1'])('keeps HOME and the pre
   draw()
   add('https://old.example/', 'Old')
   const stored = localStorage.getItem('gdm-world:home:v1')
+  click('.home-add-button')
   click('.home-settings-button')
   type('.home-transfer textarea', JSON.stringify({
     format: 'gdm-world-home', v: 1, settings: { accentColor: '#123456' }, favorites: ['url:fav.example/x'],
@@ -381,6 +426,7 @@ it.each(['gdm-world:home:v1', 'gdm-world:favorites:v1'])('keeps HOME and the pre
 
 it('says so when only the imported theme could not be stored', () => {
   draw()
+  click('.home-add-button')
   click('.home-settings-button')
   type('.home-transfer textarea', JSON.stringify({ format: 'tc-home-export', version: 1, sites: [], settings: { theme: 'dark' } }))
   click('.home-import-check')

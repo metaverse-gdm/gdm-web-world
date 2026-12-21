@@ -1,38 +1,40 @@
-import { openProjectFromCatalog, personHref } from '../hooks/useHashRoute'
+import type { ComponentChildren } from 'preact'
+import { openProjectFromCatalog } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { WorkEntry } from '../lib/launcher/discover'
 import { HomeToggle } from './AddToHome'
-import { Icon } from './Icon'
+import { LauncherIcon } from './LauncherIcon'
+import { isAdultWork } from '../lib/adultContent'
+import { AdultBadge } from './AdultGate'
 
-export function DetailLink({ projectId, title }: { projectId: string; title: string }) {
+export function DetailLink({ projectId, title, className = 'home-detail-link', description, children }: {
+  projectId: string; title: string; className?: string; description?: string; children?: ComponentChildren
+}) {
   const t = useMessages()
-  return <a class="home-detail-link" href={`#/p/${projectId}`} aria-label={`${t.home.details}: ${title}`} onClick={event => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    event.currentTarget.focus({ preventScroll: true })
-    openProjectFromCatalog(projectId)
-  }}>{t.home.details}</a>
+  return <a class={className} href={`#/p/${projectId}`} aria-label={`${t.home.details}: ${title}`} title={description}
+    draggable={false} onClick={event => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      event.currentTarget.focus({ preventScroll: true })
+      openProjectFromCatalog(projectId)
+    }}>{children ?? t.home.details}</a>
 }
 
-/** The same card for TC Apps and catalog works. Launching is a plain link: nothing is counted. */
-export function WorkEntryCard({ entry }: { entry: WorkEntry }) {
+export function WorkEntryCard({ entry, isNew }: { entry: WorkEntry; isNew: boolean }) {
   const t = useMessages()
-  return <li class="home-work" data-work={entry.workId}>
-    <h3>{entry.title}</h3>
-    <p class="home-work-source">{entry.source}{entry.creator && <> · <a class="home-work-creator" href={personHref(entry.creator.did)}
-      aria-label={`${t.home.creatorPage}: ${entry.creator.name}`}>{entry.creator.name}</a></>}</p>
-    {(entry.ai || entry.purposes.length > 0) && <p class="home-work-tags">
-      {entry.ai && <span class="home-ai" data-ai={entry.ai}>{t.home.ai[entry.ai]}</span>}
-      {entry.purposes.map(purpose => <span key={purpose}>{t.home.purposes[purpose]}</span>)}
-    </p>}
-    {entry.description && <p>{entry.description}</p>}
-    {entry.firstRun && <p class="home-first-run"><strong>{t.home.firstRun}</strong> {entry.firstRun}</p>}
-    <div class="actions home-work-actions">
-      <a class="button primary" href={entry.url} target="_blank" rel="noopener noreferrer" aria-label={`${t.open}: ${entry.title} ${t.opensInNewTab}`}>
-        {t.open}<Icon name="external" />
-      </a>
-      <HomeToggle url={entry.url} title={entry.title} workId={entry.projectId} labelled />
-      {entry.projectId && <DetailLink projectId={entry.projectId} title={entry.title} />}
+  const { title, url, projectId, project, ai } = entry
+  const description = entry.description || entry.firstRun || entry.source
+  return <li class="works-card" data-work={entry.workId} data-project={projectId} title={isNew ? `${t.newWork} · ${description}` : description}>
+    <LauncherIcon title={title} url={url} projectId={projectId} project={project} ai={ai} />
+    <div class="works-copy">
+      <h2>
+        {projectId ? <DetailLink projectId={projectId} title={title} className="card-title">{title}</DetailLink> :
+          <a class="card-title" href={url} target="_blank" rel="noopener noreferrer"
+            aria-label={`${title} ${t.opensInNewTab}`}>{title}</a>}
+      </h2>
+      {isNew && <span class="sr-only">{t.newWork}</span>}
+      <p>{project && isAdultWork(project) && <AdultBadge />}{description}</p>
     </div>
+    <HomeToggle url={url} title={title} workId={projectId} launcher />
   </li>
 }

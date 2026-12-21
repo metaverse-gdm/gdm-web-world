@@ -18,7 +18,7 @@ import * as identity from './lib/identity'
 import * as profileBackend from './lib/identity/gdmBackend'
 import * as highlights from './lib/highlights'
 import * as mistClient from './lib/mistClient'
-import { personHref, readRoute, tagHref } from './hooks/useHashRoute'
+import { personHref, tagHref } from './hooks/useHashRoute'
 import { projectGroup } from './lib/catalogStore'
 import type { GroupView, ProjectReaction } from './lib/catalogStore'
 import { LIMITS, makeWire } from './lib/wires'
@@ -53,8 +53,8 @@ let project: ProjectRecord
 let projects: ReadonlyMap<string, ProjectRecord>
 let finePointer: boolean
 const dialog = () => host.querySelector<HTMLDialogElement>('.project-dialog')!
-const card = () => host.querySelector<HTMLAnchorElement>('.card-title')!
-const filters = () => host.querySelector<HTMLElement>('.filters')!
+const card = () => host.querySelector<HTMLAnchorElement>('.works-card[data-project] .card-title, .work-grid .card-title')!
+const filters = () => host.querySelector<HTMLElement>('.works-search, .filters')!
 const accountButton = () => host.querySelector<HTMLButtonElement>('.header-avatar')!
 const accountMenu = () => host.querySelector<HTMLElement>('.header-menu')!
 function openAccountMenu() {
@@ -292,12 +292,15 @@ it('opens HOME shortcuts and their details without tracking or presence', async 
   const { trackProject, setPlaying } = await setup()
 
   expect(document.title).toBe('HOME – GDM World')
-  expect(host.querySelector('.site-header .primary-nav [aria-current="page"]')?.textContent).toBe('HOME')
+  expect(host.querySelector('.site-header, footer, .primary-nav--mobile')).toBeNull()
+  expect(host.querySelector('h1.sr-only')?.textContent).toBe('HOME')
   expect(host.querySelector('.home-tile-title')?.textContent).toBe('Train timetable')
   show()
   host.addEventListener('click', event => event.preventDefault())
-  act(() => host.querySelector<HTMLAnchorElement>('.home-tile')!.click())
-  act(() => host.querySelector<HTMLAnchorElement>('.home-tiles .home-detail-link')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('[data-item] .home-tile')!.click())
+  act(() => host.querySelector<HTMLButtonElement>('.home-add-button')!.click())
+  act(() => host.querySelector<HTMLButtonElement>('.home-arrange')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('.home-detail-link')!.click())
   expect(dialog().open).toBe(true)
   expect(host.querySelector('.home-page')).not.toBeNull()
   for (const selector of detailActions) act(() => dialog().querySelector<HTMLAnchorElement>(selector)!.click())
@@ -308,26 +311,40 @@ it('opens HOME shortcuts and their details without tracking or presence', async 
   expect(setPlaying).not.toHaveBeenCalled()
 })
 
-it('adds a community work to HOME from discovery and leads back to the work and its creator', async () => {
+it('navigates from Add to Works, adds a creator work and returns to a headerless HOME', async () => {
   project = { ...project, gameUrl: 'https://example.com/game' }
   projects = new Map([[PROJECT_ID, project]])
   history.replaceState(null, '', '#/home')
   await setup()
-  const card = () => host.querySelector<HTMLElement>(`.home-discover .home-work[data-work="${PROJECT_ID}"]`)!
-
-  act(() => card().querySelector<HTMLButtonElement>('.home-toggle')!.click())
+  act(() => host.querySelector<HTMLButtonElement>('.home-add-button')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('.home-find')!.click())
+  await vi.waitFor(() => expect(card()?.textContent).toBe('Train timetable'))
+  for (const selector of ['.site-header', 'footer', '.primary-nav--mobile']) expect(host.querySelector(selector)).not.toBeNull()
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Add to HOME: Train timetable"]')!.click())
   expect(homeStore.get().items).toMatchObject([{ workId: PROJECT_ID, url: 'https://example.com/game' }])
-  // From the shortcut, the work page is one step away.
-  act(() => host.querySelector<HTMLAnchorElement>('.home-tiles .home-detail-link')!.click())
+  act(() => card().click())
   expect(dialog().open).toBe(true)
+  expect(dialog().querySelector('.author-link')?.getAttribute('href')).toMatch(/^#\/u\//)
   await act(async () => dialog().querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click())
   await vi.waitFor(() => expect(dialog()).toBeNull())
-  expect(location.hash).toBe('#/home')
-  // And the discovery card names the creator with a link to their page.
-  const creator = card().querySelector<HTMLAnchorElement>('.home-work-creator')!
-  expect(creator.getAttribute('href')).toMatch(/^#\/u\//)
-  await act(async () => creator.click())
-  await vi.waitFor(() => expect(readRoute(location.hash).page).toBe('person'))
+  expect(location.hash).toBe('#/works')
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/home"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.home-tile-title')?.textContent).toBe('Train timetable'))
+  expect(host.querySelector('.site-header, footer, .primary-nav--mobile')).toBeNull()
+})
+
+it('saves a work without an external URL and opens its detail page privately from HOME', async () => {
+  project = { ...project, kind: 'art', url: undefined, gameUrl: undefined }
+  projects = new Map([[PROJECT_ID, project]])
+  const { trackProject } = await setup()
+  act(() => host.querySelector<HTMLButtonElement>('.works-filters .kind-tabs button:last-child')!.click())
+  expect(host.querySelectorAll('.works-card')).toHaveLength(1)
+  act(() => host.querySelector<HTMLButtonElement>('.works-card .home-toggle')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/home"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('[data-item] a')?.getAttribute('href')).toBe(detailHash))
+  act(() => host.querySelector<HTMLAnchorElement>('[data-item] a')!.click())
+  expect(dialog().open).toBe(true)
+  expect(trackProject).not.toHaveBeenCalled()
 })
 
 it('shows a usable HOME while the runtime is still starting and keeps it when it arrives', async () => {
@@ -338,7 +355,8 @@ it('shows a usable HOME while the runtime is still starting and keeps it when it
   await setup('public', undefined, undefined, undefined, undefined, initialization)
 
   expect(host.querySelector('.loading')).toBeNull()
-  expect(host.querySelector<HTMLAnchorElement>('.home-tile')?.getAttribute('href')).toBe('https://example.com/saved')
+  expect(host.querySelector<HTMLAnchorElement>('[data-item] .home-tile')?.getAttribute('href')).toBe('https://example.com/saved')
+  act(() => host.querySelector<HTMLButtonElement>('.home-add-button')!.click())
   const input = host.querySelector<HTMLInputElement>('.home-add input[name="address"]')!
   act(() => {
     input.value = 'half-typed'
@@ -360,7 +378,7 @@ it('shows HOME when the runtime cannot start', async () => {
   await act(async () => render(<App />, host))
 
   expect(host.querySelector('.home-tile-title')?.textContent).toBe('Saved')
-  expect(host.querySelector('.home-add')).not.toBeNull()
+  expect(host.querySelector('.home-add-button')).not.toBeNull()
 })
 
 it('moves old favorites onto HOME: addresses at once, catalog works when the catalog arrives', async () => {
@@ -376,6 +394,7 @@ it('moves old favorites onto HOME: addresses at once, catalog works when the cat
 
   expect(location.hash).toBe('#/home')
   expect(tiles()).toEqual(['TC Chat'])
+  act(() => host.querySelector<HTMLButtonElement>('.home-add-button')!.click())
   expect(host.querySelector('.home-favorites-pending')?.textContent)
     .toBe('Favorites that move to HOME once the works list loads: 1')
   await act(async () => {
@@ -383,7 +402,7 @@ it('moves old favorites onto HOME: addresses at once, catalog works when the cat
     await initialization
   })
   expect(tiles()).toEqual(['TC Chat', 'Train timetable'])
-  expect([...host.querySelectorAll('.home-tile')].at(-1)?.getAttribute('href')).toBe('https://example.com/game')
+  expect([...host.querySelectorAll('[data-item] .home-tile')].at(-1)?.getAttribute('href')).toBe('https://example.com/game')
   expect(host.querySelector('.home-favorites-pending')).toBeNull()
   expect(localStorage.getItem('gdm-world:favorites:v1')).toBe(stored)
 })
@@ -450,19 +469,19 @@ it.each(['#/apps/tc-papers', '#garden-tc-apps'])('opens the plain Garden from th
   expect(localStorage.getItem(lastAppKey)).toBe('tc-papers')
 })
 
-it('keeps app launch cards out of Works before and after initialization', async () => {
+it('shows TC apps in Works before and after initialization', async () => {
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en'])
   history.replaceState(null, '', '#/works')
   let finishInitialization!: () => void
   const initialization = new Promise<void>(resolve => { finishInitialization = resolve })
   await setup('public', undefined, undefined, undefined, undefined, initialization)
 
-  expect(host.querySelector('.featured-app-section, main a[href*="/tc-"]')).toBeNull()
+  expect(host.querySelector('.works-card a[href*="/tc-chat"]')?.textContent).toBe('TC Chat')
   await act(async () => {
     finishInitialization()
     await initialization
   })
-  expect(host.querySelector('.featured-app-section, main a[href*="/tc-"]')).toBeNull()
+  expect(host.querySelector('.works-card a[href*="/tc-chat"]')?.textContent).toBe('TC Chat')
   expect(card().textContent).toBe('Train timetable')
 })
 
@@ -500,6 +519,7 @@ it('replaces the Garden placeholders when works arrive from the catalog', async 
 })
 
 it('renders static placeholders when reduced motion is preferred', async () => {
+  history.replaceState(null, '', '#/')
   projects = new Map()
   await setup()
 
@@ -509,6 +529,7 @@ it('renders static placeholders when reduced motion is preferred', async () => {
 })
 
 it('shows saved works and a syncing status before peers connect', async () => {
+  history.replaceState(null, '', '#/')
   const { setNetwork } = await setup()
 
   expect(card().textContent).toBe('Train timetable')
@@ -670,31 +691,23 @@ function captionsSeen(item: HTMLElement) {
   return seen
 }
 
-it('reveals filters with the button or slash, focuses search, and shows active filters when collapsed', async () => {
+it('keeps Works search visible, focuses it with slash and clears a query', async () => {
   await setup()
-  const toggle = host.querySelector<HTMLButtonElement>('.filter-toggle')!
-  const reveal = host.querySelector<HTMLElement>('.filter-reveal')!
   const input = filters().querySelector<HTMLInputElement>('input[type="search"]')!
-  expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(reveal.hasAttribute('inert')).toBe(true)
-  act(() => toggle.click())
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  expect(document.activeElement).toBe(input)
-  act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-  expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(document.activeElement).toBe(toggle)
+  expect(host.querySelector('.filter-toggle, .filter-reveal')).toBeNull()
+  expect(input.placeholder).toBe('Search works and apps')
   act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })) })
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
   expect(document.activeElement).toBe(input)
   act(() => { input.value = 'Train'; input.dispatchEvent(new InputEvent('input', { bubbles: true })) })
-  act(() => toggle.click())
-  expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(toggle.querySelector('.nav-dot')).not.toBeNull()
-  expect(host.querySelector('.catalog-toolbar .muted')?.textContent).toBeTruthy()
-  expect(card()).not.toBeNull()
+  expect(host.querySelectorAll('.works-card')).toHaveLength(1)
+  expect(card().textContent).toBe('Train timetable')
+  act(() => host.querySelector<HTMLButtonElement>('.search-clear')!.click())
+  expect(input.value).toBe('')
+  expect(host.querySelectorAll('.works-card').length).toBeGreaterThan(1)
 })
 
 it('saves a work with the one HOME action on cards and detail, and shows read-only public reactions', async () => {
+  history.replaceState(null, '', '#/')
   project = { ...project, gameUrl: 'https://example.com/game' }
   projects = new Map([[PROJECT_ID, project]])
   const { setReactions } = await setup()
@@ -709,13 +722,16 @@ it('saves a work with the one HOME action on cards and detail, and shows read-on
   expect(add.getAttribute('aria-pressed')).toBe('true')
   act(() => host.querySelector<HTMLAnchorElement>('a[href="#/home"]')!.click())
   await vi.waitFor(() => expect(host.querySelector('.home-tile-title')?.textContent).toBe('Train timetable'))
-  act(() => host.querySelector<HTMLAnchorElement>('.home-tiles .home-detail-link')!.click())
+  act(() => host.querySelector<HTMLButtonElement>('.home-add-button')!.click())
+  act(() => host.querySelector<HTMLButtonElement>('.home-arrange')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('.home-detail-link')!.click())
   expect(dialog().querySelector('button[aria-label="Remove from HOME: Train timetable"]')).not.toBeNull()
   expect(dialog().querySelector('.reaction-favorite')).toBeNull()
   expect(dialog().querySelector('.review-composer')).toBeNull()
 })
 
 it('adds a member reaction using the picker, persists recents and toggles it in detail', async () => {
+  history.replaceState(null, '', '#/')
   const { setReaction } = await setup('member')
   const add = host.querySelector<HTMLButtonElement>('.reaction-add')!
   act(() => add.click())
@@ -757,6 +773,7 @@ it('adds a member reaction using the picker, persists recents and toggles it in 
 })
 
 it('shows only the top three reactions on cards, hides zero counts and labels single reactions in detail', async () => {
+  history.replaceState(null, '', '#/')
   const { setReactions } = await setup('member')
   setReactions(['👍', '❤️', '😂', '🔥', '😎'].map((emoji, index) => ({ emoji, count: 4 - index, mine: false })))
   expect([...host.querySelectorAll('.reaction-chip')].map(chip => chip.textContent)).toEqual(['👍4', '❤️3', '😂2'])
@@ -767,6 +784,7 @@ it('shows only the top three reactions on cards, hides zero counts and labels si
 })
 
 it('optimistically updates reaction chips and rolls back on failure', async () => {
+  history.replaceState(null, '', '#/')
   const { setReaction, setReactions } = await setup('member')
   setReactions([{ emoji: '🔥', count: 2, mine: false }])
   let fail!: (reason: Error) => void
@@ -870,6 +888,7 @@ it('shows only existing messages to public visitors, with no empty state or memb
 })
 
 it('shows one caption inside the hovered thumbnail after intent and clears it on leave', async () => {
+  history.replaceState(null, '', '#/')
   const other = { ...project, projectId: crypto.randomUUID(), title: 'Other game' }
   projects = new Map([[PROJECT_ID, project], [other.projectId, other]])
   const { setReviews } = await setup()
@@ -916,6 +935,7 @@ it('shows one caption inside the hovered thumbnail after intent and clears it on
 })
 
 it('extracts highlights lazily, caches them, and flows them alongside live messages', async () => {
+  history.replaceState(null, '', '#/')
   project = { ...project, summary: 'Explore a mysterious world.', description: '' }
   projects = new Map([[PROJECT_ID, project]])
   const extract = vi.spyOn(highlights, 'projectHighlights')
@@ -957,6 +977,7 @@ it('extracts highlights lazily, caches them, and flows them alongside live messa
 })
 
 it('flows live messages with author highlights and skips extraction when they exist', async () => {
+  history.replaceState(null, '', '#/')
   project = { ...project, summary: 'Automatic description.', highlights: ['魔法を作る'] }
   projects = new Map([[PROJECT_ID, project]])
   const extract = vi.spyOn(highlights, 'projectHighlights')
@@ -1023,6 +1044,7 @@ it('plays detail BGM only, shares the sound toggle with the modal, and pulses on
 })
 
 it('applies the ambient size preference to the grid and saves the developer select choice', async () => {
+  history.replaceState(null, '', '#/')
   const { preferences } = await setup()
   const grid = () => host.querySelector('.work-grid')!
   expect(grid().getAttribute('data-ambient-size')).toBe('wide')
@@ -1039,11 +1061,12 @@ it('applies the ambient size preference to the grid and saves the developer sele
   act(() => (Array.from(list.querySelectorAll<HTMLElement>('[role="option"]')).find(option => option.textContent === 'Extra wide')!).click())
   expect(trigger.textContent).toBe('Extra wide')
   expect(createLocalPreferences().get().ambientSize?.value).toBe('extra-wide')
-  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/works"]')!.click())
+  act(() => host.querySelector<HTMLAnchorElement>('a[href="#/"]')!.click())
   await vi.waitFor(() => expect(grid()?.getAttribute('data-ambient-size')).toBe('extra-wide'))
 })
 
 it('autoplays messages or highlights only on the centered thumbnail after scroll idle and pauses for a project dialog', async () => {
+  history.replaceState(null, '', '#/')
   finePointer = false
   // Both records have the same timestamp; make the ID tie-break deterministic.
   const other = { ...project, projectId: 'f90b17ef-7ad2-43e4-b374-351e89cc5c44', title: 'Other game', summary: 'Explore the forest.', description: '' }
@@ -1182,10 +1205,13 @@ it('shares the segmented language control between header and form with independe
   expect(host.querySelector('.project-form')?.textContent).toContain('原文: 中文')
 })
 
-it('filters the catalog to recruiting projects, updates the filter on sync, and clears it with search', async () => {
+it('filters a creator’s catalog to recruiting projects and updates the filter on sync', async () => {
+  const author = await createDidIdentity()
+  project = await upsert(author, { title: 'Train timetable' })
+  projects = new Map([[PROJECT_ID, project]])
+  history.replaceState(null, '', personHref(author.did))
   const { setProjects } = await setup()
   const recruitingId = '190b17ef-7ad2-43e4-b374-351e89cc5c45'
-  const author = await createDidIdentity()
   const recruiting = await upsert(author, { projectId: recruitingId, title: 'Recruiting game', url: undefined,
     recruitment: { roles: ['programmer'], description: 'Help wanted', contact: 'https://example.com/apply' } })
   const entries = new Map([[PROJECT_ID, project], [recruitingId, recruiting]])
@@ -1264,7 +1290,6 @@ it('opens the dialog over the existing catalog and returns to the card on backdr
   scrollTo.mockClear()
   const focusMain = vi.spyOn(host.querySelector('main')!, 'focus')
   const back = vi.spyOn(history, 'back')
-  act(() => host.querySelector<HTMLButtonElement>('.filter-toggle')!.click())
   const search = filters().querySelector('input')!
   act(() => {
     search.value = 'train'
@@ -1421,8 +1446,11 @@ it.each(['#/works', detailHash])('shows a fatal startup error at %s', async rout
   vi.mocked(createRuntime).mockRejectedValueOnce(new Error('Local identity is unavailable'))
   vi.spyOn(console, 'error').mockImplementation(() => {})
   await setup()
-  const content = route === detailHash ? dialog() : host.querySelector('main')!
-  await vi.waitFor(() => expect(content.querySelector('[role="alert"]')?.textContent).toContain('could not start'))
+  if (route === detailHash) await vi.waitFor(() => expect(dialog().querySelector('[role="alert"]')?.textContent).toContain('could not start'))
+  else {
+    await vi.waitFor(() => expect(host.querySelector('.connection-toast')).not.toBeNull())
+    expect(host.querySelector('.works-card')).not.toBeNull()
+  }
 })
 
 it('closes to the catalog after a successful delete', async () => {
@@ -1468,6 +1496,7 @@ it.each(['author', 'admin', 'member', 'public'] as const)('gates dialog stats fo
 })
 
 it.each(['https://example.com/game', 'http://example.com/game'])('opens Play links in a new tab and tracks Play and external Open activation (%s)', async gameUrl => {
+  history.replaceState(null, '', '#/')
   project = { ...project, gameUrl }
   projects = new Map([[PROJECT_ID, project]])
   const { trackProject, setPlaying } = await setup()
@@ -1498,6 +1527,7 @@ it.each(['https://example.com/game', 'http://example.com/game'])('opens Play lin
 })
 
 it('prepares each local glow before hover and retains the cached layers through pointer, focus and dialog changes', async () => {
+  history.replaceState(null, '', '#/')
   vi.stubGlobal('IntersectionObserver', undefined)
   try {
   const other = { ...project, projectId: crypto.randomUUID(), title: 'Other game' }
@@ -1531,6 +1561,7 @@ it('prepares each local glow before hover and retains the cached layers through 
 })
 
 it('keeps the CSS focus glow available on coarse pointers without activating flowing messages', async () => {
+  history.replaceState(null, '', '#/')
   finePointer = false
   const { setReviews } = await setup()
   const review = await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Nice!', createdAt: 20, updatedAt: 20 })
@@ -1546,6 +1577,7 @@ it('keeps the CSS focus glow available on coarse pointers without activating flo
 })
 
 it('opens the author page from a card and keeps it behind a project opened there', async () => {
+  history.replaceState(null, '', '#/')
   await setup()
   const author = host.querySelector<HTMLAnchorElement>('.work-meta .author-link')!
   expect(author.textContent).toBe('Team Sakura')
@@ -1768,6 +1800,7 @@ it('displays and removes an existing profile image', async () => {
 })
 
 it('opens a tag page from a card, shows exact and related games, and preserves it behind the project dialog', async () => {
+  history.replaceState(null, '', '#/')
   const identity = await createDidIdentity()
   const tag = 'RPG / 日本語'
   const thumbnailUrl = 'https://example.com/cover.png'
@@ -1888,6 +1921,7 @@ it('keeps the groups page heading accessible without displaying a redundant titl
 })
 
 it('links a grouped project to its group page and lets an invitee join from there', async () => {
+  history.replaceState(null, '', '#/')
   project = await upsert(await createDidIdentity(), { title: 'Train timetable', groupId: GROUP_ID })
   projects = new Map([[PROJECT_ID, project]])
   const { setGroupMembership } = await setup('member', self => circle([self]))
@@ -1999,7 +2033,7 @@ it('links to the works catalog when the plaza renderer constructor throws', asyn
   const link = host.querySelector<HTMLAnchorElement>('.plaza-fallback a[href="#/works"]')!
   expect(link.textContent).toBe('See all works')
   act(() => link.click())
-  await vi.waitFor(() => expect(host.querySelector('.catalog-toolbar')).toBeTruthy())
+  await vi.waitFor(() => expect(host.querySelector('.works-filters')).toBeTruthy())
 })
 
 it('skips the page entrance animation in both directions between the garden and plaza', async () => {

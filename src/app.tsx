@@ -16,7 +16,7 @@ import { Avatar } from './components/Avatar'
 import { InfoHint } from './components/InfoHint'
 import { ProfileLinks } from './components/ProfileLinks'
 import { StatusDialog, StatusMenuButton } from './components/MemberStatus'
-import { CatalogPage } from './components/Catalog'
+import { WorksPage } from './components/WorksPage'
 import { CatalogLoading } from './components/EmptyCatalog'
 import { GardenPage } from './components/GardenPage'
 import { PlazaPage } from './components/PlazaPage'
@@ -263,6 +263,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   }
   // HOME lives in this browser, so it never waits for the runtime.
   if (backgroundPage === 'home') content = <HomePage runtime={runtime} failed={startupFailure} />
+  else if (backgroundPage === 'catalog') content = <WorksPage runtime={runtime} initialSearch={backgroundId} impressionsActive={!nextModalId} />
   else if (startupFailure) content = <ErrorText message={t.startupError} />
   else if (!runtime) content = <div class="loading">
     {route.page === 'garden' && <div class="loading-intro">
@@ -271,7 +272,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
         <a class="button" href="#/works">{t.exploreWorks}</a>
       </div>
     </div>}
-    {route.page === 'garden' || route.page === 'catalog'
+    {route.page === 'garden'
       ? <CatalogLoading startup retry={() => window.location.reload()} />
       : <p role="status">{t.loading}</p>}
   </div>
@@ -293,9 +294,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
           : backgroundPage === 'tag'
             ? <TagPage tag={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
             : backgroundPage === 'garden' ? <GardenPage runtime={runtime} impressionsActive={!nextModalId} />
-              : <CatalogPage publicCatalog runtime={runtime} projects={catalog.projects} groupFor={runtime.groupFor}
-                initialSearch={backgroundPage === 'catalog' ? backgroundId : undefined}
-                trackProject={runtime.trackProject} impressionsActive={!nextModalId} />; break
+              : <WorksPage runtime={runtime} impressionsActive={!nextModalId} />; break
       case 'plaza': content = <PlazaPage runtime={runtime} />; break
       case 'people':
       case 'groups': content = <PeopleDirectory runtime={runtime} groups={route.page === 'groups'} />; break
@@ -328,14 +327,14 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     bgm.current?.set(bgmUrl, enabled)
   } }
   const connection = runtime?.getNetwork()
-  return <ToastProvider connectionNotice={<ConnectionNotice status={connection?.status} failed={startupFailure}
+  return <ToastProvider connectionNotice={!personal && <ConnectionNotice status={connection?.status} failed={startupFailure}
     retryExhausted={connection?.retryExhausted} retry={runtime?.retryConnection} />}>
     <a class="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()
       main.current?.focus({ preventScroll: true })
       main.current?.scrollIntoView({ block: 'start' })
     }}>{t.skip}</a>
-    <Header runtime={runtime} page={navPage} lang={lang} setLang={setLang} sound={sound} />
+    {!personal && <Header runtime={runtime} page={navPage} lang={lang} setLang={setLang} sound={sound} />}
     <main id="main-content" tabIndex={-1} class="site-shell" ref={main}>
       <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={directoryRoute ? 'directory' : routeKey}>{content}</div>
     </main>
@@ -344,14 +343,14 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}
     {mcpApproval && <McpWriteDialog key={mcpApproval.approvalId} approval={mcpApproval}
       onClose={accepted => runtime?.mcp.decide(mcpApproval, accepted)} />}
-    <footer class="site-shell site-footer">
+    {!personal && <footer class="site-shell site-footer">
       <span>© GDM World</span>
       <ul class="footer-links">
         {canRequest && route.page !== 'new' && <li><a href="#/new">{t.requestAccess}</a></li>}
         <li><a href="https://github.com/metaverse-gdm/gdm-web-world" target="_blank" rel="noopener noreferrer">GitHub<span class="sr-only">{t.opensInNewTab}</span></a></li>
       </ul>
-    </footer>
-    <PrimaryNav page={navPage} mobile />
+    </footer>}
+    {!personal && <PrimaryNav page={navPage} mobile />}
   </ToastProvider>
 }
 

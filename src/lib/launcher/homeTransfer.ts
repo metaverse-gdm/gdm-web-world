@@ -1,7 +1,7 @@
 import { bounded, isObject, LIMITS, validDate } from '../wires'
 import { makeTitle, normalizeUrlKey, safeHostname } from './homeUrl'
-import { isDisplayableBackground, MAX_HOME_ID, validAccentColor, validBackground, validTileStyle } from './homeStore'
-import type { HomeItem, HomeSettings, HomeState } from './homeStore'
+import { isDisplayableBackground, MAX_HOME_ID, parseHomeFolders, validAccentColor, validBackground, validTileStyle } from './homeStore'
+import type { HomeFolder, HomeItem, HomeSettings, HomeState } from './homeStore'
 import { isHomeUrl, validWorkId } from './workId'
 
 /**
@@ -17,6 +17,7 @@ export type ImportTheme = 'light' | 'dark' | 'auto'
 export type ImportData = {
   /** In the exported order, without duplicates inside the file. */
   items: HomeItem[]
+  folders: HomeFolder[]
   /** Only the settings the file actually provides. */
   settings: Partial<HomeSettings>
   favorites: string[]
@@ -35,7 +36,7 @@ export type ImportResult = { data: ImportData } | { error: ImportError }
 export type ImportMode = 'merge' | 'replace'
 
 export function exportHome(state: HomeState, favorites: Iterable<string>, now = Date.now()) {
-  return JSON.stringify({ format: FORMAT, v: 1, exportedAt: now, items: state.items, settings: state.settings, favorites: [...favorites] }, null, 2)
+  return JSON.stringify({ format: FORMAT, v: 1, exportedAt: now, items: state.items, folders: state.folders, settings: state.settings, favorites: [...favorites] }, null, 2)
 }
 
 /** localStorage values arrive either as JSON text or already parsed. */
@@ -61,7 +62,8 @@ function importedTheme({ theme, darkMode }: Record<string, unknown>): ImportThem
 }
 
 /** `ownFields` keeps the catalog link, which only GDM World writes. */
-function importedItems(values: unknown[], now: number, ownFields: boolean) {
+function importedItems(values: unknown[], now: number, ownFields: boolean, folders: HomeFolder[]) {
+  const folderIds = new Set(folders.map(folder => folder.id))
   const items: HomeItem[] = []
   const keys = new Set<string>()
   const ids = new Set<string>()
@@ -79,6 +81,7 @@ function importedItems(values: unknown[], now: number, ownFields: boolean) {
     ids.add(id)
     items.push({
       id, url, hostname,
+      ...(typeof value.folderId === 'string' && folderIds.has(value.folderId) ? { folderId: value.folderId } : {}),
       title: title || makeTitle(hostname),
       addedAt: validDate(value.addedAt) ? value.addedAt : now,
       ...(ownFields && validWorkId(value.workId) ? { workId: value.workId } : {}),
@@ -118,12 +121,13 @@ export function parseImport(text: string, now = Date.now()): ImportResult {
     settings = decoded(value['tc-home-settings'])
   }
   if (!Array.isArray(sites)) return { error: 'invalid' }
-  const imported = importedItems(sites, now, source !== 'tcExport')
+  const folders = source === 'gdm' && isObject(value) ? parseHomeFolders(value.folders) : []
+  const imported = importedItems(sites, now, source !== 'tcExport', folders)
   // An export whose every address is unusable is a broken file, not an empty HOME.
   if (source === 'tcExport' && sites.length && !imported.items.length) return { error: 'invalid' }
   const parsed = importedSettings(settings)
   return { data: {
-    ...imported,
+    ...imported, folders,
     settings: parsed,
     favorites: Array.isArray(favorites) ? [...new Set(favorites.filter(validWorkId))] : [],
     fromTcHome: source !== 'gdm',
@@ -163,8 +167,22 @@ export function mergeImport(current: HomeState, data: ImportData, mode: ImportMo
   const base = mode === 'merge' ? current.items : []
   const incoming = mode === 'merge' ? data.items.filter(item => !existing.has(normalizeUrlKey(item.url))) : data.items
   const ids = new Set(base.map(item => item.id))
+  const folders = mode === 'merge' ? [...current.folders] : []
+  const titles = new Map(folders.map(folder => [folder.id, folder.title]))
+  const folderIds = new Map<string, string>()
+  const incomingFolders = new Set(incoming.map(item => item.folderId))
+  for (const folder of data.folders) {
+    if (titles.get(folder.id) === folder.title) continue
+    // A repeated merge shouldn't add an empty copy of a locally renamed folder.
+    if (titles.has(folder.id) && !incomingFolders.has(folder.id)) continue
+    const id = titles.has(folder.id) ? crypto.randomUUID() : folder.id
+    folderIds.set(folder.id, id)
+    titles.set(id, folder.title)
+    folders.push({ ...folder, id })
+  }
   const added = incoming.map(item => {
     const next = { ...item }
+    if (item.folderId) next.folderId = folderIds.get(item.folderId) ?? item.folderId
     if (ids.has(next.id)) next.id = crypto.randomUUID()
     ids.add(next.id)
     // Keep the catalog link of a shortcut the imported file knows only by address.
@@ -172,5 +190,5 @@ export function mergeImport(current: HomeState, data: ImportData, mode: ImportMo
     if (!next.workId && known?.workId) next.workId = known.workId
     return next
   })
-  return { items: [...base, ...added], settings: mergedSettings(current.settings, data.settings) }
+  return { items: [...base, ...added], folders, settings: mergedSettings(current.settings, data.settings) }
 }

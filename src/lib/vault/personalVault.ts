@@ -5,8 +5,8 @@ import { APP_ID } from '../../config'
 import { readLocalVrm, settingKey } from '../identity/vrmSettings'
 import { VRM_MAX_BYTES } from '../identity/vrmLicense'
 import { addMovedFavorites, movedFavorites } from '../launcher/favoriteMigration'
-import { finishOnboarding, homeStore, onboardingDone, parseHomeItem, parseHomeSettings } from '../launcher/homeStore'
-import type { HomeItem } from '../launcher/homeStore'
+import { finishOnboarding, homeStore, onboardingDone, parseHomeFolder, parseHomeItem, parseHomeSettings, parseHomeState } from '../launcher/homeStore'
+import type { HomeFolder, HomeItem } from '../launcher/homeStore'
 import { normalizeUrlKey } from '../launcher/homeUrl'
 import { validWorkId } from '../launcher/workId'
 import { mergePreferences, parsePreferences, RECENT_EMOJIS_KEY, RECENT_PROJECTS_KEY } from '../localPreferences'
@@ -24,6 +24,7 @@ import type { StampedMap } from './stamped'
 const SYNC_KEY = 'gdm-world:personal-sync:v1'
 const VRM_PREFIX = settingKey('')
 const ITEM = 'home:item:'
+const FOLDER = 'home:folder:'
 const FAVORITE = 'favorite:'
 const MOVED = 'favorite-moved:'
 const VRM = 'vrm:'
@@ -54,10 +55,11 @@ function validVrm(value: unknown) {
 }
 function validEntry(key: string, value: unknown) {
   if (key === 'home:settings') return stableStringify(parseHomeSettings(value)) === stableStringify(value)
-  if (key === 'home:order' || key === 'recent:projects' || key === 'recent:emojis') {
+  if (key === 'home:order' || key === 'home:folders' || key === 'recent:projects' || key === 'recent:emojis') {
     return Array.isArray(value) && value.length <= 10_000 && value.every(id => typeof id === 'string')
   }
   if (key === 'home:onboarding') return value === true
+  if (key.startsWith(FOLDER)) return value === null || parseHomeFolder(value)?.id === key.slice(FOLDER.length)
   if (key.startsWith(ITEM)) return value === null || parseHomeItem(value)?.id === key.slice(ITEM.length)
   if (key.startsWith(FAVORITE)) return value === true && validWorkId(key.slice(FAVORITE.length))
   if (key.startsWith(MOVED)) return value === true
@@ -81,9 +83,11 @@ export function parsePersonalSnapshot(value: unknown): PersonalSnapshot {
 }
 
 function homeEntries() {
-  const { items, settings } = homeStore.get()
+  const { items, folders, settings } = homeStore.get()
   const entries = new Map<string, { value: unknown; since?: number }>()
   for (const item of items) entries.set(ITEM + item.id, { value: item, since: item.addedAt })
+  for (const folder of folders) entries.set(FOLDER + folder.id, { value: folder })
+  if (folders.length) entries.set('home:folders', { value: folders.map(folder => folder.id) })
   if (items.length) entries.set('home:order', { value: items.map(item => item.id) })
   // Untouched defaults must not replace settings chosen on another device.
   if (stableStringify(settings) !== stableStringify(parseHomeSettings(undefined))) entries.set('home:settings', { value: settings })
@@ -133,8 +137,8 @@ export function createPersonalAdapter({ preferences, records, changed }: {
     const projects = preferences.getRecentProjects(), emojis = preferences.getRecentEmojis()
     if (projects.length) current.set('recent:projects', { value: [...projects] })
     if (emojis.length) current.set('recent:emojis', { value: [...emojis] })
-    // Only a shortcut can be removed here. Everything else is replaced or kept.
-    const next = stampChanges(synced, current, key => readable && key.startsWith(ITEM))
+    // Only shortcuts and folders can be removed here. Everything else is replaced or kept.
+    const next = stampChanges(synced, current, key => readable && (key.startsWith(ITEM) || key.startsWith(FOLDER)))
     remember(next)
     return next
   }
@@ -146,7 +150,11 @@ export function createPersonalAdapter({ preferences, records, changed }: {
   function applyHome(next: StampedMap) {
     // Never replace data a newer version wrote.
     if (localStorage.getItem('gdm-world:home:v1') !== null && !homeStore.readable()) return
-    const order = new Map((next['home:order']?.value as string[] | undefined ?? []).map((id, index) => [id, index]))
+    const positions = (key: string) => new Map((next[key]?.value as string[] | undefined ?? []).map((id, index) => [id, index]))
+    const order = positions('home:order')
+    const folderOrder = positions('home:folders')
+    const folders = Object.entries(next).flatMap(([key, { value }]) => key.startsWith(FOLDER) && value !== null ? [value as HomeFolder] : [])
+      .sort((a, b) => (folderOrder.get(a.id) ?? Infinity) - (folderOrder.get(b.id) ?? Infinity) || compareStrings(a.id, b.id))
     const addresses = new Set<string>()
     const items = Object.entries(next).flatMap(([key, { value }]) => key.startsWith(ITEM) && value !== null ? [value as HomeItem] : [])
       .sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.addedAt - b.addedAt || compareStrings(a.id, b.id))
@@ -154,9 +162,8 @@ export function createPersonalAdapter({ preferences, records, changed }: {
         const address = normalizeUrlKey(item.url)
         return !addresses.has(address) && !!addresses.add(address)
       })
-    const state = { items, settings: parseHomeSettings(next['home:settings']?.value) }
-    const { items: shown, settings } = homeStore.get()
-    if (stableStringify(state) !== stableStringify({ items: shown, settings })) homeStore.set(state)
+    const state = parseHomeState({ v: 1, items, folders, settings: next['home:settings']?.value })
+    if (stableStringify(state) !== stableStringify(homeStore.get())) homeStore.set(state)
     if (next['home:onboarding'] && !onboardingDone()) finishOnboarding()
   }
   function store(key: string, value: unknown) {

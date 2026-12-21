@@ -138,3 +138,39 @@ it('asks for persistent storage once, after the first addition', () => {
   store.add({ url: 'https://b.example/', title: 'B' })
   expect(persist).toHaveBeenCalledOnce()
 })
+
+it('migrates flat v1 data in place and recovers orphaned items without duplicating them', () => {
+  const items = [item('a', 'https://a.example/'), item('b', 'https://b.example/')]
+  localStorage.setItem(KEY, JSON.stringify({ v: 1, items, settings: { accentColor: '#123456' } }))
+  const store = createHomeStore()
+  expect(store.get()).toMatchObject({ items, folders: [], settings: { accentColor: '#123456' } })
+  expect(store.createFolder(' ')).toBeUndefined()
+  const folder = store.createFolder(' Work ')!
+  store.moveToFolder('a', folder.id)
+  store.moveToFolder('b', 'missing')
+  expect(createHomeStore().get()).toMatchObject({
+    folders: [{ id: folder.id, title: 'Work' }], items: [items[1], { ...items[0], folderId: folder.id }],
+  })
+  expect(parseHomeState({ v: 1, folders: [null, folder, folder, { id: 'bad', title: '' }],
+    items: [{ ...items[0], folderId: 'bad' }] })).toMatchObject({ folders: [folder], items: [items[0]] })
+})
+
+it('orders folders and their contents independently and preserves shortcuts on deletion', () => {
+  const store = createHomeStore()
+  const work = store.createFolder('Work')!
+  const play = store.createFolder('Play')!
+  store.moveFolder(play.id, 0)
+  store.renameFolder(play.id, 'Games')
+  const [a, b] = ['a', 'b', 'c'].map(title => store.add({ url: `https://${title}.example/`, title })!)
+  store.moveToFolder(a.id, work.id)
+  store.moveToFolder(b.id, work.id)
+  store.move(b.id, 0)
+  expect(titles(createHomeStore())).toEqual(['c', 'b', 'a'])
+  expect(store.get().folders.map(folder => folder.title)).toEqual(['Games', 'Work'])
+  store.moveToFolder(b.id)
+  store.removeFolder(work.id)
+  const restored = createHomeStore().get()
+  expect(restored.folders.map(folder => folder.title)).toEqual(['Games'])
+  expect(restored.items).toHaveLength(3)
+  expect(restored.items.every(entry => !entry.folderId)).toBe(true)
+})

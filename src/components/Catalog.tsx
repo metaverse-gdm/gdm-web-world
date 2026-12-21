@@ -3,12 +3,10 @@ import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { useAdultSettings } from '../hooks/useAdultSettings'
 import { listedProjects } from '../lib/adultContent'
-import { getPreviousVisit, isNewSinceVisit } from '../lib/lastVisit'
 import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
-import { CatalogSyncStatus, EmptyCatalog, isWaitingForPeers } from './EmptyCatalog'
 import { EmptyState } from './common'
 import { Icon } from './Icon'
 import { Select } from './Select'
@@ -18,11 +16,12 @@ import { WorkList } from './WorkList'
 
 const noTracking = () => {}
 
-export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, emptyActions, runtime, initialSearch, publicCatalog }: {
+/** The project list scoped to one creator or group. The combined directory is WorksPage. */
+export function CatalogPage({ projects, groupFor, trackProject, impressionsActive, label, emptyMessage, emptyActions, runtime, initialSearch }: {
   projects: ReadonlyMap<string, ProjectRecord>
   groupFor(project: ProjectRecord): GroupView | undefined
   trackProject?(id: string, metric: StatsMetric): void; impressionsActive: boolean; label?: string; emptyMessage?: string; emptyActions?: ComponentChildren
-  runtime: Runtime; initialSearch?: string; publicCatalog?: boolean
+  runtime: Runtime; initialSearch?: string
 }) {
   const t = useMessages()
   const locale = documentLanguages[useContext(LanguageContext)]
@@ -35,10 +34,6 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const [kind, setKind] = useState<KindFilter>('all')
   const adult = useAdultSettings()
   const entries = useMemo(() => listedProjects(projects.values(), adult), [projects, adult])
-  const lastVisit = publicCatalog ? getPreviousVisit() : undefined
-  const newProjects = useMemo(() => lastVisit === undefined ? undefined : new Set(
-    entries.filter(project => isNewSinceVisit(project.createdAt, lastVisit)).map(project => project.projectId),
-  ), [entries, lastVisit])
   const tags = useMemo(() => [...new Set(entries.flatMap(project => project.tags))].sort((a, b) => a.localeCompare(b, locale)), [entries, locale])
   const tagOptions = useMemo(() => [{ value: '', label: t.allTags }, ...tags.map(value => ({ value, label: value }))], [tags, t.allTags])
   const activeTag = tags.includes(tag) ? tag : ''
@@ -48,9 +43,6 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const toggle = useRef<HTMLButtonElement>(null)
   const filterId = useId()
   const active = !!(query.trim() || activeTag || recruitingOnly || sort !== 'updatedAt' || kind !== 'all')
-  const catalogEmpty = publicCatalog && entries.length === 0
-  // Zero is only meaningful once there is a catalog to count and updates can arrive.
-  const showNewCount = !!newProjects && entries.length > 0 && (newProjects.size > 0 || !isWaitingForPeers(runtime))
   const open = expanded
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
   useEffect(() => {
@@ -72,11 +64,9 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   }, [open, active, impressionsActive])
 
   return <>
-    {publicCatalog && entries.length > 0 && <CatalogSyncStatus runtime={runtime} />}
     <div class="catalog-toolbar">
       <ProjectKindTabs value={kind} onChange={setKind} />
-      {showNewCount && <span class="muted">{t.newWorkCount(newProjects.size)}</span>}
-      {active && !catalogEmpty && <span class="muted">{t.results(shown.length)}</span>}
+      {active && <span class="muted">{t.results(shown.length)}</span>}
       <button ref={toggle} type="button" class="icon-button filter-toggle" aria-label={open ? t.hideFilters : t.showFilters}
         data-tooltip={open ? t.hideFilters : t.showFilters} aria-expanded={open} aria-controls={filterId}
         onClick={() => {
@@ -104,12 +94,11 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
         </div>
       </div>
     </div>
-    {!catalogEmpty && <span class="sr-only" role="status">{t.results(shown.length)}</span>}
-    <WorkList projects={shown} view={JSON.stringify([query, activeTag, recruitingOnly, sort, kind])} newProjects={newProjects} label={label ?? t.catalog} groupFor={groupFor}
+    <span class="sr-only" role="status">{t.results(shown.length)}</span>
+    <WorkList projects={shown} view={JSON.stringify([query, activeTag, recruitingOnly, sort, kind])} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject || noTracking}
       impressionsActive={impressionsActive} runtime={runtime} />
-    {catalogEmpty && <EmptyCatalog runtime={runtime} />}
-    {!catalogEmpty && shown.length === 0 && (entries.length === 0
+    {shown.length === 0 && (entries.length === 0
       ? <EmptyState message={emptyMessage ?? t.noProjects}>{emptyActions}</EmptyState>
       : <EmptyState message={t.catalogNoMatches}>
           <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false); setSort('updatedAt'); setKind('all') }}>{t.clearFilters}</button>

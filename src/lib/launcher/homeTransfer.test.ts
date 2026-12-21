@@ -14,7 +14,7 @@ const snapshot = {
   version: 1, roomId: 'room', updatedAt: 5000, sites,
   settings: { theme: 'dark', backgroundUrl: 'mist:bafybeigdyr', tileStyle: 'frosted', accentColor: '#336699' },
 }
-const empty = (): HomeState => ({ items: [], settings: defaultHomeSettings() })
+const empty = (): HomeState => ({ folders: [], items: [], settings: defaultHomeSettings() })
 
 function data(value: unknown): ImportData {
   const result = parseImport(typeof value === 'string' ? value : JSON.stringify(value))
@@ -67,7 +67,7 @@ it('rejects oversized and unknown input', () => {
 })
 
 it('previews duplicates, then merges after my order or replaces with the imported one', () => {
-  const mine: HomeState = {
+  const mine: HomeState = { folders: [],
     items: [
       { id: 's-3', url: 'https://mine.example/', title: 'Mine', hostname: 'mine.example', addedAt: 1 },
       { id: 'm-2', url: 'https://example.com', title: 'My example', hostname: 'example.com', addedAt: 2, workId: '190b17ef-7ad2-43e4-b374-351e89cc5c44' },
@@ -89,7 +89,7 @@ it('previews duplicates, then merges after my order or replaces with the importe
 })
 
 it('never clears an existing background or accent with empty imported values', () => {
-  const mine: HomeState = { items: [], settings: { backgroundUrl: 'https://example.com/a.png', tileStyle: 'frosted', accentColor: '#abcdef' } }
+  const mine: HomeState = { folders: [], items: [], settings: { backgroundUrl: 'https://example.com/a.png', tileStyle: 'frosted', accentColor: '#abcdef' } }
   const next = mergeImport(mine, data({ version: 1, sites: [], settings: { backgroundUrl: '', accentColor: '' } }), 'merge')
   expect(next.settings).toEqual(mine.settings)
 })
@@ -111,7 +111,7 @@ it('reads back its own export of a full background and many long addresses', () 
     return { id: `i-${index}`, url: base + 'x'.repeat(MAX_HOME_URL - base.length), title: '長'.repeat(100), hostname: `long-${index}.example`, addedAt: index + 1 }
   })
   const prefix = 'data:image/png;base64,'
-  const state: HomeState = { items, settings: { ...defaultHomeSettings(), backgroundUrl: prefix + 'A'.repeat(MAX_BACKGROUND - prefix.length) } }
+  const state: HomeState = { folders: [], items, settings: { ...defaultHomeSettings(), backgroundUrl: prefix + 'A'.repeat(MAX_BACKGROUND - prefix.length) } }
   const text = exportHome(state, [])
   expect(new TextEncoder().encode(text).length).toBeGreaterThan(1_000_000)
   expect(mergeImport(empty(), data(text), 'replace')).toEqual(state)
@@ -124,7 +124,7 @@ it('reads back an export of as much text as localStorage can hold', () => {
   for (const title of ['長'.repeat(100), 'a']) {
     const make = (index: number) => ({ id: `${index}`, url: `http://${index}.a/`, title, hostname: `${index}.a`, addedAt: 1 })
     const count = Math.floor(quota / (JSON.stringify(make(99_999)).length + 1))
-    const state: HomeState = { items: Array.from({ length: count }, (_, index) => make(index)), settings: defaultHomeSettings() }
+    const state: HomeState = { folders: [], items: Array.from({ length: count }, (_, index) => make(index)), settings: defaultHomeSettings() }
     expect(size(state)).toBeGreaterThan(quota * 0.9)
     expect(new TextEncoder().encode(exportHome(state, [])).length).toBeLessThanOrEqual(MAX_IMPORT_BYTES)
   }
@@ -158,7 +158,7 @@ it('imports a TC Home export file directly, with or without a byte-order mark', 
     expect(parsed.items).toEqual(exported)
     expect(parsed).toMatchObject({ theme: 'dark', fromTcHome: true, mistBackground: false, favorites: [] })
     expect(mergeImport(empty(), parsed, 'merge')).toEqual({
-      items: exported, settings: { backgroundUrl: 'https://img.example/bg.jpg', tileStyle: 'frosted', accentColor: '#2563eb' },
+      folders: [], items: exported, settings: { backgroundUrl: 'https://img.example/bg.jpg', tileStyle: 'frosted', accentColor: '#2563eb' },
     })
   }
 })
@@ -178,7 +178,7 @@ it('reads the TC Home theme, including the legacy darkMode flag', () => {
 it('flags a mist background, keeping a shown one and storing it when there is none', () => {
   const parsed = data(tcFile({ settings: { ...exportedSettings, backgroundUrl: 'mist:bafyabc' } }))
   expect(parsed.mistBackground).toBe(true)
-  const shown: HomeState = { items: [], settings: { ...defaultHomeSettings(), backgroundUrl: 'https://example.com/mine.png' } }
+  const shown: HomeState = { folders: [], items: [], settings: { ...defaultHomeSettings(), backgroundUrl: 'https://example.com/mine.png' } }
   expect(mergeImport(shown, parsed, 'replace').settings.backgroundUrl).toBe('https://example.com/mine.png')
   expect(mergeImport(empty(), parsed, 'merge').settings.backgroundUrl).toBe('mist:bafyabc')
 })
@@ -205,4 +205,19 @@ it('ignores unknown fields and drops unusable or repeated sites of an export fil
   expect(parsed.items[0]).toEqual(exported[0])
   expect(parsed.items[1].id).not.toBe('c')
   expect(parsed).toMatchObject({ repeated: 1, invalid: 1 })
+})
+
+it('round-trips folders, remaps collisions on merge, and accepts pre-folder exports', () => {
+  const original = { ...empty(), items: [{ ...sites[0], folderId: 'f' }], folders: [{ id: 'f', title: 'New' }] }
+  const incoming = data(exportHome(original, []))
+  expect(mergeImport(empty(), incoming, 'replace')).toEqual(original)
+  const mine = { ...empty(), folders: [{ id: 'f', title: 'Mine' }] }
+  const merged = mergeImport(mine, incoming, 'merge')
+  expect(merged.folders.map(folder => folder.title)).toEqual(['Mine', 'New'])
+  expect(merged.items[0].folderId).toBe(merged.folders[1].id)
+  expect(merged.items[0].folderId).not.toBe('f')
+  expect(mergeImport(merged, incoming, 'merge')).toEqual(merged)
+  const old = data({ format: 'gdm-world-home', v: 1, items: sites })
+  expect(mergeImport(mine, old, 'replace')).toEqual({ ...empty(), items: sites })
+  expect(mergeImport(mine, old, 'merge').folders).toEqual(mine.folders)
 })

@@ -13,13 +13,15 @@ export type HomeItem = {
   workId?: string
   /** The viewer renamed a catalog work, so its current catalog title is not shown instead. */
   customTitle?: true
+  folderId?: string
 }
+export type HomeFolder = { id: string; title: string }
 export type TileStyle = 'standard' | 'frosted'
 export type HomeSettings = { backgroundUrl: string; tileStyle: TileStyle; accentColor: string }
-export type HomeState = { items: HomeItem[]; settings: HomeSettings }
+export type HomeState = { items: HomeItem[]; folders: HomeFolder[]; settings: HomeSettings }
 
 export const defaultHomeSettings = (): HomeSettings => ({ backgroundUrl: '', tileStyle: 'standard', accentColor: '' })
-const emptyState = (): HomeState => ({ items: [], settings: defaultHomeSettings() })
+const emptyState = (): HomeState => ({ items: [], folders: [], settings: defaultHomeSettings() })
 
 export const validTileStyle = (value: unknown): value is TileStyle => value === 'standard' || value === 'frosted'
 export const validAccentColor = (value: unknown): value is string =>
@@ -38,7 +40,22 @@ export function parseHomeItem(value: unknown): HomeItem | undefined {
     id: value.id, url: value.url, title: value.title, hostname: value.hostname, addedAt: value.addedAt,
     ...(validWorkId(value.workId) ? { workId: value.workId } : {}),
     ...(value.customTitle === true ? { customTitle: true as const } : {}),
+    ...(bounded(value.folderId, MAX_HOME_ID) ? { folderId: value.folderId } : {}),
   }
+}
+
+export function parseHomeFolder(value: unknown): HomeFolder | undefined {
+  if (!isObject(value) || !bounded(value.id, MAX_HOME_ID) || !bounded(value.title, LIMITS.title)) return undefined
+  return { id: value.id, title: value.title.trim() }
+}
+
+export function parseHomeFolders(value: unknown): HomeFolder[] {
+  const folders = new Map<string, HomeFolder>()
+  for (const raw of Array.isArray(value) ? value : []) {
+    const folder = parseHomeFolder(raw)
+    if (folder && !folders.has(folder.id)) folders.set(folder.id, folder)
+  }
+  return [...folders.values()]
 }
 
 export function parseHomeSettings(value: unknown): HomeSettings {
@@ -50,18 +67,21 @@ export function parseHomeSettings(value: unknown): HomeSettings {
   return settings
 }
 
-/** Invalid items are dropped one by one so one bad entry never empties HOME. */
+/** Original v1 data has no folders. Keep its order and return orphaned shortcuts to the grid. */
 export function parseHomeState(value: unknown): HomeState {
   if (!isObject(value) || value.v !== 1) return emptyState()
+  const folders = parseHomeFolders(value.folders)
+  const folderIds = new Set(folders.map(folder => folder.id))
   const ids = new Set<string>()
   const items: HomeItem[] = []
   for (const raw of Array.isArray(value.items) ? value.items : []) {
     const item = parseHomeItem(raw)
     if (!item || ids.has(item.id)) continue
+    if (item.folderId && !folderIds.has(item.folderId)) delete item.folderId
     ids.add(item.id)
     items.push(item)
   }
-  return { items, settings: parseHomeSettings(value.settings) }
+  return { items, folders, settings: parseHomeSettings(value.settings) }
 }
 
 export function findHomeItem(items: readonly HomeItem[], url: string, workId?: string) {
@@ -112,6 +132,22 @@ export function createHomeStore() {
     state = next
     saved = write(next)
     for (const callback of listeners) callback()
+  }
+
+  function relocate(current: HomeState, item: HomeItem, folderId: string | undefined, index?: number) {
+    if (folderId !== undefined && !current.folders.some(folder => folder.id === folderId)) return
+    const siblings = current.items.filter(entry => entry.folderId === folderId)
+    const target = index === undefined ? undefined : siblings[Math.max(0, Math.min(siblings.length - 1, index))]
+    if (target === item || (!target && item.folderId === folderId)) return
+    const items = current.items.filter(entry => entry !== item)
+    // Moving within a grid replaces the target's position. Entering another grid inserts before it.
+    const order = item.folderId === folderId ? current.items : items
+    const to = target ? order.indexOf(target) : items.length
+    const moved = { ...item }
+    if (folderId) moved.folderId = folderId
+    else delete moved.folderId
+    items.splice(to, 0, moved)
+    set({ ...current, items })
   }
 
   function requestPersistence() {
@@ -200,15 +236,49 @@ export function createHomeStore() {
       const current = get()
       set({ ...current, items: current.items.filter(item => item.id !== id) })
     },
-    /** Moves a shortcut to a position in the display order. */
+    createFolder(title: string) {
+      const folder = parseHomeFolder({ id: crypto.randomUUID(), title })
+      if (!folder) return
+      const current = get()
+      set({ ...current, folders: [...current.folders, folder] })
+      requestPersistence()
+      return folder
+    },
+    renameFolder(id: string, title: string) {
+      const folder = parseHomeFolder({ id, title })
+      const current = get()
+      if (!folder || !current.folders.some(entry => entry.id === id)) return
+      set({ ...current, folders: current.folders.map(entry => entry.id === id ? folder : entry) })
+    },
+    removeFolder(id: string) {
+      const current = get()
+      const folders = current.folders.filter(folder => folder.id !== id)
+      const items = current.items.map(item => {
+        if (item.folderId !== id) return item
+        const next = { ...item }
+        delete next.folderId
+        return next
+      })
+      set({ ...current, items, folders })
+    },
+    moveFolder(id: string, index: number) {
+      const current = get()
+      const folders = [...current.folders]
+      const from = folders.findIndex(folder => folder.id === id)
+      if (from < 0 || from === index) return
+      folders.splice(Math.max(0, index), 0, ...folders.splice(from, 1))
+      set({ ...current, folders })
+    },
+    moveToFolder(id: string, folderId?: string, index?: number) {
+      const current = get()
+      const item = current.items.find(entry => entry.id === id)
+      if (item) relocate(current, item, folderId, index)
+    },
+    /** Move within the shortcut's own grid, preserving the order of every other grid. */
     move(id: string, index: number) {
       const current = get()
-      const from = current.items.findIndex(item => item.id === id)
-      const to = Math.max(0, Math.min(current.items.length - 1, index))
-      if (from < 0 || from === to) return
-      const items = [...current.items]
-      items.splice(to, 0, ...items.splice(from, 1))
-      set({ ...current, items })
+      const item = current.items.find(entry => entry.id === id)
+      if (item) relocate(current, item, item.folderId, index)
     },
     setSettings(patch: Partial<HomeSettings>) {
       const current = get()

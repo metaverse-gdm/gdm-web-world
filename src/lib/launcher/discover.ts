@@ -1,9 +1,10 @@
 import { documentLanguages } from '../../i18n'
 import type { Language } from '../languages'
-import { isAdultWork } from '../adultContent'
+import { projectKind } from '../projectKind'
 import { localizedProject } from '../localizedProject'
-import { isHttpUrl, personId } from '../wires'
-import type { ProjectRecord } from '../wires'
+import { isHttpUrl } from '../wires'
+import type { ProjectKind, ProjectRecord } from '../wires'
+import { catalogDetailUrl } from './catalogTarget'
 import { findAppGuide } from './appGuide'
 import type { AiNeed, Purpose } from './appGuide'
 import registry from './tcRegistry.json'
@@ -17,8 +18,8 @@ export type WorkEntry = {
   description?: string; firstRun?: string; purposes: Purpose[]; ai?: AiNeed
   /** Set for GDM catalog works, which have a detail page. */
   projectId?: string
-  /** The creator of a catalog work, whose page the card links to. */
-  creator?: { did: string; name: string }
+  kind?: ProjectKind
+  project?: ProjectRecord
 }
 
 export function tcEntries(language: Language, source: string): WorkEntry[] {
@@ -28,25 +29,22 @@ export function tcEntries(language: Language, source: string): WorkEntry[] {
       workId: urlWorkId(url), url, title, source,
       description: guide?.description?.[language], firstRun: guide?.firstRun[language],
       purposes: guide?.purposes ?? [], ai: guide?.ai,
+      kind: guide?.purposes.includes('play') ? 'game' : 'tool',
     }
   })
 }
 
-/** Catalog works that can be opened. They carry no purpose or AI metadata, and none is invented. */
-export function catalogEntries(projects: Iterable<ProjectRecord>, language: Language, creatorName: (did: string) => string): WorkEntry[] {
-  const entries: WorkEntry[] = []
-  for (const project of projects) {
-    if (isAdultWork(project)) continue
-    const url = [project.gameUrl, project.url].find(isHttpUrl)
-    if (!url) continue
+/** The caller applies the viewer's catalog visibility settings before building the list. */
+export function catalogEntries(projects: Iterable<ProjectRecord>, language: Language): WorkEntry[] {
+  return Array.from(projects, project => {
     const { title, summary } = localizedProject(project, language)
-    const did = personId(project)
-    entries.push({
-      workId: project.projectId, projectId: project.projectId, url, title,
-      source: 'GDM World', creator: { did, name: creatorName(did) }, description: summary, purposes: [],
-    })
-  }
-  return entries
+    // Some creators only publish a detail page. It can still be saved to HOME.
+    const url = [project.gameUrl, project.url].find(isHttpUrl) ?? catalogDetailUrl(project.projectId)
+    return {
+      workId: project.projectId, projectId: project.projectId, project, url, title, kind: projectKind(project),
+      source: 'GDM World', description: summary, purposes: [],
+    }
+  })
 }
 
 /** One neutral order for every source. */
@@ -55,10 +53,9 @@ export function sortByTitle(entries: WorkEntry[], language: Language) {
   return [...entries].sort((a, b) => collator.compare(a.title, b.title) || collator.compare(a.workId, b.workId))
 }
 
-/** Filters need purposes and AI needs, which community works do not declare; callers show those apart. */
-export function filterEntries(entries: WorkEntry[], purpose: Purpose | 'all', withoutAi: boolean) {
-  return entries.filter(entry => (purpose === 'all' || entry.purposes.includes(purpose))
-    && (!withoutAi || entry.ai === 'none' || entry.ai === 'optional'))
+export function filterEntries(entries: WorkEntry[], kind: ProjectKind | 'all', purpose: Purpose | undefined, withoutAi: boolean) {
+  return entries.filter(entry => (kind === 'all' || kind === entry.kind)
+    && (!purpose || entry.purposes.includes(purpose)) && (!withoutAi || entry.ai === 'none'))
 }
 
 /** Describe a favorited address from the TC registry or the HOME shortcut that has it. */

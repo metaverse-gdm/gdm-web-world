@@ -148,3 +148,26 @@ it('drops malformed entries and rejects a malformed checkpoint', () => {
     'home:onboarding': { at: 5, value: true }, unknown: { at: 5, value: 1 },
   } })).toEqual({ v: 1, preferences: { v: 1, drafts: {} }, records: [], entries: { 'home:onboarding': { at: 5, value: true } } })
 })
+
+it('restores folder order and membership, propagates deletion and reads old flat checkpoints', async () => {
+  const first = setup()
+  const a = homeStore.add({ title: 'A', url: 'https://a.example/' })!
+  const old = await first.adapter.snapshot()
+  const work = homeStore.createFolder('Work')!
+  const play = homeStore.createFolder('Play')!
+  homeStore.moveFolder(play.id, 0)
+  homeStore.moveToFolder(a.id, work.id)
+  const saved = await first.adapter.snapshot()
+  const second = newBrowser()
+  await second.adapter.apply(second.adapter.parse(saved))
+  expect(homeStore.get()).toMatchObject({ folders: [play, work], items: [{ ...a, folderId: work.id }] })
+  homeStore.removeFolder(work.id)
+  const after = await second.adapter.snapshot()
+  const third = newBrowser()
+  await third.adapter.apply(third.adapter.parse(after))
+  expect(homeStore.get()).toMatchObject({ folders: [play], items: [a] })
+  expect(homeStore.get().items[0].folderId).toBeUndefined()
+  const legacy = newBrowser()
+  await legacy.adapter.apply(legacy.adapter.parse(old))
+  expect(homeStore.get()).toMatchObject({ folders: [], items: [a] })
+})

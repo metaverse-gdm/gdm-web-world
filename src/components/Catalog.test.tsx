@@ -10,7 +10,8 @@ import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { identities, upsert } from '../test/fixtures'
 import { CatalogPage } from './Catalog'
-import { CATALOG_GRACE_MS } from './EmptyCatalog'
+import { WorksPage } from './WorksPage'
+import { EmptyCatalog, CATALOG_GRACE_MS } from './EmptyCatalog'
 
 const visitKey = 'gdm-world:last-visit:v1'
 let host: HTMLDivElement
@@ -42,7 +43,7 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
     getNetwork: () => state.network,
     getSelf: () => ({ id: 'viewer' }),
     subscribe: () => () => {},
-    getCatalog: () => ({ profiles: new Map(), roles: new Map(state.approved ? [['viewer', 'member']] : []) }),
+    getCatalog: () => ({ projects, profiles: new Map(), roles: new Map(state.approved ? [['viewer', 'member']] : []) }),
     displayNameFor: () => 'Author',
     getProjectReactions: () => [],
     preferences: { get: () => ({}), getFavorites: () => new Set() },
@@ -55,11 +56,18 @@ function setup(projects: ReadonlyMap<string, ProjectRecord> = new Map(), initial
   const draw = (language: Language = 'en', currentProjects = projects) => {
     stopVisit ??= initLastVisit()
     act(() => render(<LanguageContext.Provider value={language}>
-      <CatalogPage runtime={runtime} projects={currentProjects} groupFor={() => undefined} trackProject={() => {}}
-        impressionsActive={false} initialSearch={initialSearch} publicCatalog />
+      {currentProjects.size ? <CatalogPage runtime={runtime} projects={currentProjects} groupFor={() => undefined} trackProject={() => {}}
+        impressionsActive={false} initialSearch={initialSearch} /> : <EmptyCatalog runtime={runtime} />}
     </LanguageContext.Provider>, host))
   }
-  return { state, draw, retryConnection, restoreNow, notifyRestore: () => act(() => restoreListener({ status: state.restore })) }
+  const drawWorks = (language: Language = 'en', currentProjects = projects) => {
+    stopVisit ??= initLastVisit()
+    projects = currentProjects
+    act(() => render(<LanguageContext.Provider value={language}>
+      <WorksPage runtime={runtime} impressionsActive={false} />
+    </LanguageContext.Provider>, host))
+  }
+  return { state, draw, drawWorks, retryConnection, restoreNow, notifyRestore: () => act(() => restoreListener({ status: state.restore })) }
 }
 
 it.each(['error', 'noProvider'] as const)('offers a catalog restore retry after %s with peers connected', restore => {
@@ -77,7 +85,7 @@ it.each(['error', 'noProvider'] as const)('offers a catalog restore retry after 
   expect(host.querySelector('.empty-state')?.textContent).toContain('There are no works yet.')
 })
 
-it('keeps the works catalog focused on works while loading and after restore', () => {
+it('keeps the empty creator catalog in its loading state until restore completes', () => {
   const { state, draw, notifyRestore } = setup()
   state.network = { status: 'joining', peers: 0 }
   draw()
@@ -188,15 +196,14 @@ it.each([
   const older = await upsert(author, { title: 'Older work', createdAt: 20, updatedAt: 60 })
   const newer = await upsert(author, { title: 'Recent work', projectId: crypto.randomUUID(), createdAt: 50, updatedAt: 50 })
   localStorage.setItem(visitKey, '40')
-  const { draw } = setup(deriveCatalog([older, newer], [author.did], Date.now()).projects)
-  draw(language)
+  const { drawWorks } = setup(deriveCatalog([older, newer], [author.did], Date.now()).projects)
+  drawWorks(language)
 
-  expect(host.querySelector('.catalog-toolbar')?.textContent).toContain(count)
-  expect(host.querySelectorAll('.new-work-badge')).toHaveLength(1)
-  const marker = host.querySelector('.new-work-badge')
-  expect(marker?.closest('article')?.querySelector('h2')?.textContent).toBe('Recent work')
-  expect(marker?.textContent).toBe(badge)
-  expect(marker?.closest('[aria-hidden="true"], [hidden], [inert]')).toBeNull()
+  expect(host.querySelector('.works-page [role="status"]')?.textContent).toContain(count)
+  const cards = [...host.querySelectorAll<HTMLElement>('.works-card[data-project]')]
+  const fresh = cards.filter(card => card.title.startsWith(badge))
+  expect(fresh.map(card => card.querySelector('h2')?.textContent)).toEqual(['Recent work'])
+  expect(fresh[0].querySelector('.works-copy .sr-only')?.textContent).toBe(badge)
 })
 
 it('does not report zero new works until the catalog can be counted', async () => {
@@ -205,26 +212,23 @@ it('does not report zero new works until the catalog can be counted', async () =
   const newer = await upsert(author, { title: 'Recent work', projectId: crypto.randomUUID(), createdAt: 50, updatedAt: 50 })
   const catalogOf = (...records: ProjectRecord[]) => deriveCatalog(records, [author.did], Date.now()).projects
   localStorage.setItem(visitKey, '40')
-  vi.useFakeTimers()
-  const { state, draw } = setup()
-  const toolbar = () => host.querySelector('.catalog-toolbar')!.textContent
+  const { state, drawWorks } = setup()
+  const toolbar = () => host.querySelector('.works-page [role="status"]')!.textContent
   state.network = { status: 'joining', peers: 0 }
-  draw()
+  drawWorks()
   expect(toolbar()).not.toContain('new work')
-  act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS) })
-  expect(host.querySelector('.catalog-load-failed')).not.toBeNull()
-  expect(toolbar()).not.toContain('new work')
+  expect(host.querySelector('.works-card')).not.toBeNull()
 
   // Saved works are shown while updates are pending, but zero is not final yet.
-  draw('en', catalogOf(older))
+  drawWorks('en', catalogOf(older))
   expect(toolbar()).not.toContain('new work')
-  draw('en', catalogOf(older, newer))
+  drawWorks('en', catalogOf(older, newer))
   expect(toolbar()).toContain('1 new work')
 
   state.network = { status: 'joined', peers: 1 }
-  draw('en', catalogOf(older))
+  drawWorks('en', catalogOf(older))
   expect(toolbar()).toContain('0 new works')
-  draw('en', new Map())
-  expect(host.querySelector('.empty-state')?.textContent).toContain('There are no works yet.')
+  drawWorks('en', new Map())
+  expect(host.querySelector('.works-card h2')?.textContent).toBe('MistLib')
   expect(toolbar()).not.toContain('new work')
 })

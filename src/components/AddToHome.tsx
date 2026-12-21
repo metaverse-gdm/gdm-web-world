@@ -8,21 +8,21 @@ import type { ProjectRecord } from '../lib/wires'
 import { ConfirmDialog } from './common'
 import { Icon } from './Icon'
 
-export function HomeToggle({ url, title, workId, labelled = false }: {
-  url: string; title: string; workId?: string; labelled?: boolean
+export function HomeToggle({ url, title, workId, launcher = false }: {
+  url: string; title: string; workId?: string; launcher?: boolean
 }) {
   const t = useMessages()
   const item = findHomeItem(useHomeState().items, url, workId)
   const [opener, setOpener] = useState<HTMLButtonElement>()
   const label = item ? t.home.removeFromHome : t.home.addToHome
   return <>
-    <button type="button" class={labelled ? 'home-toggle' : 'reaction-button home-toggle'} aria-label={`${label}: ${title}`}
-      aria-pressed={!!item} data-tooltip={labelled ? undefined : label}
+    <button type="button" class={launcher ? 'icon-button home-toggle' : 'reaction-button home-toggle'} aria-label={`${label}: ${title}`}
+      aria-pressed={!!item} title={launcher ? label : undefined} data-tooltip={launcher ? undefined : label}
       onClick={event => {
         if (item) setOpener(event.currentTarget)
         else homeStore.add({ url, title, workId })
       }}>
-      <Icon name="home" />{labelled && (item ? t.home.onHome : t.home.addToHome)}
+      <Icon name={launcher ? item ? 'check' : 'plus' : 'home'} />
     </button>
     {opener && item && <ConfirmDialog message={t.home.removeConfirm(item.title)} confirm={t.remove} opener={opener}
       onClose={accepted => {

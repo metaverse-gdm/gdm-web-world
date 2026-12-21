@@ -154,8 +154,7 @@ function Transfer({ preferences }: { preferences: FavoritePreferences }) {
 
 export function HomeSettingsPanel({ settings, preferences }: { settings: HomeSettings; preferences: FavoritePreferences }) {
   const t = useMessages()
-  return <section class="home-section home-settings" id="home-settings" aria-labelledby="home-settings-title">
-    <h2 id="home-settings-title">{t.home.settings}</h2>
+  return <section class="home-section home-settings" id="home-settings" aria-labelledby="home-dialog-title">
     <BackgroundForm key={settings.backgroundUrl} value={settings.backgroundUrl} />
     <fieldset class="home-tile-style">
       <legend>{t.home.tileStyle}</legend>

@@ -289,6 +289,7 @@ const GUIDES: Record<string, AppGuide> = {
 };
 
 const byKey = new Map(Object.entries(GUIDES).map(([url, guide]) => [normalizeUrlKey(url), guide]));
+byKey.set(normalizeUrlKey('https://www.tik-choco.com/linkai/'), GUIDES['https://tik-choco.github.io/tc-website/']);
 
 export function findAppGuide(url: string): AppGuide | undefined {
   return byKey.get(normalizeUrlKey(url));
