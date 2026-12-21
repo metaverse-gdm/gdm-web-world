@@ -58,6 +58,7 @@ Linux / macOS では Node.js 22.12 以降または Node.js 24 と npm を使え�
 コードで連携できない場合は、設定に表示されたブラウザー DID を使って `mistl key delegate --leaf <did:key>` を実行し、出力を **委譲JSONを貼り付け** に入力します。期限が近づいたら同じ mistl で再連携してください。連携を解除すると、このオリジン上の対応する tc アプリでも解除されます。連携前の投稿と承認は元のブラウザー DID に紐づきます。
 
 対応する CLI、固定依存、共有カタログ Vault の保存・復元の確認状況は [mistl 互換表](docs/mistl-compatibility.md) を参照してください。
+「開発者の方へ」ページの対象画面と説明の根拠は [開発者向け案内](docs/developers-page.md) を参照してください。
 
 ## AI 連携（MCP Provider）
 

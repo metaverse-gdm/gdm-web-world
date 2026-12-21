@@ -901,6 +901,21 @@ time { font-variant-numeric: tabular-nums; }
 .join-guide section { display: grid; gap: 6px; min-width: 0; }
 .join-guide :is(ul, ol) { margin: 0; padding-inline-start: 1.5em; }
 .join-guide li + li { margin-block-start: 4px; }
+.developers-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; line-height: 1.7; }
+.developers-page section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.developers-page :is(h1, h2, h3) { margin: 0; font-size: clamp(20px, 5vw, 24px); line-height: 1.7; }
+.developers-page :is(ul, ol) { margin: 0; padding-inline-start: 1.5em; }
+.developers-page li + li { margin-block-start: 4px; }
+.developers-page > section + section { margin-block-start: 8px; }
+.developers-page pre {
+  max-width: 100%; overflow-x: auto; white-space: pre; margin: 0; padding: 12px;
+  border-radius: var(--radius-m); background-color: var(--surface-muted);
+}
+.developers-page li > pre { margin-block-start: 6px; }
+.developers-page :not(pre) > code { overflow-wrap: anywhere; }
+.developers-note code { white-space: nowrap; }
+.developers-note, .developers-warning { padding: 12px; border-radius: var(--radius-m); background-color: var(--surface-muted); }
+.developers-warning { background-color: var(--rose-soft); }
 .public-request-warning {
   padding: 12px; border-radius: var(--radius-m); background-color: var(--rose-soft); line-height: 1.7;
 }

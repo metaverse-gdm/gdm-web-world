@@ -29,6 +29,7 @@ import { ProjectDialog } from './components/ProjectDialog'
 import { ApprovalPrompt, ProjectForm } from './components/ProjectForm'
 import { AdminPage } from './components/Admin'
 import { SettingsPage } from './components/Settings'
+import { DevelopersPage } from './components/DevelopersPage'
 import { McpWriteDialog } from './components/McpWriteDialog'
 import { Icon } from './components/Icon'
 import { SoundToggle } from './components/SoundToggle'
@@ -246,6 +247,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     case 'new': pageTitle = t.newProject; break
     case 'admin': pageTitle = t.admin; break
     case 'settings': pageTitle = t.settings; break
+    case 'developers': pageTitle = t.developers.title; break
   }
   useLayoutEffect(() => {
     document.title = pageTitle ? `${pageTitle} – GDM World` : 'GDM World'
@@ -268,6 +270,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   // HOME lives in this browser, so it never waits for the runtime.
   if (backgroundPage === 'home') content = <HomePage runtime={runtime} failed={startupFailure} />
   else if (backgroundPage === 'catalog') content = <WorksPage runtime={runtime} initialSearch={backgroundId} impressionsActive={!nextModalId} />
+  else if (!runtime && route.page === 'developers') content = <DevelopersPage />
   else if (startupFailure) content = <ErrorText message={t.startupError} />
   else if (!runtime) content = <div class="loading">
     {route.page === 'garden' && <div class="loading-intro">
@@ -314,6 +317,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
         ? <ProjectForm runtime={runtime} project={project} /> : denied; break
       case 'admin': content = role === 'admin' ? <AdminPage runtime={runtime} /> : denied; break
       case 'settings': content = <SettingsPage runtime={runtime} />; break
+      case 'developers': content = <DevelopersPage />; break
       default: content = denied
     }
   }
@@ -351,6 +355,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       <span>© GDM World</span>
       <ul class="footer-links">
         {canRequest && route.page !== 'new' && <li><a href="#/new">{t.requestAccess}</a></li>}
+        <li><a href="#/developers" aria-current={route.page === 'developers' ? 'page' : undefined}>{t.developers.title}</a></li>
         <li><a href="https://github.com/metaverse-gdm/gdm-web-world" target="_blank" rel="noopener noreferrer">GitHub<span class="sr-only">{t.opensInNewTab}</span></a></li>
       </ul>
     </footer>}

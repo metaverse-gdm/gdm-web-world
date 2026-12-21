@@ -462,6 +462,39 @@ it.each([
   expect(host.querySelector('.loading')).toBeNull()
 })
 
+it('opens the developers page from the Garden footer and keeps the guide off Garden and HOME', async () => {
+  history.replaceState(null, '', '#/')
+  await setup()
+
+  const link = host.querySelector<HTMLAnchorElement>('footer .footer-links a[href="#/developers"]')!
+  expect(link.textContent).toBe('For developers')
+  expect(link.parentElement?.nextElementSibling?.querySelector('a')?.textContent).toContain('GitHub')
+  expect(host.querySelectorAll('a[href="#/developers"]')).toHaveLength(1)
+  expect(host.querySelector('main')?.textContent).not.toContain('What you can do with mistseed')
+
+  act(() => {
+    history.replaceState(null, '', link.hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(host.querySelector('main h1')?.textContent).toBe('For developers')
+  expect(document.title).toBe('For developers – GDM World')
+
+  act(() => {
+    history.replaceState(null, '', '#/home')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(host.querySelector('main')?.textContent).not.toContain('What you can do with mistseed')
+})
+
+it('renders the developers page while the runtime is still starting', async () => {
+  history.replaceState(null, '', '#/developers')
+  vi.mocked(createRuntime).mockImplementationOnce(() => new Promise(() => {}))
+  await act(async () => render(<App />, host))
+
+  expect(host.querySelector('main h1')?.textContent).toBe('For developers')
+  expect(host.querySelector('main .loading')).toBeNull()
+})
+
 it.each(['#/apps/tc-papers', '#garden-tc-apps'])('opens the plain Garden from the retired link %s', async hash => {
   const lastAppKey = 'gdm-world:last-featured-app:v1'
   localStorage.setItem(lastAppKey, 'tc-papers')
