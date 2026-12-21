@@ -51,6 +51,12 @@ it('shows only changed fields and reports refusal when closed without approval',
   expect(decide).toHaveBeenCalledExactlyOnceWith(false)
 })
 
+it('labels the author question in a confirmation to clear it', () => {
+  const { dialog } = setup({ ...approval, projectId: 'project-id', before: { ...approval.fields, reviewQuestion: 'What worked?' } })
+  expect(dialog.querySelector('dl dt')?.textContent).toBe('Question from the author')
+  expect(Array.from(dialog.querySelectorAll('dl pre'), value => value.textContent)).toEqual(['What worked?', '—'])
+})
+
 it('shows a VRChat world change in the confirmation, and nothing when it is unchanged', () => {
   const label = 'Publish to a VRChat world'
   const set = setup({ ...approval, projectId: 'project-id', before: approval.fields, fields: { ...approval.fields, vrchatWorld: true } })

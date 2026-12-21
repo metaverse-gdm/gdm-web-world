@@ -40,6 +40,7 @@ const optional = {
     type: 'string', enum: [...contentRatings, 'all'],
     description: 'Audience of the project. Use adult for works the author marks as adult (18+), whose images and videos are not shown to viewers until they declare their age. Use all, or on update null, for all ages, which is the default when omitted.',
   },
+  reviewQuestion: { ...string(LIMITS.reviewQuestion, 1), description: 'Trimmed, single-line author question shown near the review input. Answers are posted as ordinary reviews.' },
 }
 const requiredFields = { ...text, tags: { ...list(string(LIMITS.tag, 1), LIMITS.tags), uniqueItems: true } }
 export const createProperties = { ...requiredFields, ...optional }

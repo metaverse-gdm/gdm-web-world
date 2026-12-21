@@ -91,6 +91,10 @@ it('rejects invalid create/update JSON Schema arguments before asking for approv
     ['project.create', { ...fields, vrchatWorld: 'true' }],
     ['project.create', { ...fields, vrchatWorld: null }],
     ['project.update', { projectId: PROJECT_ID, vrchatWorld: 1 }],
+    ['project.create', { ...fields, reviewQuestion: null }],
+    ['project.create', { ...fields, reviewQuestion: '' }],
+    ['project.create', { ...fields, reviewQuestion: 'x'.repeat(LIMITS.reviewQuestion + 1) }],
+    ['project.update', { projectId: PROJECT_ID, reviewQuestion: 1 }],
   ] as const) {
     expect(await call(name, args)).toHaveProperty('error')
     expect(writer.getApproval()).toBeUndefined()
@@ -103,6 +107,8 @@ it('rejects input that passes schema but fails the wire validator or group/owner
     { ...fields, title: '   ' }, { ...fields, url: 'javascript:alert(1)' }, { ...fields, gameUrl: 'ftp://example.com/game' },
     { ...fields, bgmUrl: 'data:audio/mpeg;base64,a' }, { ...fields, highlights: ['a'.repeat(41)] },
     { ...fields, highlights: [' untrimmed'] },
+    { ...fields, reviewQuestion: ' Untrimmed?' },
+    { ...fields, reviewQuestion: 'What worked?\nWhy?' },
     { ...fields, media: [{ url: 'http://example.com/image.png' }] },
     { ...fields, lang: 'ja', translations: { ja: { ...fields, description: '' } } },
     { ...fields, recruitment: { roles: ['Tester', 'tester'], description: '' } },
@@ -160,6 +166,31 @@ async function approveCall(name: string, args: JsonObject) {
   return { approval, response: await result }
 }
 const saved = () => vi.mocked(access.saveProject).mock.calls.at(-1)![0]
+
+it('sets the reviewer question on create and returns it in the published detail', async () => {
+  const reviewQuestion = 'What worked?'
+  const { approval, response } = await approveCall('project.create', { ...fields, reviewQuestion })
+  expect(approval.fields.reviewQuestion).toBe(reviewQuestion)
+  expect(saved().reviewQuestion).toBe(reviewQuestion)
+  expect(response).toHaveProperty('result.structuredContent.reviewQuestion', reviewQuestion)
+})
+
+it('changes the reviewer question on update, preserves it when omitted, and clears it with null', async () => {
+  const reviewQuestion = 'Which level was hardest?'
+  const updated = await approveCall('project.update', { projectId: PROJECT_ID, reviewQuestion })
+  expect(updated.approval.fields.reviewQuestion).toBe(reviewQuestion)
+  expect(updated.response).toHaveProperty('result.structuredContent.reviewQuestion', reviewQuestion)
+
+  await approveCall('project.update', { projectId: PROJECT_ID, title: 'Edited' })
+  expect(saved().reviewQuestion).toBe(reviewQuestion)
+
+  const cleared = await approveCall('project.update', { projectId: PROJECT_ID, reviewQuestion: null })
+  expect(cleared.approval.before?.reviewQuestion).toBe(reviewQuestion)
+  expect(cleared.approval.fields).not.toHaveProperty('reviewQuestion')
+  expect(saved()).not.toHaveProperty('reviewQuestion')
+  expect(access.getCatalog().projects.get(PROJECT_ID)).not.toHaveProperty('reviewQuestion')
+  expect(cleared.response).not.toHaveProperty('result.structuredContent.reviewQuestion')
+})
 
 it('sets vrchatWorld on create, and leaves the data shape unchanged when it is not set or false', async () => {
   const set = await approveCall('project.create', { ...fields, vrchatWorld: true })

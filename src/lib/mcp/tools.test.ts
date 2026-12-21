@@ -33,6 +33,7 @@ beforeEach(async () => {
   const grant = await approve(root, author, 'member', 10)
   const project = await upsert(author, { groupId: GROUP_ID, lang: 'ja', kind: 'game', gameUrl: 'https://example.com/game', vrchatWorld: true,
     highlights: ['電車の旅'], bgmUrl: 'https://example.com/song.mp3',
+    reviewQuestion: '時刻表は見やすかったですか？',
     translations: { en: { title: 'Railway', summary: 'Train schedules', description: 'Details' } },
     recruitment: { roles: ['tester'], description: 'Test the app', contact: 'public@example.com' },
   })
@@ -82,15 +83,18 @@ it('searches translated title, summary, tags, and recruiting status through the 
   expect(await call('project.search', { tag: 'game' })).toMatchObject({ result: { structuredContent: { total: 1, items: [{ id: SECOND_ID }] } } })
 })
 
-it('returns current project details including recruitment and rejects unavailable or malformed IDs', async () => {
+it('returns current project details including recruitment and the reviewer question, and rejects invalid IDs', async () => {
   expect(await call('project.get', { id: PROJECT_ID })).toMatchObject({ result: { structuredContent: {
     id: PROJECT_ID, description: '**電車**', translations: { en: { title: 'Railway' } }, url: 'https://example.com/', gameUrl: 'https://example.com/game',
     kind: 'game',
-    highlights: ['電車の旅'], bgmUrl: 'https://example.com/song.mp3',
+    highlights: ['電車の旅'], bgmUrl: 'https://example.com/song.mp3', reviewQuestion: '時刻表は見やすかったですか？',
     recruitment: { roles: ['tester'], description: 'Test the app', contact: 'public@example.com' },
   } } })
-  expect(await call('project.get', { id: SECOND_ID })).toMatchObject({ result: { structuredContent: { recruitment: null } } })
-  expect(await call('project.get', { id: SECOND_ID })).not.toHaveProperty('result.structuredContent.kind')
+  const plain = await call('project.get', { id: SECOND_ID })
+  expect(plain).toMatchObject({ result: { structuredContent: { recruitment: null } } })
+  expect(plain).not.toHaveProperty('result.structuredContent.kind')
+  expect(plain).not.toHaveProperty('result.structuredContent.reviewQuestion')
+  expect(server.catalog().find(tool => tool.name === 'project.get')?.description).toContain('reviewQuestion')
   expect(await call('project.get', { id: 'x'.repeat(36) })).toMatchObject({ result: { isError: true } })
   const author = catalog.projects.get(PROJECT_ID)!
   // The view can change after registration: the handler must consult it per call.

@@ -42,6 +42,7 @@ export function draftToFields(draft: Draft, primary: Language, pendingTag = '', 
   const gameUrl = value.gameUrl?.trim()
   const bgmUrl = value.bgmUrl?.trim()
   const highlights = splitHighlights(value.highlights ?? '')
+  const reviewQuestion = value.reviewQuestion?.trim()
   const recruitment = value.recruitment?.enabled ? value.recruitment : undefined
   const contact = recruitment?.contact?.trim()
   return {
@@ -55,6 +56,7 @@ export function draftToFields(draft: Draft, primary: Language, pendingTag = '', 
     ...(value.groupId ? { groupId: value.groupId } : {}),
     ...(value.vrchatWorld ? { vrchatWorld: value.vrchatWorld } : {}),
     ...(value.contentRating === 'adult' ? { contentRating: value.contentRating } : {}),
+    ...(reviewQuestion ? { reviewQuestion } : {}),
     ...(recruitment ? { recruitment: { roles: mergeRecruitmentRoles(recruitment.roles, pendingRole), description: recruitment.description, ...(contact ? { contact } : {}) } } : {}),
   }
 }

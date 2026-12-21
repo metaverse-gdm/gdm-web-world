@@ -699,6 +699,8 @@ time { font-variant-numeric: tabular-nums; }
   .emoji-picker-recent .emoji-option { flex-basis: 44px; }
 }
 .project-reviews, .review-composer { display: grid; gap: 10px; min-width: 0; }
+.review-question { overflow-wrap: anywhere; font-size: 14px; }
+.review-question small { display: block; color: var(--text-muted); font-size: 12px; }
 .review-composer { gap: 4px; }
 .review-input {
   display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 3px;

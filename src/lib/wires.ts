@@ -14,7 +14,7 @@ export const LIMITS = {
   recruitmentRole: 24, recruitmentRoles: 8, recruitmentDescription: 1000, recruitmentContact: 512,
   // Leave room for mistlib's framing within its 64 KiB transport limit.
   displayName: 48, bio: 1000, request: 600, note: 240, wireBytes: 63 * 1024, recordBytes: 56 * 1024, syncKeys: 128, syncRecords: 64,
-  statsProjects: 200, statsBytes: 10 * 1024, groupName: 48, groupMembers: 50, media: 12, review: 280,
+  statsProjects: 200, statsBytes: 10 * 1024, groupName: 48, groupMembers: 50, media: 12, review: 280, reviewQuestion: 120,
   highlights: 8, highlight: 40, profileLinks: 8, profileLinkLabel: 32, statusText: 24, statusPreset: 32,
   standinPersona: 400, standinPackLines: 12, standinPackLine: 120, standinNote: 200, standinNotes: 50,
 } as const
@@ -61,6 +61,8 @@ export type ProjectFields = ProjectText & {
   vrchatWorld?: true
   /** Present only for works the author marks as adult. Absent or unrecognized values mean all ages. */
   contentRating?: ContentRating
+  /** Optional author question shown near the review input. Answers are ordinary reviews. */
+  reviewQuestion?: string
 }
 type ProjectUpsert = ProjectFields & {
   type: 'gdmw:project-upsert'; projectId: string; createdAt: number; updatedAt: number; rev: number
@@ -258,7 +260,14 @@ export function validStandInFields(value: Record<string, unknown>): boolean {
 export const projectFieldKeys = [
   'title', 'summary', 'description', 'tags', 'kind', 'lang', 'translations', 'url', 'gameUrl',
   'bgmUrl', 'highlights', 'repoUrl', 'thumbnailUrl', 'media', 'groupId', 'recruitment', 'vrchatWorld', 'thumbnailCid', 'contentRating',
+  'reviewQuestion',
 ] as const satisfies readonly (keyof ProjectFields)[]
+
+export function validReviewQuestion(value: unknown, draft = false): boolean {
+  // Single-line inputs strip CR and LF, so authors must be able to edit the exact stored value.
+  return bounded(value, LIMITS.reviewQuestion, draft) && !/[\r\n]/.test(value) && (draft || value.trim() === value)
+}
+
 export function validProjectFields(value: Record<string, unknown>, allowUnknownClassifications = false): boolean {
   return validProjectText(value, false) && validProjectLanguages(value)
     && (allowUnknownClassifications || value.kind === undefined || validProjectKind(value.kind))
@@ -276,6 +285,7 @@ export function validProjectFields(value: Record<string, unknown>, allowUnknownC
     && (value.groupId === undefined || validId(value.groupId))
     && (value.recruitment === undefined || validRecruitment(value.recruitment))
     && (value.vrchatWorld === undefined || value.vrchatWorld === true)
+    && (value.reviewQuestion === undefined || validReviewQuestion(value.reviewQuestion))
     // Received records may carry ratings from newer clients: they are relayed unchanged and read as all ages.
     && (value.contentRating === undefined
       || (allowUnknownClassifications ? bounded(value.contentRating, 32) : validContentRating(value.contentRating)))

@@ -112,7 +112,7 @@ export function ProjectDetail(props: Props) {
           disabled={action.busy} onClick={event => setOpener(event.currentTarget)}><Icon name="trash" /></button>}
       </div>}
       afterActions={<><ProjectReactions runtime={runtime} projectId={project.projectId} /><ErrorText message={action.error} />{stats && <ProjectStats stats={stats} />}</>}
-      afterDescription={<ProjectReviews runtime={runtime} projectId={project.projectId} />} />
+      afterDescription={<ProjectReviews runtime={runtime} projectId={project.projectId} reviewQuestion={project.reviewQuestion} />} />
     {opener && <ConfirmDialog message={t.confirmDelete} confirm={t.remove} opener={opener} onClose={accepted => {
       setOpener(undefined)
       if (accepted) void action.run(async () => {

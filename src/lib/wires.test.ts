@@ -69,6 +69,25 @@ describe('VRChat world flag', () => {
   })
 })
 
+describe('author question for reviewers', () => {
+  it('round-trips signed projects with an optional question at the length limit', async () => {
+    expect(signed).not.toHaveProperty('reviewQuestion')
+    expect(readRecord(JSON.parse(JSON.stringify(signed)))).toEqual(signed)
+    const reviewQuestion = 'あ'.repeat(LIMITS.reviewQuestion - 1) + '？'
+    const record = await upsert(alice, { reviewQuestion })
+    expect(record.reviewQuestion).toBe(reviewQuestion)
+    expect(readRecord(JSON.parse(JSON.stringify(record)))).toEqual(record)
+  })
+
+  it.each(['', '   ', ' What worked?', 'What worked? ', 'What worked?\nWhy?', 'x'.repeat(LIMITS.reviewQuestion + 1), null])(
+    'rejects invalid reviewQuestion %o even on a signed record', async reviewQuestion => {
+      expect(validProjectFields({ ...projectFields, reviewQuestion })).toBe(false)
+      const raw = await signWireWithDelegation({ ...signed, reviewQuestion }, alice)
+      expect(readRecord(JSON.parse(JSON.stringify(raw)))).toBeUndefined()
+    },
+  )
+})
+
 describe('content rating', () => {
   it('accepts only an absent rating or adult when authoring', () => {
     expect(validProjectFields(projectFields)).toBe(true)

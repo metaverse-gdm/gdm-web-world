@@ -22,7 +22,7 @@ it('syncs recruiting and legacy project records without dropping the optional re
   expect(receive).toHaveBeenCalledExactlyOnceWith([legacy, recruiting], false)
 })
 
-it('sends category/game projects and reactions individually to keep legacy sync batches readable', async () => {
+it('sends projects with newer fields and reactions individually to keep legacy sync batches readable', async () => {
   const [sender, receiver] = await identities()
   const legacy = await upsert(sender)
   const game = await upsert(sender, { rev: 2, updatedAt: 30, gameUrl: 'https://example.com/game' })
@@ -30,7 +30,8 @@ it('sends category/game projects and reactions individually to keep legacy sync 
   const vrchat = await upsert(sender, { rev: 4, updatedAt: 50, vrchatWorld: true })
   const reaction = await makeWire(sender, { type: 'gdmw:reaction', projectId: PROJECT_ID, emoji: '👍', active: true, updatedAt: 30 })
   const adult = await upsert(sender, { rev: 5, updatedAt: 60, contentRating: 'adult' })
-  const records = [legacy, game, categorized, vrchat, adult, reaction]
+  const question = await upsert(sender, { rev: 6, updatedAt: 70, reviewQuestion: 'What worked?' })
+  const records = [legacy, game, categorized, vrchat, adult, question, reaction]
   const send = vi.fn()
   const sync = createHistorySync({ identity: sender, snapshot: () => records, has: () => false, send, isPeer: () => true, receive: vi.fn() })
   const request = await makeWire(receiver, { type: 'gdmw:sync-want', keys: records.map(record => record.signature) })
@@ -43,6 +44,7 @@ it('sends category/game projects and reactions individually to keep legacy sync 
     ['receiver', categorized],
     ['receiver', vrchat],
     ['receiver', adult],
+    ['receiver', question],
     ['receiver', reaction],
   ])
 })

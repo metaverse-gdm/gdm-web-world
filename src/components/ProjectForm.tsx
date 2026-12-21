@@ -65,10 +65,12 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
 }
 
 function fromProject(project: ProjectRecord): Draft {
-  const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags, thumbnailCid, thumbnailUrl, media, groupId, recruitment, vrchatWorld, contentRating } = project
+  const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags,
+    thumbnailCid, thumbnailUrl, media, groupId, recruitment, vrchatWorld, contentRating, reviewQuestion } = project
   return foldLegacyCover({ title, summary, description, kind: explicitProjectKind(project), lang, translations, url: url ?? '', gameUrl, bgmUrl, highlights: highlights?.join('\n'), repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
     ...(vrchatWorld ? { vrchatWorld } : {}),
     ...(contentRating === 'adult' ? { contentRating } : {}),
+    ...(reviewQuestion ? { reviewQuestion } : {}),
     ...(recruitment ? { recruitment: { ...recruitment, enabled: true } } : {}) })
 }
 
@@ -398,6 +400,13 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
               <button type="button" aria-pressed={draft.contentRating !== 'adult'} onClick={() => update({ contentRating: undefined })}>{t.projectForm.contentRatingAll}</button>
               <button type="button" aria-pressed={draft.contentRating === 'adult'} onClick={() => update({ contentRating: 'adult' })}>{t.projectForm.contentRatingAdult}</button>
             </div>
+          </div>
+          <div class="project-description-field">
+            <label for={`${ids}-review-question`}>{t.projectForm.reviewQuestion}</label>
+            <input id={`${ids}-review-question`} name="review-question" type="text" maxLength={LIMITS.reviewQuestion}
+              aria-describedby={`${ids}-review-question-hint`} value={draft.reviewQuestion ?? ''}
+              onInput={event => update({ reviewQuestion: event.currentTarget.value })} />
+            <small id={`${ids}-review-question-hint`} class="muted">{t.projectForm.reviewQuestionHint}</small>
           </div>
           <TagInput tags={mergeTags([], draft.tags)} pending={pendingTag} onPendingChange={setPendingTag}
             placeholder={t.projectForm.addTag} hint={t.projectForm.tagHint} limitMessage={t.tagLimitReached(LIMITS.tags)} labelIcon="tag"

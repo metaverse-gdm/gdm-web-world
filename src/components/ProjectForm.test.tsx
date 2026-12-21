@@ -464,6 +464,46 @@ it('keeps a published VRChat world choice when saving an edit untouched', async 
   expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ vrchatWorld: true }), PROJECT_ID)
 })
 
+const questionSelector = 'input[name="review-question"]'
+const questionInput = () => host.querySelector<HTMLInputElement>(questionSelector)!
+
+it('restores the optional reviewer question from a draft and trims it when publishing', async () => {
+  setup(undefined, { ...emptyDraft(), title: 'Game', summary: 'Summary' })
+  expect(questionInput().type).toBe('text')
+  expect(questionInput().maxLength).toBe(LIMITS.reviewQuestion)
+  expect(questionInput().value).toBe('')
+  expect(questionInput().required).toBe(false)
+  expect(questionInput().labels?.[0].textContent).toBe('Question for reviewers (optional)')
+  type(questionSelector, '  What worked?  ')
+  act(() => render(null, host))
+
+  const { saveProject } = setup()
+  expect(questionInput().value).toBe('  What worked?  ')
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reviewQuestion: 'What worked?' }), undefined)
+})
+
+it('prefills an existing question and saves an edited value', async () => {
+  const { saveProject } = setup({ ...projectFields, projectId: PROJECT_ID, reviewQuestion: 'What worked?' } as ProjectRecord)
+  expect(questionInput().value).toBe('What worked?')
+  type(questionSelector, 'Which level was hardest?')
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reviewQuestion: 'Which level was hardest?' }), PROJECT_ID)
+})
+
+it.each(['', '   '])('omits the question after clearing it to %o', async value => {
+  const project = { ...projectFields, projectId: PROJECT_ID, reviewQuestion: 'What worked?' } as ProjectRecord
+  setup(project)
+  type(questionSelector, value)
+  act(() => render(null, host))
+
+  const { saveProject } = setup(project)
+  expect(questionInput().value).toBe(value)
+  await submit()
+  expect(saveProject).toHaveBeenCalledOnce()
+  expect(saveProject.mock.calls[0][0]).not.toHaveProperty('reviewQuestion')
+})
+
 const ratingButton = (label: string) => choiceButtons('rating').find(button => button.textContent === label)!
 
 it('offers all ages by default and omits the rating key unless adult is chosen', async () => {

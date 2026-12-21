@@ -9,8 +9,8 @@ import type { ReviewRecord } from '../lib/wires'
 import { AuthorLink, ConfirmDialog, DateText, ErrorText } from './common'
 import { Icon } from './Icon'
 
-function ReviewComposer({ runtime, projectId, review, onDone }: {
-  runtime: Runtime; projectId: string; review?: ReviewRecord; onDone?(): void
+function ReviewComposer({ runtime, projectId, review, questionId, onDone }: {
+  runtime: Runtime; projectId: string; review?: ReviewRecord; questionId?: string; onDone?(): void
 }) {
   const t = useMessages()
   const action = useAction(() => t.failed)
@@ -20,6 +20,7 @@ function ReviewComposer({ runtime, projectId, review, onDone }: {
   const counterId = useId()
   const remaining = LIMITS.review - text.length
   const showCounter = remaining <= 40
+  const description = [questionId, showCounter ? counterId : undefined].filter(Boolean).join(' ')
   const isEdit = !!review
 
   useLayoutEffect(() => {
@@ -38,7 +39,7 @@ function ReviewComposer({ runtime, projectId, review, onDone }: {
   return <form class="review-composer" onSubmit={event => { event.preventDefault(); send() }}>
     <div class="review-input">
       <textarea ref={textarea} rows={1} maxLength={LIMITS.review} aria-label={t.reviewText} placeholder={t.reviewText}
-        aria-describedby={showCounter ? counterId : undefined}
+        aria-describedby={description || undefined}
         value={text} disabled={action.busy} onInput={event => setText(event.currentTarget.value)}
         onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
         onKeyDown={event => {
@@ -96,16 +97,18 @@ function ReviewItem({ runtime, review }: { runtime: Runtime; review: ReviewRecor
   </li>
 }
 
-export function ProjectReviews({ projectId, runtime }: { projectId: string; runtime: Runtime }) {
+export function ProjectReviews({ projectId, runtime, reviewQuestion }: { projectId: string; runtime: Runtime; reviewQuestion?: string }) {
   const t = useMessages()
   const id = useId()
   const catalog = runtime.getCatalog()
   const member = !!catalog.roles.get(runtime.getSelf().id)
   const reviews = catalog.reviews.get(projectId) ?? []
   if (!member && !reviews.length) return null
+  const questionId = reviewQuestion ? `${id}-question` : undefined
   return <section class="project-reviews section-divider" aria-labelledby={id}>
     <h2 id={id} class="sr-only">{t.reviews}</h2>
-    {member && <ReviewComposer projectId={projectId} runtime={runtime} />}
+    {reviewQuestion && <p id={questionId} class="review-question"><small>{t.reviewQuestionFromAuthor}</small>{reviewQuestion}</p>}
+    {member && <ReviewComposer projectId={projectId} runtime={runtime} questionId={questionId} />}
     {reviews.length ? <ul class="review-list">{reviews.map(review =>
       <ReviewItem key={`${personId(review)}:${review.reviewId}`} runtime={runtime} review={review} />)}</ul>
       : null}

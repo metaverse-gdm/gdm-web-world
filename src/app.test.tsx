@@ -799,9 +799,12 @@ it('optimistically updates reaction chips and rolls back on failure', async () =
 })
 
 it('composes, edits and deletes a member message as plain text in the detail dialog', async () => {
+  const reviewQuestion = 'What worked about <b>the art</b>?'
+  projects = new Map([[PROJECT_ID, { ...project, reviewQuestion }]])
   const { saveReview, deleteReview } = await setup('member')
   act(() => card().click())
   const section = dialog().querySelector('.project-reviews')!
+  const question = section.querySelector('.review-question')!
   const input = () => section.querySelector<HTMLTextAreaElement>('.review-composer textarea')!
   const enter = (field: HTMLTextAreaElement, value: string) => {
     act(() => { field.value = value; field.dispatchEvent(new InputEvent('input', { bubbles: true })) })
@@ -813,6 +816,11 @@ it('composes, edits and deletes a member message as plain text in the detail dia
     return event
   }
   expect(section.querySelector('h2.sr-only')?.textContent).toBe('Messages')
+  expect(question.querySelector('small')?.textContent).toBe('Question from the author')
+  expect(question.textContent).toContain(reviewQuestion)
+  expect(question.querySelector('b')).toBeNull()
+  expect(question.nextElementSibling).toBe(input().closest('form'))
+  expect(input().getAttribute('aria-describedby')).toBe(question.id)
   expect(section.querySelector('h2:not(.sr-only), .review-list, .review-length, .muted')).toBeNull()
   expect(section.textContent).not.toContain('No reviews yet')
   expect(input().getAttribute('rows')).toBe('1')
@@ -827,6 +835,7 @@ it('composes, edits and deletes a member message as plain text in the detail dia
   expect(section.querySelector('.review-length')).toBeNull()
   enter(input(), 'a'.repeat(240))
   expect(section.querySelector('.review-length [aria-hidden="true"]')?.textContent).toBe('40')
+  expect(input().getAttribute('aria-describedby')?.split(' ')).toEqual([question.id, section.querySelector('.review-length')?.id])
   expect(section.querySelector('.review-length')?.getAttribute('data-warning')).toBe('false')
   enter(input(), 'a'.repeat(268))
   expect(section.querySelector('.review-length [aria-hidden="true"]')?.textContent).toBe('12')
@@ -865,6 +874,7 @@ it('lets touch users enter newlines and send messages with the icon button', asy
   const { saveReview } = await setup('member')
   act(() => card().click())
   const input = dialog().querySelector<HTMLTextAreaElement>('.review-composer textarea')!
+  expect(dialog().querySelector('.review-question')).toBeNull()
   act(() => { input.value = 'Hello'; input.dispatchEvent(new InputEvent('input', { bubbles: true })) })
   const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
   act(() => { input.dispatchEvent(enter) })
@@ -875,7 +885,9 @@ it('lets touch users enter newlines and send messages with the icon button', asy
   expect(saveReview).toHaveBeenCalledExactlyOnceWith(PROJECT_ID, 'Hello\nWorld', undefined)
 })
 
-it('shows only existing messages to public visitors, with no empty state or membership hint', async () => {
+it('shows the author question to public visitors only when there are existing messages', async () => {
+  const reviewQuestion = 'What worked?'
+  projects = new Map([[PROJECT_ID, { ...project, reviewQuestion }]])
   const { setReviews } = await setup()
   act(() => card().click())
   expect(dialog().querySelector('.project-reviews')).toBeNull()
@@ -883,6 +895,9 @@ it('shows only existing messages to public visitors, with no empty state or memb
   setReviews([review])
   const section = dialog().querySelector('.project-reviews')!
   expect(section.querySelector('h2.sr-only')?.textContent).toBe('Messages')
+  const question = section.querySelector('.review-question')!
+  expect(question.textContent).toContain(reviewQuestion)
+  expect(question.nextElementSibling).toBe(section.querySelector('.review-list'))
   expect(section.querySelector('.review-text')?.textContent).toBe('Nice!')
   expect(section.querySelector('.review-composer, .review-controls, .info-hint, h2:not(.sr-only)')).toBeNull()
 })
