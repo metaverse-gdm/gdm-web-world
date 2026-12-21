@@ -169,7 +169,9 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     refresh()
   })
   let network: NetworkView = { status: 'joined', peers: 0 }
+  let pendingRequests: unknown[] = []
   const runtime = {
+    getRequests: () => pendingRequests,
     identity: { did: id },
     getSelf: () => ({ id }),
     vrm: { own: () => undefined },
@@ -222,6 +224,10 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     deleteReview,
     setReviews(next: ReviewRecord[], id = PROJECT_ID) {
       reviews.set(id, next)
+      act(() => refresh())
+    },
+    setRequests(next: unknown[]) {
+      pendingRequests = next
       act(() => refresh())
     },
     setNetwork(next: NetworkView) {
@@ -1958,6 +1964,34 @@ it('links a grouped project to its group page and lets an invitee join from ther
   const join = [...panel.querySelectorAll('button')].find(button => button.textContent === 'Join')!
   await act(async () => join.click())
   expect(setGroupMembership).toHaveBeenCalledWith(GROUP_ID, true)
+})
+
+it('marks the admin menu while approval requests are pending and clears it once handled', async () => {
+  const { setRequests } = await setup('admin')
+  const trigger = accountButton()
+  expect(trigger.querySelector('.nav-dot')).toBeNull()
+  expect(trigger.getAttribute('aria-label')).toBe('Account menu')
+  setRequests([{ signature: 'dummy-request' }, { signature: 'dummy-request-2' }])
+  expect(trigger.querySelector('.nav-dot')).not.toBeNull()
+  expect(trigger.getAttribute('aria-label')).toBe('Account menu · 2 pending requests')
+  openAccountMenu()
+  const admin = accountMenu().querySelector<HTMLAnchorElement>('a[href="#/admin"]')!
+  expect(admin.querySelector('.nav-dot')).not.toBeNull()
+  expect(admin.getAttribute('aria-label')).toBe('Manage approvals · 2 pending requests')
+  setRequests([])
+  expect(trigger.querySelector('.nav-dot')).toBeNull()
+  expect(admin.querySelector('.nav-dot')).toBeNull()
+  expect(admin.getAttribute('aria-label')).toBe('Manage approvals')
+})
+
+it.each(['member', 'public'] as const)('never shows pending approval requests to a %s viewer', async viewer => {
+  const { setRequests } = await setup(viewer)
+  setRequests([{ signature: 'dummy-request' }])
+  expect(accountButton().querySelector('.nav-dot')).toBeNull()
+  expect(accountButton().getAttribute('aria-label')).toBe('Account menu')
+  openAccountMenu()
+  expect(accountMenu().querySelector('a[href="#/admin"]')).toBeNull()
+  expect(accountMenu().querySelector('.nav-dot')).toBeNull()
 })
 
 it('hides pending invitations from other viewers and shows a missing group', async () => {

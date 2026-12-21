@@ -76,7 +76,11 @@ function Header({ runtime, page, lang, setLang, sound }: {
   const menuRoot = useRef<HTMLDivElement>(null)
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const menuPanel = useRef<HTMLDivElement>(null)
-  const menuLabel = invitations ? `${t.accountMenu} · ${t.groups.invitations} ${invitations}` : t.accountMenu
+  // Only admins see the approval queue; getRequests() is also empty for everyone else.
+  const pendingRequests = role === 'admin' && runtime ? runtime.getRequests().length : 0
+  const adminLabel = pendingRequests ? `${t.admin} · ${t.pendingRequests(pendingRequests)}` : t.admin
+  const menuLabel = [t.accountMenu, invitations && `${t.groups.invitations} ${invitations}`,
+    pendingRequests && t.pendingRequests(pendingRequests)].filter(Boolean).join(' · ')
   useLayoutEffect(() => {
     if (!menuOpen) return
     menuPanel.current?.querySelector<HTMLElement>('a, button')?.focus({ preventScroll: true })
@@ -126,7 +130,7 @@ function Header({ runtime, page, lang, setLang, sound }: {
               menuTrigger.current?.focus({ preventScroll: true })
               setMenuOpen(!menuOpen)
             }}>
-            <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} />{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}
+            <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} />{(invitations > 0 || pendingRequests > 0) && <span class="nav-dot" aria-hidden="true" />}
           </button>
           <div ref={menuPanel} id={menuId} class="header-menu" hidden={!menuOpen}>
             {self && <div class="header-menu-profile">
@@ -154,8 +158,8 @@ function Header({ runtime, page, lang, setLang, sound }: {
             <nav class="header-menu-links" aria-label={t.navigation}>
               <a class="header-menu-action nav-groups" href="#/groups" aria-current={page.startsWith('group') ? 'page' : undefined}
                 aria-label={groupsLabel} onClick={closeForNavigation}><Icon name="users" />{t.groups.title}{invitations > 0 && <span class="nav-dot" aria-hidden="true" />}</a>
-              {role === 'admin' && <a class="header-menu-action" href="#/admin" aria-current={page === 'admin' ? 'page' : undefined}
-                onClick={closeForNavigation}><Icon name="shield" />{t.admin}</a>}
+              {role === 'admin' && <a class="header-menu-action nav-admin" href="#/admin" aria-current={page === 'admin' ? 'page' : undefined}
+                aria-label={adminLabel} onClick={closeForNavigation}><Icon name="shield" />{t.admin}{pendingRequests > 0 && <span class="nav-dot" aria-hidden="true" />}</a>}
               <a class="header-menu-action" href="#/settings" aria-current={page === 'settings' ? 'page' : undefined}
                 onClick={closeForNavigation}><Icon name="settings" />{t.settings}</a>
             </nav>
