@@ -3,6 +3,7 @@ import { flushSync } from 'preact/compat'
 import type { TargetedMouseEvent } from 'preact'
 import { bounded, LIMITS, validDid, validId } from '../lib/wires'
 import { tagText } from '../lib/tags'
+import { developersPageEnabled } from '../config'
 
 export function readRoute(hash: string) {
   if (!hash || hash === '#/' || hash === '#') return { page: 'garden' } as const
@@ -18,7 +19,7 @@ export function readRoute(hash: string) {
   if (hash === '#/new') return { page: 'new' } as const
   if (hash === '#/admin') return { page: 'admin' } as const
   if (hash === '#/settings') return { page: 'settings' } as const
-  if (hash === '#/developers') return { page: 'developers' } as const
+  if (hash === '#/developers' && developersPageEnabled()) return { page: 'developers' } as const
   if (hash === '#/groups') return { page: 'groups' } as const
   if (hash === '#/g/new') return { page: 'group-new' } as const
   const group = /^#\/g\/([^/]+)(\/edit)?$/.exec(hash)

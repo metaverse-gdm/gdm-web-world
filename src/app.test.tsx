@@ -106,6 +106,7 @@ afterEach(() => {
   localStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public',
@@ -462,7 +463,16 @@ it.each([
   expect(host.querySelector('.loading')).toBeNull()
 })
 
+it('hides the developers page unless VITE_DEVELOPERS_PAGE is on', async () => {
+  history.replaceState(null, '', '#/developers')
+  await setup()
+
+  expect(host.querySelector('a[href="#/developers"]')).toBeNull()
+  expect(host.querySelector('main')?.textContent).not.toContain('What you can do with mistseed')
+})
+
 it('opens the developers page from the Garden footer and keeps the guide off Garden and HOME', async () => {
+  vi.stubEnv('VITE_DEVELOPERS_PAGE', 'on')
   history.replaceState(null, '', '#/')
   await setup()
 
@@ -487,6 +497,7 @@ it('opens the developers page from the Garden footer and keeps the guide off Gar
 })
 
 it('renders the developers page while the runtime is still starting', async () => {
+  vi.stubEnv('VITE_DEVELOPERS_PAGE', 'on')
   history.replaceState(null, '', '#/developers')
   vi.mocked(createRuntime).mockImplementationOnce(() => new Promise(() => {}))
   await act(async () => render(<App />, host))

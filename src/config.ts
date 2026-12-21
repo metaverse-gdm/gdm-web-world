@@ -1,6 +1,9 @@
 import { isEd25519DidKey } from './crypto/didIdentity'
 
 export const APP_ID = 'gdm-world'
+// The developers page (#/developers) stays hidden until escrow save/restore is confirmed against a real mistl daemon.
+// Set VITE_DEVELOPERS_PAGE=on to show it. See docs/developers-page.md.
+export const developersPageEnabled = () => import.meta.env.VITE_DEVELOPERS_PAGE === 'on'
 export const GLOBAL_ROOM_ID = 'gdm-world-global'
 export const CATALOG_SCOPE_ID = 'gdm-world-catalog-0173ebadfb432886a12466acc316b3139b825c29'
 

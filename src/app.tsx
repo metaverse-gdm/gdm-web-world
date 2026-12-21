@@ -30,6 +30,7 @@ import { ApprovalPrompt, ProjectForm } from './components/ProjectForm'
 import { AdminPage } from './components/Admin'
 import { SettingsPage } from './components/Settings'
 import { DevelopersPage } from './components/DevelopersPage'
+import { developersPageEnabled } from './config'
 import { McpWriteDialog } from './components/McpWriteDialog'
 import { Icon } from './components/Icon'
 import { SoundToggle } from './components/SoundToggle'
@@ -355,7 +356,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       <span>© GDM World</span>
       <ul class="footer-links">
         {canRequest && route.page !== 'new' && <li><a href="#/new">{t.requestAccess}</a></li>}
-        <li><a href="#/developers" aria-current={route.page === 'developers' ? 'page' : undefined}>{t.developers.title}</a></li>
+        {developersPageEnabled() && <li><a href="#/developers" aria-current={route.page === 'developers' ? 'page' : undefined}>{t.developers.title}</a></li>}
         <li><a href="https://github.com/metaverse-gdm/gdm-web-world" target="_blank" rel="noopener noreferrer">GitHub<span class="sr-only">{t.opensInNewTab}</span></a></li>
       </ul>
     </footer>}

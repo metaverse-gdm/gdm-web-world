@@ -1,6 +1,6 @@
 # 開発者の方へ
 
-対象画面は `#/developers`。フッターの「開発者の方へ」から開きます。[DevelopersPage.tsx](../src/components/DevelopersPage.tsx) が表示を担当し、[i18n.ts](../src/i18n.ts) に日本語・英語・簡体字中国語の案内を収録しています。
+対象画面は `#/developers`。フッターの「開発者の方へ」から開きます。公開までは既定で非表示で、ビルド時に `VITE_DEVELOPERS_PAGE=on` を設定したときだけリンクと画面が有効になります（[config.ts](../src/config.ts)）。[DevelopersPage.tsx](../src/components/DevelopersPage.tsx) が表示を担当し、[i18n.ts](../src/i18n.ts) に日本語・英語・簡体字中国語の案内を収録しています。
 
 ## 説明の根拠
 
@@ -11,4 +11,4 @@
 
 ## 公開日
 
-公開日: 2026-12-21 に develop へ実装。実際の mistl デーモンでの保存・復元の確認後に main へ反映して公開する（未確認の間は保留）
+公開日: 2026-12-21 に develop へ実装。実際の mistl デーモンでの保存・復元の確認後に main へ反映して公開する（未確認の間は保留）。2026-12-21 に、ほかの変更を main へ出すため、既定で非表示にする切り替えを追加した。公開時は既定を有効に変えるか、本番ビルドで `VITE_DEVELOPERS_PAGE=on` を設定する
