@@ -1,6 +1,6 @@
 // Copied from tik-choco/tc-home src/utils/appGuide.ts @ aae306f (12/11 Discover guides).
 // Keep in sync with tc-home until the guides move into tc-registry.
-// Changed here since: the AI split (withoutAi / withAi) and the TC Meeting, TC Translate and TC Presenter levels.
+// Changed here since: the AI split (withoutAi / withAi) and the TC Meeting, TC Translate, TC Presenter and TC Lingo levels.
 import { normalizeUrlKey } from './homeUrl';
 
 // Goals a visitor can pick from in Discover, in display order.
@@ -12,7 +12,8 @@ export type Purpose = (typeof PURPOSES)[number];
 // - none: no feature needs one.
 // - optional: at least one feature can be used for real, on the visitor's own
 //   input, without one. Each entry lists which features do and do not need it.
-// - required: the app's main purpose needs one. A bundled sample does not count.
+//   This holds even when the app's main purpose needs AI; withAi then says so.
+// - required: nothing beyond a bundled sample can be used without one.
 export const AI_NEEDS = ['none', 'optional', 'required'] as const;
 export type AiNeed = (typeof AI_NEEDS)[number];
 
@@ -103,16 +104,19 @@ const GUIDES: Record<string, AppGuide> = {
   },
   'https://tik-choco.github.io/tc-lingo/': {
     purposes: ['learning'],
-    ai: 'required',
+    ai: 'optional',
+    withoutAi: { en: 'Add word cards by hand and review them', ja: '単語カードの手動登録と復習', zh: '手动添加单词卡片并复习' },
+    withAi: { en: 'Main practice: writing corrections, reading passages and conversation', ja: '主な練習機能（作文の添削、読解文の生成、会話）', zh: '主要练习功能（作文批改、生成阅读文章、会话）' },
+    withoutAiUrl: 'https://tik-choco.github.io/tc-lingo/#/cards',
     description: {
       en: 'Language practice: write in your own words, get AI corrections, and try the same prompt again.',
       ja: '語学学習アプリ。自分の言葉で書き、AI に添削してもらい、同じ問いに再挑戦します。',
       zh: '语言练习：用自己的话写作，由 AI 批改，再次挑战同一题目。',
     },
     firstRun: {
-      en: 'See a sample correction first — no setup needed.',
-      ja: '設定なしで添削例を先に見られます。',
-      zh: '无需设置即可先查看批改示例。',
+      en: 'Before setting up AI, add and review word cards, or see a sample correction.',
+      ja: 'AI 設定の前に、単語カードの登録と復習や、添削例の閲覧ができます。',
+      zh: '设置 AI 之前，可以先添加并复习单词卡片，或查看批改示例。',
     },
   },
   'https://tik-choco.github.io/tc-translate/': {

@@ -189,7 +189,7 @@ it('creates, opens, renames and deletes a folder, moving shortcuts both ways', (
   click('.home-folder')
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   expect(find('.home-folder-panel .home-letter').textContent).toBe('C')
-  expect(find('[data-ai="optional"]').title).toBe('Only some features need AI')
+  expect(find('[data-ai="optional"]').title).toBe('Some features need AI')
   expect(find('[data-item] a').title).toContain('chat')
   click('[aria-label="Close folder"]')
   expect(document.activeElement).toBe(trigger)
@@ -241,7 +241,6 @@ it('mixes TC apps with visible creator works and saves a launcher that also work
   const gdm = find(`[data-project="${work.projectId}"]`)
   expect(gdm.querySelector('[data-ai]')).toBeNull()
   expect(gdm.querySelector('a')!.getAttribute('href')).toBe(`#/p/${work.projectId}`)
-  expect(find('[data-work$="/tc-lingo"] [data-ai="required"]').textContent).toBe('Main features need AI')
   expect(find('[data-work$="/tc-books"] [data-ai="none"]').textContent).toBe('No AI needed')
   click('button[aria-label="Add to HOME: AAA world"]')
   expect(homeStore.get().items).toMatchObject([{ workId: work.projectId, url: 'https://play.example/', title: 'AAA world' }])
@@ -292,12 +291,15 @@ it('keeps apps with features that work without AI and says which features need i
   expect(host.querySelector('.works-hint')).toBeNull()
   click('.works-no-ai')
   expect(find('.works-hint').textContent).toContain('Each card shows which features need AI')
-  expect(discovered()).toEqual(expect.arrayContaining(['TC Meeting', 'TC Translate', 'TC Presenter', 'TC Books']))
-  // Its main loop is AI correction, and a work without AI information is not claimed to work without it.
-  expect(discovered()).not.toContain('TC Lingo')
+  expect(discovered()).toEqual(expect.arrayContaining(['TC Meeting', 'TC Translate', 'TC Presenter', 'TC Lingo', 'TC Books']))
+  // A work without AI information is not claimed to work without it.
   expect(discovered()).not.toContain('AAA world')
   const lines = (app: string) => [...host.querySelectorAll(`[data-work$="/${app}"] .works-ai div`)].map(line => line.textContent)
   expect(lines('tc-meeting')).toEqual(['Without AIRecord and play back the audio', 'Needs AITranscription and minutes'])
+  // Adding and reviewing cards needs no AI, but the card still says that the main practice does.
+  expect(lines('tc-lingo')).toEqual(['Without AIAdd word cards by hand and review them  (opens in a new tab)',
+    'Needs AIMain practice: writing corrections, reading passages and conversation'])
+  expect(find('[data-work$="/tc-lingo"] .works-ai a').getAttribute('href')).toBe('https://tik-choco.github.io/tc-lingo/#/cards')
   expect(find('[data-work$="/tc-translate"] .works-ai a').getAttribute('href')).toBe('https://tik-choco.github.io/tc-translate/#kanji')
   type('input[type="search"]', 'kanji')
   expect(discovered()).toEqual(['TC Translate'])
