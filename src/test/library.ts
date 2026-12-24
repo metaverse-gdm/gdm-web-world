@@ -49,7 +49,7 @@ export async function libraryWorld() {
       libraryAgent: createLibraryAgent({ library, catalog: () => catalog, selfId: () => identity.did, learned: libraryLocal.learned, changed: emit }),
       presence: { setPlaying }, trackProject,
       preferences: { get: () => ({ mcpEnabled: { value: mcpEnabled } }), setMcpEnabled(value: boolean) { mcpEnabled = value; emit() } },
-      mcp: { get: () => ({ state: !mcpEnabled ? 'disabled' : paired ? 'connected' : 'unpaired', ready: mcpEnabled, busy: false, ...(paired && { fingerprint: 'dummy' }) }), pair, unpair },
+      mcp: { get: () => ({ state: !mcpEnabled ? 'disabled' : paired ? 'connected' : 'unpaired', ready: mcpEnabled, busy: false, operationError: false, stalled: false, ...(paired && { fingerprint: 'dummy' }) }), pair, unpair },
     }
     return { did: identity.did, runtime: runtime as unknown as Runtime, setPlaying, trackProject, pair, unpair }
   }

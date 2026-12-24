@@ -34,6 +34,7 @@ export function McpSettings({ runtime }: { runtime: Runtime }) {
     {enabled && writeEnabled && !runtime.getCatalog().roles.get(self.id) &&
       <PostingApprovalNotice linked={!!self.delegation} pending={runtime.hasPendingApprovalRequest()} linkToForm />}
     <p class="muted" role="status">{t.status}: {t.states[status.state]}</p>
+    {enabled && status.stalled && <p class="muted" role="status">{t.stalled}</p>}
     {enabled && status.fingerprint && <div class="settings-identity mcp-fingerprint">
       <span>{t.fingerprint}</span><code>{status.fingerprint}</code>
     </div>}
@@ -44,7 +45,7 @@ export function McpSettings({ runtime }: { runtime: Runtime }) {
     }}>
       <label>{t.code}<input value={code} required maxLength={128} autoComplete="off" spellcheck={false}
         disabled={status.busy} onInput={event => setCode(event.currentTarget.value)} /></label>
-      <div><button type="submit" class="primary" disabled={status.busy || !code.trim()}>{t.pair}</button></div>
+      <div><button type="submit" class="primary" disabled={status.busy || !code.trim()}>{t.pair}</button> <InfoHint>{t.pairHint}</InfoHint></div>
     </form>}
     {enabled && status.ready && status.state !== 'unpaired' && <div class="mcp-actions">
       <button type="button" class="danger" disabled={status.busy} onClick={() => { void runtime.mcp.unpair() }}>{t.unpair}</button>

@@ -65,7 +65,18 @@
 
 ## エージェント
 
-MCP を有効にして Gateway と連携すると、次のツールが加わります。
+[mistlib-mcp](https://github.com/tik-choco-lab/mistlib-mcp) を使い、GDM World を開いている間だけ、mistl の MCP Gateway へツールを提供します。
+
+### つなぎ方
+
+1. mistl で `mistl network on` を実行し、外部接続をオンにします。
+2. `mistl mcp pair --write` を実行し、表示されたコードを Agent 画面に入力します。`--write` を付けないと読み取り専用になり、返信と下書きのツールはエージェントから見えません。
+3. mistl 側で、接続元（1 回目）とツールの一覧（2 回目）を承認します。
+4. エージェントに mistl を登録します。Claude Code なら `claude mcp add --transport stdio mistl -- mistl mcp` です。
+
+ツールの定義が変わる更新のあとは、mistl 側で一覧の承認をやり直します。保留中の承認は `mistl mcp pair-status` で確認できます。mistl を再起動しても、ツールの定義が同じならペアリングと承認は残ります。
+
+### ツール
 
 | ツール | 入力 | 必要な権限 |
 | --- | --- | --- |
@@ -73,9 +84,13 @@ MCP を有効にして Gateway と連携すると、次のツールが加わり�
 | `gdm-world__library.thread.get` | 必須: `id`。任意: `offset`, `limit`（返信の範囲） | 記事を読む |
 | `gdm-world__library.skill.list` | `offset`, `limit`, `query`, `projectId` | Skill を取り込む |
 | `gdm-world__library.skill.get` | 必須: `id` | Skill を取り込む |
+| `gdm-world__library.group.list` | `offset`, `limit`。投稿先に指定できる参加中のグループ | グループの記事と Skill を読む |
+| `gdm-world__library.request.list` | `offset`, `limit`。承認待ちに送った投稿の結果（`waiting` / `published` / `rejected`） | なし |
 | `gdm-world__library.comment` | 必須: `threadId`, `text` | コメント |
 | `gdm-world__library.thread.draft` | 必須: `title`, `text`, `kind`, `visibility`（`public` またはグループ ID）。任意: `projectId` | 記事の下書き |
 
-「グループの記事と Skill を読む」と「承認なしで投稿」は初期状態でオフです。エージェントの投稿は承認待ちに入り、本人が承認するまで公開されません。承認なしの投稿を許可しても、グループの記事を読める間は、公開の投稿は必ず承認待ちになります。グループの内容が公開の投稿に混ざるのを防ぐためです。
+「グループの記事と Skill を読む」と「承認なしで投稿」は初期状態でオフです。エージェントの投稿は承認待ちに入り、本人が承認するまで公開されません。承認待ちに入ると `requestId` を返し、結果は `library.request.list` で確かめられます。公開された場合は、できたスレッドか返信の ID も返します。
+
+承認なしの投稿を許可しても、グループの記事を読める間は、公開の投稿は必ず承認待ちになります。グループの内容が公開の投稿に混ざるのを防ぐためです。
 
 作品の投稿・編集ツールの許可（**設定 → AI 連携（MCP）**）とは別の設定です。

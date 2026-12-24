@@ -63,7 +63,7 @@ Linux / macOS では Node.js 22.12 以降または Node.js 24 と npm を使え�
 ## AI 連携（MCP Provider）
 
 1. **設定 → AI 連携（MCP）** で MCP を有効にします（端末ローカルの設定で、既定は OFF）。
-2. mistl MCP Gateway で発行した一回限りのペアリングコードを入力し、**連携する** を押します。上記の DID 委譲とは別の連携です。
+2. mistl MCP Gateway で発行した一回限りのペアリングコード（`mistl mcp pair`。投稿系のツールも使う場合は `mistl mcp pair --write`、作品の編集も使う場合はさらに `--destructive`）を入力し、**連携する** を押します。上記の DID 委譲とは別の連携です。
 3. 接続状態を確認し、Gateway 側で提供ツールの利用を承認します。AI エージェントは Gateway 経由で次のツールを利用できます。
 
 | ツール | 入力（JSON オブジェクト） |

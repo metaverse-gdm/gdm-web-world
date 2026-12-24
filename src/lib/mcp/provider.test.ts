@@ -4,7 +4,7 @@ import { createProvider, fromSharedNodeScope } from '@tik-choco/mistlib-mcp'
 import { deriveCatalog } from '../catalogStore'
 import { createLocalPreferences } from '../localPreferences'
 import { createMistNode } from '../mistClient'
-import { createMcpController } from './provider'
+import { CONNECTION_HINT_MS, createMcpController } from './provider'
 
 vi.mock('@tik-choco/mistlib-mcp', () => ({ createProvider: vi.fn(), fromSharedNodeScope: vi.fn() }))
 vi.mock('../mistClient', () => ({ localNodeId: () => 'shared-node', createMistNode: vi.fn() }))
@@ -189,4 +189,27 @@ it('registers write tools only with permission, and removes them on local or cro
   expect(provider.registerTool).toHaveBeenCalledTimes(8)
   preferences.setMcpWriteEnabled(false)
   expect(remove).toHaveBeenCalledTimes(4)
+})
+
+it('notices when a paired mistl stays out of reach, through retries, until it connects', async () => {
+  const preferences = createLocalPreferences()
+  const fingerprint = 'a'.repeat(64)
+  const provider = fakeProvider({ state: 'connecting', fingerprint })
+  vi.mocked(createProvider).mockReturnValueOnce(provider)
+  const app = create(preferences)
+  preferences.setMcpEnabled(true)
+  await vi.waitFor(() => expect(app.get().ready).toBe(true), { timeout: 5000 })
+  provider.change({ state: 'connected', fingerprint })
+  vi.useFakeTimers()
+  try {
+    provider.change({ state: 'connecting', fingerprint })
+    vi.advanceTimersByTime(CONNECTION_HINT_MS / 2)
+    provider.change({ state: 'error', fingerprint })
+    provider.change({ state: 'connecting', fingerprint })
+    expect(app.get().stalled).toBe(false)
+    vi.advanceTimersByTime(CONNECTION_HINT_MS / 2)
+    expect(app.get().stalled).toBe(true)
+    provider.change({ state: 'connected', fingerprint })
+    expect(app.get().stalled).toBe(false)
+  } finally { vi.useRealTimers() }
 })

@@ -35,7 +35,8 @@ function Connection({ runtime }: { runtime: Runtime }) {
     {canPair && <form onSubmit={event => { event.preventDefault(); void runtime.mcp.pair(code); setCode('') }}>
       <input aria-label={m.code} placeholder={m.code} value={code} required maxLength={128} autoComplete="off" spellcheck={false} disabled={status.busy}
         onInput={event => setCode(event.currentTarget.value)} />
-      <button type="submit" class="library-blue" disabled={status.busy || !code.trim()}>{m.pair}</button></form>}
+      <button type="submit" class="library-blue" disabled={status.busy || !code.trim()}>{m.pair}</button><InfoHint>{m.pairHint}</InfoHint></form>}
+    {status.stalled && <p class="library-none" role="status">{m.stalled}</p>}
     {enabled && status.ready && status.state !== 'unpaired' && <button type="button" class="library-unpair" disabled={status.busy} onClick={() => void runtime.mcp.unpair()}>{m.unpair}</button>}
     <ErrorText message={!enabled ? '' : status.operationError ? m.operationError : !status.ready && status.state === 'error' ? m.startError : ''} />
   </section>
