@@ -2,6 +2,8 @@ import { createContext } from 'preact'
 import { useContext } from 'preact/hooks'
 import { isLanguage } from './lib/languages'
 import type { Language } from './lib/languages'
+import { libraryMessages } from './i18n/library'
+import { libraryMakeMessages } from './i18n/libraryMake'
 
 export { languages } from './lib/languages'
 export type { Language } from './lib/languages'
@@ -13,6 +15,8 @@ export const LanguageContext = createContext<Language>('ja')
 const languageKey = 'gdm-world:language'
 
 const ja = {
+  library: libraryMessages.ja,
+  libraryMake: libraryMakeMessages.ja,
   vrm: {
     settings: 'VRMアバター',
     choose: 'モデルを選ぶ',
@@ -609,6 +613,8 @@ const ja = {
 }
 
 const en: typeof ja = {
+  library: libraryMessages.en,
+  libraryMake: libraryMakeMessages.en,
   vrm: {
     settings: 'VRM avatar',
     choose: 'Choose model',
@@ -1206,6 +1212,8 @@ const en: typeof ja = {
 }
 
 const zh: typeof ja = {
+  library: libraryMessages.zh,
+  libraryMake: libraryMakeMessages.zh,
   vrm: {
     settings: 'VRM 头像',
     choose: '选择模型',
@@ -1804,6 +1812,15 @@ const zh: typeof ja = {
 export const messages: Record<Language, typeof ja> = { ja, en, zh }
 
 const actionErrors = new Map<string, Record<Exclude<Language, 'ja'>, string>>([
+  ['参加しているグループを選んでください。', { en: 'Choose a group you belong to.', zh: '请选择您已加入的小组。' }],
+  ['このスレッドは見つかりません。', { en: 'This thread could not be found.', zh: '找不到此帖子。' }],
+  ['この Skill は見つかりません。', { en: 'This skill could not be found.', zh: '找不到此 Skill。' }],
+  ['この書き込みを削除できません。', { en: 'You cannot delete this post.', zh: '无法删除此内容。' }],
+  ['SKILL.md が入った ZIP を選んでください。', { en: 'Choose a ZIP that contains SKILL.md with a valid name.', zh: '请选择包含有效 SKILL.md 的 ZIP。' }],
+  ['Skill の ZIP が大きすぎます。', { en: 'The skill ZIP is too large.', zh: 'Skill 的 ZIP 太大。' }],
+  ['グループ限定の記事から作った Skill は、同じグループだけに公開できます。', { en: 'A skill made from a group-only thread can only be shared with that group.', zh: '由小组限定帖子制作的 Skill 只能分享给同一小组。' }],
+  ['Skill が更新されました。もう一度お試しください。', { en: 'The skill was updated. Try again.', zh: 'Skill 已更新，请重试。' }],
+  ['Skill のファイルを確認できませんでした。', { en: 'The skill file could not be verified.', zh: '无法验证 Skill 文件。' }],
   [ja.standin.noteUnavailable, { en: en.standin.noteUnavailable, zh: zh.standin.noteUnavailable }],
   [ja.standin.noteDeleteFailed, { en: en.standin.noteDeleteFailed, zh: zh.standin.noteDeleteFailed }],
   [ja.aiInvalidOutput, { en: en.aiInvalidOutput, zh: zh.aiInvalidOutput }],

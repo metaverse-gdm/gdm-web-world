@@ -6,6 +6,8 @@ import { deriveCatalog } from '../catalogStore'
 import type { Catalog } from '../catalogStore'
 import { coverFor } from '../cover'
 import { imageStored, wasFetched } from '../imageBlobs'
+import { SKILL_BLOB_NAME } from '../library/runtime'
+import { isSkillFile } from '../library/seal'
 import { isPinnedBlob } from '../mistClient'
 import { imageType, MEDIA_BYTES } from '../thumbnails'
 import { isObject } from '../wires'
@@ -15,21 +17,25 @@ import type { VaultCatalogSnapshot } from './catalogAdapter'
 
 const KEY = 'gdm-world:vault-images:v1'
 export const IMAGE_BLOB_NAMES = ['gdm-world-thumbnail', 'gdm-world-media', 'tc-profile-image']
+/** Everything the shared vault keeps next to the records: published images and skill files. */
+const SHARED_BLOB_NAMES = [...IMAGE_BLOB_NAMES, SKILL_BLOB_NAME]
 export const isStoredImage = (bytes: Uint8Array) => bytes.byteLength <= MEDIA_BYTES && !!imageType(bytes)
 
-type ImageCatalog = Pick<Catalog, 'projects' | 'profiles' | 'groups'> & { sharedImages: Iterable<unknown> }
+type ImageCatalog = Pick<Catalog, 'projects' | 'profiles' | 'groups' | 'library'> & { sharedImages: Iterable<unknown> }
 
 const projectImages = (project: ProjectRecord) => [coverFor(project).cid, project.thumbnailCid,
   ...(project.media ?? []).flatMap(item => 'cid' in item ? [item.thumb, item.cid] : [])]
 
-/** Every image the published catalog refers to, with the ones seen first at the front. */
-function publishedImages({ projects, profiles, groups, sharedImages }: ImageCatalog): string[] {
+/** Every image and skill file the published catalog refers to, with the ones seen first at the front. */
+function publishedImages({ projects, profiles, groups, library, sharedImages }: ImageCatalog): string[] {
   return [...new Set([
     ...[...projects.values()].map(project => coverFor(project).cid),
     ...sharedImages,
     ...[...profiles.values()].map(profile => profile.avatarCid),
     ...[...groups.values()].map(group => group.record.avatarCid),
     ...[...projects.values()].flatMap(projectImages),
+    // Files of group-only skills are encrypted, so the public vault can keep them too.
+    ...[...library?.skills.values() ?? []].map(skill => skill.file),
   ])].filter(isBlobCid)
 }
 
@@ -64,7 +70,8 @@ function withheldImages(projects: Iterable<ProjectRecord>, settings: AdultSettin
  * everyone else as soon as that browser closes.
  */
 export function createCatalogImages(options: { catalog(): Catalog; foundUploads(): void }) {
-  const copies = createBlobCopies({ key: KEY, names: IMAGE_BLOB_NAMES, accepts: isStoredImage })
+  const copies = createBlobCopies({ key: KEY, names: SHARED_BLOB_NAMES,
+    accepts: bytes => isStoredImage(bytes) || bytes.byteLength <= MEDIA_BYTES && isSkillFile(bytes) })
   const uploads = new Set<string>()
   const checked = new Set<string>()
   let current: string[] = []

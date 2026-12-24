@@ -16,6 +16,7 @@ export const LIMITS = {
   displayName: 48, bio: 1000, request: 600, note: 240, wireBytes: 63 * 1024, recordBytes: 56 * 1024, syncKeys: 128, syncRecords: 64,
   statsProjects: 200, statsBytes: 10 * 1024, groupName: 48, groupMembers: 50, media: 12, review: 280, reviewQuestion: 120,
   highlights: 8, highlight: 40, profileLinks: 8, profileLinkLabel: 32, statusText: 24, statusPreset: 32,
+  threadText: 8000, replyText: 2000, replyRefs: 20, skillName: 64, skillDescription: 1024, skillBytes: 440 * 1024, sealed: 48 * 1024, grantWraps: 128,
   standinPersona: 400, standinPackLines: 12, standinPackLine: 120, standinNote: 200, standinNotes: 50,
 } as const
 export const REQUEST_INTERVAL_MS = 60_000
@@ -114,7 +115,40 @@ export type PresencePayload = { type: 'gdmw:presence'; activity: string; since: 
 type AvatarRights = { type: 'gdmw:avatar-rights'; peerId: string; sentAt: number; sha256?: string; cleared?: true; standinVrm: boolean; attested: boolean }
 type AvatarBlock = { type: 'gdmw:avatar-block'; sha256?: string; cid?: string; reason?: string; blockedAt: number }
 
-export type CatalogPayload = ProjectUpsert | ProjectDelete | Approval | Revocation | Profile
+export const threadKinds = ['guide', 'question', 'chat'] as const
+export type ThreadKind = typeof threadKinds[number]
+export type ThreadBody = { kind: ThreadKind; title: string; text: string; projectId?: string; agent?: true }
+/** `refs` binds each `>>n` in the text to the reply the writer saw under that number (1 is the thread itself). */
+export type ReplyBody = { text: string; refs?: { n: number; id: string }[]; agent?: true }
+/** `key` opens the file of a group-only skill, and is itself only ever sent sealed. */
+export type SkillBody = {
+  name: string; description: string; version: string; sha256: string; size: number
+  projectId?: string; threadId?: string; key?: string
+}
+/** A body only current members of the group can open. See lib/library/seal.ts. */
+export type Sealed = { groupId: string; keyId: string; iv: string; data: string }
+type Scoped<Body> = { body: Body; sealed?: undefined } | { sealed: Sealed; body?: undefined }
+export type LibraryThread = { type: 'gdmw:library-thread'; threadId: string; createdAt: number } & Scoped<ThreadBody>
+export type LibraryReply = { type: 'gdmw:library-reply'; threadId: string; replyId: string; createdAt: number } & Scoped<ReplyBody>
+/** One version of a skill. `file` is the content ID of its (possibly encrypted) ZIP. */
+export type LibrarySkill = {
+  type: 'gdmw:library-skill'; skillId: string; file: string; createdAt: number; updatedAt: number; rev: number
+} & Scoped<SkillBody>
+export const libraryItems = ['thread', 'reply', 'skill'] as const
+export type LibraryItem = typeof libraryItems[number]
+export type LibraryDelete = { type: 'gdmw:library-delete'; item: LibraryItem; id: string; author: string; deletedAt: number }
+export const libraryMarks = ['vote', 'pin', 'download'] as const
+export type LibraryMarkName = typeof libraryMarks[number]
+export type LibraryMark = { type: 'gdmw:library-mark'; mark: LibraryMarkName; id: string; active: boolean; updatedAt: number }
+/** The X25519 public key of one device, which receives group keys. */
+export type LibraryKey = { type: 'gdmw:library-key'; key: string; updatedAt: number }
+/** Hands a group key to the devices of its members, encrypted for each of them. */
+export type LibraryGrant = {
+  type: 'gdmw:library-grant'; groupId: string; keyId: string; epk: string; wraps: { to: string; box: string }[]; createdAt: number
+}
+export type LibraryPayload = LibraryThread | LibraryReply | LibrarySkill | LibraryDelete | LibraryMark | LibraryKey | LibraryGrant
+
+export type CatalogPayload = LibraryPayload | ProjectUpsert | ProjectDelete | Approval | Revocation | Profile
   | GroupUpsert | GroupDelete | GroupMembership | Reaction | Review | ReviewDelete | Status | StandIn | StandInNote | StandInNoteDelete | AvatarBlock
 export type RequestPayload = ApprovalRequest | RequestReject
 export type WirePayload = CatalogPayload | RequestPayload | Stats | Digest | Want | SyncRecords | Config | PresencePayload | AvatarRights
@@ -145,6 +179,7 @@ export type StandInNoteDeleteRecord = Verified<StandInNoteDelete & Envelope>
 export type PresenceWire = Verified<PresencePayload & Envelope>
 export type AvatarRightsWire = Verified<AvatarRights & Envelope>
 export type AvatarBlockRecord = Verified<AvatarBlock & Envelope>
+export type LibraryRecord<T extends LibraryPayload = LibraryPayload> = Verified<T & Envelope>
 export const validSha256 = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -299,6 +334,42 @@ export function validGroupFields(value: Record<string, unknown>): boolean {
     && value.members.every(validDid) && new Set(value.members).size === value.members.length
 }
 
+const base64url = (value: unknown, max: number, min = 1): value is string =>
+  typeof value === 'string' && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value)
+const validKeyId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value)
+export const validVersion = (value: unknown): value is string =>
+  typeof value === 'string' && /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/.test(value)
+export const validSkillName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= LIMITS.skillName && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value)
+const optionalId = (value: unknown) => value === undefined || validId(value)
+const optionalAgent = (value: unknown) => value === undefined || value === true
+
+export function validThreadBody(value: unknown): value is ThreadBody {
+  return isObject(value) && hasOnly(value, ['kind', 'title', 'text', 'projectId', 'agent'])
+    && threadKinds.some(kind => kind === value.kind) && bounded(value.title, LIMITS.title)
+    && value.title.trim() === value.title && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value.title)
+    && bounded(value.text, LIMITS.threadText) && optionalId(value.projectId) && optionalAgent(value.agent)
+}
+export function validReplyBody(value: unknown): value is ReplyBody {
+  return isObject(value) && hasOnly(value, ['text', 'refs', 'agent']) && bounded(value.text, LIMITS.replyText)
+    && (value.refs === undefined || Array.isArray(value.refs) && value.refs.length > 0 && value.refs.length <= LIMITS.replyRefs
+      && value.refs.every(ref => isObject(ref) && hasOnly(ref, ['n', 'id']) && validInteger(ref.n, 1_000_000) && validId(ref.id)))
+    && optionalAgent(value.agent)
+}
+export function validSkillBody(value: unknown): value is SkillBody {
+  return isObject(value) && hasOnly(value, ['name', 'description', 'version', 'sha256', 'size', 'projectId', 'threadId', 'key'])
+    && validSkillName(value.name) && bounded(value.description, LIMITS.skillDescription, true) && validVersion(value.version)
+    && validSha256(value.sha256) && validInteger(value.size, LIMITS.skillBytes)
+    && optionalId(value.projectId) && optionalId(value.threadId) && (value.key === undefined || base64url(value.key, 43, 43))
+}
+/** Exactly one of a public body and a sealed one. */
+function validScope(value: Record<string, unknown>, validBody: (body: unknown) => boolean): boolean {
+  const { body, sealed } = value
+  if (sealed === undefined) return validBody(body)
+  return body === undefined && isObject(sealed) && hasOnly(sealed, ['groupId', 'keyId', 'iv', 'data'])
+    && validId(sealed.groupId) && validKeyId(sealed.keyId) && base64url(sealed.iv, 16, 16) && base64url(sealed.data, LIMITS.sealed)
+}
+
 const envelopeKeys = ['v', 'type', 'roomId', 'fromId', 'signature', 'delegation']
 const encoder = new TextEncoder()
 function validate(value: unknown, recordsOnly = false): value is Wire {
@@ -358,6 +429,31 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
     case 'gdmw:standin-note-delete':
       return fields('subject', 'noteSignature', 'deletedAt') && validDid(value.subject)
         && isSignature(value.noteSignature) && validDate(value.deletedAt)
+    case 'gdmw:library-thread':
+      return fields('threadId', 'createdAt', 'body', 'sealed') && validId(value.threadId) && validDate(value.createdAt)
+        && validScope(value, validThreadBody)
+    case 'gdmw:library-reply':
+      return fields('threadId', 'replyId', 'createdAt', 'body', 'sealed') && validId(value.threadId) && validId(value.replyId)
+        && validDate(value.createdAt) && validScope(value, validReplyBody)
+    case 'gdmw:library-skill':
+      return fields('skillId', 'file', 'createdAt', 'updatedAt', 'rev', 'body', 'sealed') && validId(value.skillId) && validCid(value.file)
+        && validDate(value.createdAt) && validDate(value.updatedAt) && value.updatedAt >= value.createdAt
+        && validInteger(value.rev, Number.MAX_SAFE_INTEGER)
+        // A file key next to a public body would only pretend to protect the file.
+        && validScope(value, body => validSkillBody(body) && body.key === undefined)
+    case 'gdmw:library-delete':
+      return fields('item', 'id', 'author', 'deletedAt') && libraryItems.some(item => item === value.item)
+        && validId(value.id) && validDid(value.author) && validDate(value.deletedAt)
+    case 'gdmw:library-mark':
+      return fields('mark', 'id', 'active', 'updatedAt') && libraryMarks.some(mark => mark === value.mark)
+        && validId(value.id) && typeof value.active === 'boolean' && validDate(value.updatedAt)
+    case 'gdmw:library-key':
+      return fields('key', 'updatedAt') && base64url(value.key, 43, 43) && validDate(value.updatedAt)
+    case 'gdmw:library-grant':
+      return fields('groupId', 'keyId', 'epk', 'wraps', 'createdAt') && validId(value.groupId) && validKeyId(value.keyId)
+        && base64url(value.epk, 43, 43) && validDate(value.createdAt)
+        && Array.isArray(value.wraps) && value.wraps.length > 0 && value.wraps.length <= LIMITS.grantWraps
+        && value.wraps.every(wrap => isObject(wrap) && hasOnly(wrap, ['to', 'box']) && validDid(wrap.to) && base64url(wrap.box, 64, 64))
     case 'gdmw:avatar-rights':
       return !recordsOnly && fields('peerId', 'sentAt', 'sha256', 'cleared', 'standinVrm', 'attested')
         && bounded(value.peerId, 128) && validDate(value.sentAt)
@@ -423,8 +519,15 @@ function signedTime(wire: Wire): number | undefined {
     case 'gdmw:reaction':
     case 'gdmw:review':
     case 'gdmw:standin':
+    case 'gdmw:library-skill':
+    case 'gdmw:library-mark':
+    case 'gdmw:library-key':
     case 'gdmw:group-membership': return wire.updatedAt
+    case 'gdmw:library-thread':
+    case 'gdmw:library-reply':
+    case 'gdmw:library-grant':
     case 'gdmw:standin-note': return wire.createdAt
+    case 'gdmw:library-delete':
     case 'gdmw:standin-note-delete':
     case 'gdmw:project-delete':
     case 'gdmw:review-delete':
@@ -476,12 +579,16 @@ export function readWire(value: unknown, now = Date.now()): Verified | undefined
 export function readRecord(value: unknown, now = Date.now()): VerifiedRecord | undefined {
   return readVerified(value, true, now) as VerifiedRecord | undefined
 }
+export function isLibrary(record: Wire): record is LibraryPayload & Envelope {
+  return record.type.startsWith('gdmw:library-')
+}
 export function isCatalog(record: Wire): record is CatalogPayload & Envelope {
   return record.type === 'gdmw:project-upsert' || record.type === 'gdmw:project-delete'
     || record.type === 'gdmw:approval' || record.type === 'gdmw:revocation' || record.type === 'gdmw:profile'
     || record.type === 'gdmw:group-upsert' || record.type === 'gdmw:group-delete' || record.type === 'gdmw:group-membership'
     || isReaction(record) || record.type === 'gdmw:status' || record.type === 'gdmw:standin'
     || record.type === 'gdmw:standin-note' || record.type === 'gdmw:standin-note-delete' || record.type === 'gdmw:avatar-block'
+    || isLibrary(record)
 }
 export function isReaction(record: Wire): record is (Reaction | Review | ReviewDelete) & Envelope {
   return record.type === 'gdmw:reaction' || record.type === 'gdmw:review' || record.type === 'gdmw:review-delete'

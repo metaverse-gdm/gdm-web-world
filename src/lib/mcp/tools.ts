@@ -34,7 +34,7 @@ const schema = (properties: JsonObject, required: string[] = []): JsonSchema => 
 const definition = (description: string, inputSchema: JsonSchema): ToolDefinition => ({
   description, inputSchema, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 })
-const error = (text: string) => toolResult({ content: [{ type: 'text', text }], isError: true })
+export const toolError = (text: string) => toolResult({ content: [{ type: 'text', text }], isError: true })
 
 function page<T>(entries: readonly T[], args: JsonObject, project: (entry: T) => JsonObject) {
   const offset = (args.offset as number | undefined) ?? 0
@@ -130,12 +130,12 @@ export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, g
   register('project.get', definition('Get a published project by ID, including its optional kind, official page (url), playable game URL (gameUrl), and public recruitment information. The contentRating field is adult for works the author marked as adult (18+) and all otherwise. The vrchatWorld field is present and set to true when the author wishes to publish the project to a VRChat world. The reviewQuestion field is included when the author has set a question for reviewers.', schema({
     id: { type: 'string', minLength: 36, maxLength: 36 },
   }, ['id'])), args => {
-    if (!validId(args.id)) return error('Invalid project ID')
+    if (!validId(args.id)) return toolError('Invalid project ID')
     const catalog = getCatalog()
     const project = catalog.projects.get(args.id)
-    if (!project) return error('Project not found')
+    if (!project) return toolError('Project not found')
     const result = projectDetail(catalog, project)
-    return bytes(result) <= MAX_OUTPUT_BYTES ? result : error('Project detail exceeds output size limit')
+    return bytes(result) <= MAX_OUTPUT_BYTES ? result : toolError('Project detail exceeds output size limit')
   })
   register('group.list', definition('List published groups with their current member counts, with offset pagination.', schema(pageProperties)), args => {
     const groups = [...getCatalog().groups.values()].sort((a, b) => b.record.updatedAt - a.record.updatedAt
@@ -151,11 +151,11 @@ export function registerWriteTools(provider: Pick<Provider, 'registerTool'>, get
       const projectId = await writer.publish(context)
       const catalog = getCatalog()
       const project = catalog.projects.get(projectId)
-      if (!project) return error('Published project is not currently visible')
+      if (!project) return toolError('Published project is not currently visible')
       const result = { projectId, ...projectDetail(catalog, project) }
-      return bytes(result) <= MAX_OUTPUT_BYTES ? result : error('Project detail exceeds output size limit')
+      return bytes(result) <= MAX_OUTPUT_BYTES ? result : toolError('Project detail exceeds output size limit')
     } catch {
-      return error('Project could not be saved; confirmation, permission or project state changed')
+      return toolError('Project could not be saved; confirmation, permission or project state changed')
     }
   }
   const removeCreate = provider.registerTool('project.create', {

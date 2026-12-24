@@ -20,6 +20,12 @@ export function readRoute(hash: string) {
   if (hash === '#/admin') return { page: 'admin' } as const
   if (hash === '#/settings') return { page: 'settings' } as const
   if (hash === '#/developers' && developersPageEnabled()) return { page: 'developers' } as const
+  if (hash === '#/library') return { page: 'library' } as const
+  if (hash === '#/library/skills') return { page: 'library-skills' } as const
+  if (hash === '#/library/agent') return { page: 'library-agent' } as const
+  if (hash === '#/library/api') return { page: 'library-api' } as const
+  const thread = /^#\/library\/t\/([^/]+)$/.exec(hash)
+  if (thread && validId(thread[1])) return { page: 'library-thread', id: thread[1] } as const
   if (hash === '#/groups') return { page: 'groups' } as const
   if (hash === '#/g/new') return { page: 'group-new' } as const
   const group = /^#\/g\/([^/]+)(\/edit)?$/.exec(hash)
@@ -49,6 +55,7 @@ function keepsScroll(previous: ReturnType<typeof readRoute>, next: ReturnType<ty
 }
 
 export const personHref = (did: string) => `#/u/${did}`
+export const threadHref = (threadId: string) => `#/library/t/${threadId}`
 export const groupHref = (groupId: string) => `#/g/${groupId}`
 export const tagHref = (tag: string) => `#/tag/${encodeURIComponent(tagText(tag))}`
 

@@ -147,5 +147,5 @@ html:has(.home-dialog[open]) { overflow: hidden; }
   .header-inner .primary-nav a svg { display: none; }
 }
 @media (max-width: 640px) {
-  .primary-nav.primary-nav--mobile { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .primary-nav.primary-nav--mobile { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }

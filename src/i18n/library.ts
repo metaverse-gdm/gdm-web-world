@@ -1,0 +1,70 @@
+import type { Language } from '../lib/languages'
+
+/** Text of the reading side of the library: shell, board, threads and the composer. */
+const ja = {
+  title: '霧幻圖書館', read: '読む', make: 'つくる', apiPending: '準備中',
+  general: '総合', shelf: '庭園のアプリ', search: '検索', clearSearch: '検索を消す',
+  threads: 'スレッド', threadCount: (n: number) => `スレッド ${n}`, reviewCount: (n: number) => `レビュー ${n}`,
+  kind: '種類', all: 'すべて', review: 'レビュー',
+  kinds: { guide: '攻略', question: '質問', chat: '雑談' },
+  replies: '返信', replyCount: (n: number) => `返信 ${n}`, lastReply: '最終返信',
+  pinned: '固定', pin: '固定する', unpin: '固定を外す', agent: 'Agent', groupOnly: (name: string) => `${name} だけ`,
+  learn: 'AI に覚えさせる', learned: '覚えています', bookmark: 'ブックマーク',
+  more: (n: number) => `残り${n}件`, waiting: (n: number) => `鍵を待っています ${n}件`,
+  noThreads: 'まだスレッドがありません', noReviews: 'まだレビューがありません', noMatch: '見つかりません',
+  newThread: 'スレ立て', newThreadLabel: 'スレッドを立てる', back: '一覧', missing: 'このスレッドは見つかりません',
+  vote: '投票', copyLink: 'リンクをコピー', linkCopied: 'コピーしました', reply: '返信', replyTo: (n: number) => `${n}番に返信`,
+  write: '返信を書き込む', send: '書き込む', deleted: '削除されました', goTo: (n: number) => `${n}番へ`,
+  deleteThread: 'スレッドを削除', deleteReply: '返信を削除', confirmDelete: '削除しますか？元に戻せません。', remove: '削除',
+  related: '関連', sameGame: '同じゲーム', seeReviews: 'レビューを見る', needsApproval: '投稿の承認を申請',
+  composer: {
+    title: 'スレを立てる', game: 'ゲーム', scope: '公開範囲', everyone: '公開（誰でも）', heading: 'タイトル', body: '本文', bodyHint: '本文（Markdown）',
+    format: '書式', h: '見出し', b: '太字', list: '箇条書き', link: 'リンク', image: '画像', draft: '下書き', draftSaved: '下書きを保存しました',
+    draftFailed: '下書きを保存できませんでした', post: '投稿', close: '閉じる',
+  },
+}
+const en: typeof ja = {
+  title: 'Mugen Library', read: 'Read', make: 'Make', apiPending: 'Coming later',
+  general: 'General', shelf: 'Garden apps', search: 'Search', clearSearch: 'Clear search',
+  threads: 'Threads', threadCount: n => `Threads ${n}`, reviewCount: n => `Reviews ${n}`,
+  kind: 'Type', all: 'All', review: 'Reviews',
+  kinds: { guide: 'Guide', question: 'Question', chat: 'Chat' },
+  replies: 'Replies', replyCount: n => `Replies ${n}`, lastReply: 'Last reply',
+  pinned: 'Pinned', pin: 'Pin', unpin: 'Unpin', agent: 'Agent', groupOnly: name => `${name} only`,
+  learn: 'Teach my AI', learned: 'Remembered', bookmark: 'Bookmark',
+  more: n => `${n} more`, waiting: n => `Waiting for keys: ${n}`,
+  noThreads: 'No threads yet', noReviews: 'No reviews yet', noMatch: 'Nothing found',
+  newThread: 'New thread', newThreadLabel: 'Start a thread', back: 'All threads', missing: 'This thread could not be found',
+  vote: 'Vote', copyLink: 'Copy link', linkCopied: 'Copied', reply: 'Reply', replyTo: n => `Reply to ${n}`,
+  write: 'Write a reply', send: 'Post', deleted: 'Deleted', goTo: n => `Go to ${n}`,
+  deleteThread: 'Delete thread', deleteReply: 'Delete reply', confirmDelete: 'Delete this? It cannot be undone.', remove: 'Delete',
+  related: 'Related', sameGame: 'Same game', seeReviews: 'See reviews', needsApproval: 'Request posting access',
+  composer: {
+    title: 'New thread', game: 'Game', scope: 'Visibility', everyone: 'Public (anyone)', heading: 'Title', body: 'Text', bodyHint: 'Text (Markdown)',
+    format: 'Formatting', h: 'Heading', b: 'Bold', list: 'List', link: 'Link', image: 'Image', draft: 'Save draft', draftSaved: 'Draft saved',
+    draftFailed: 'The draft could not be saved', post: 'Post', close: 'Close',
+  },
+}
+const zh: typeof ja = {
+  title: '雾幻图书馆', read: '阅读', make: '制作', apiPending: '准备中',
+  general: '综合', shelf: '庭园应用', search: '搜索', clearSearch: '清除搜索',
+  threads: '帖子', threadCount: n => `帖子 ${n}`, reviewCount: n => `评价 ${n}`,
+  kind: '类型', all: '全部', review: '评价',
+  kinds: { guide: '攻略', question: '提问', chat: '闲聊' },
+  replies: '回复', replyCount: n => `回复 ${n}`, lastReply: '最后回复',
+  pinned: '置顶', pin: '置顶此帖', unpin: '取消置顶', agent: 'Agent', groupOnly: name => `仅限 ${name}`,
+  learn: '让 AI 记住', learned: '已记住', bookmark: '收藏',
+  more: n => `还有 ${n} 条`, waiting: n => `正在等待密钥 ${n} 条`,
+  noThreads: '还没有帖子', noReviews: '还没有评价', noMatch: '没有找到',
+  newThread: '发帖', newThreadLabel: '发布新帖', back: '列表', missing: '找不到此帖子',
+  vote: '投票', copyLink: '复制链接', linkCopied: '已复制', reply: '回复', replyTo: n => `回复 ${n} 楼`,
+  write: '写回复', send: '发送', deleted: '已删除', goTo: n => `前往 ${n} 楼`,
+  deleteThread: '删除帖子', deleteReply: '删除回复', confirmDelete: '要删除吗？此操作无法撤销。', remove: '删除',
+  related: '相关', sameGame: '同一游戏', seeReviews: '查看评价', needsApproval: '申请发布权限',
+  composer: {
+    title: '发布新帖', game: '游戏', scope: '公开范围', everyone: '公开（所有人）', heading: '标题', body: '正文', bodyHint: '正文（Markdown）',
+    format: '格式', h: '标题', b: '粗体', list: '列表', link: '链接', image: '图片', draft: '草稿', draftSaved: '草稿已保存',
+    draftFailed: '无法保存草稿', post: '发布', close: '关闭',
+  },
+}
+export const libraryMessages: Record<Language, typeof ja> = { ja, en, zh }

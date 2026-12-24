@@ -22,6 +22,7 @@ import { GardenPage } from './components/GardenPage'
 import { PlazaPage } from './components/PlazaPage'
 import { HomePage } from './components/HomePage'
 import { PeopleDirectory } from './components/PeoplePage'
+import { LibraryPage } from './components/library/LibraryPage'
 import { PersonPage } from './components/PersonPage'
 import { TagPage } from './components/TagPage'
 import { GroupForm, GroupPage } from './components/Groups'
@@ -50,6 +51,7 @@ function PrimaryNav({ page, mobile = false }: { page: string; mobile?: boolean }
     <a href="#/" aria-current={page === 'garden' || page === 'plaza' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}</a>
     <a href="#/works" aria-current={works ? 'page' : undefined}><Icon name="gamepad" />{t.garden.nav.works}</a>
     <a href="#/people" aria-current={people ? 'page' : undefined}><Icon name="users" />{t.garden.nav.people}</a>
+    <a href="#/library" aria-current={page.startsWith('library') ? 'page' : undefined}><Icon name="book" />{t.library.title}</a>
     <a href="#/home" aria-current={page === 'home' ? 'page' : undefined}><Icon name="home" />{t.home.title}</a>
   </nav>
 }
@@ -239,6 +241,11 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       break
     }
     case 'tag': pageTitle = t.tagProjects(route.id); break
+    case 'library':
+    case 'library-api': pageTitle = t.library.title; break
+    case 'library-skills': pageTitle = `Skills · ${t.library.title}`; break
+    case 'library-agent': pageTitle = `Agent · ${t.library.title}`; break
+    case 'library-thread': pageTitle = runtime?.library.view().threads.find(thread => thread.id === route.id)?.title || t.library.title; break
     case 'people': pageTitle = t.garden.nav.people; break
     case 'person': pageTitle = (runtime && getDisplayName(route.id, runtime)) || t.personPage; break
     case 'group': pageTitle = runtime?.getCatalog().groups.get(route.id)?.record.name || t.groups.title; break
@@ -303,6 +310,11 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
             ? <TagPage tag={backgroundId} runtime={runtime} impressionsActive={!nextModalId} />
             : backgroundPage === 'garden' ? <GardenPage runtime={runtime} impressionsActive={!nextModalId} />
               : <WorksPage runtime={runtime} impressionsActive={!nextModalId} />; break
+      case 'library':
+      case 'library-thread':
+      case 'library-skills':
+      case 'library-agent':
+      case 'library-api': content = <LibraryPage runtime={runtime} page={route.page} threadId={route.id} />; break
       case 'plaza': content = <PlazaPage runtime={runtime} />; break
       case 'people':
       case 'groups': content = <PeopleDirectory runtime={runtime} groups={route.page === 'groups'} />; break

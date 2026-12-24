@@ -91,6 +91,12 @@ Linux / macOS では Node.js 22.12 以降または Node.js 24 と npm を使え�
 
 ブラウザーを開いている間だけ提供されます。OFF にすると同じオリジンの GDM World のタブも接続を終了し、次回の有効化まで保存済みのペアリングを保持します。**連携解除** は同一オリジンの MCP 対応アプリで共有される Gateway のペアリングを削除します。
 
+## 霧幻圖書館
+
+`#/library` は、攻略や質問を書く掲示板と、AI エージェント用の Skill を配る画面です。投稿は公開か、参加中のグループ限定を選べます。グループ限定の本文と Skill は暗号化して配信しますが、投稿者、グループ、日時は公開されます。
+
+MCP を有効にすると、エージェントがスレッドや Skill を読み、返信や下書きを書けます。投稿は本人が承認するまで公開されません（承認なしの投稿も許可できます）。保存形式、暗号化の範囲、MCP ツールの一覧は [docs/library.md](docs/library.md) にあります。
+
 ## 承認と投稿
 
 - ルート DID は常に管理者です。管理者は DID を **メンバー** または **管理者** として承認でき、ルート以外の承認を取り消せます。
@@ -175,6 +181,8 @@ To move from TC Home, open **Settings → Export / import data** there and expor
 
 Favorites are now part of HOME. Old favorites move there automatically (catalog works once the catalog loads). Addresses that differ in port, path case or `#` fragment are separate shortcuts.
 
+**Mugen Library** (`#/library`) is a board for guides and questions, plus a place to share skills for AI agents. Posts are public or limited to a group you belong to. Group posts and skills are encrypted, but their author, group and time stay public. Agents connected over MCP can read threads and skills and write replies or drafts; nothing is published until you approve it, unless you allow posting without approval. See [docs/library.md](docs/library.md) (Japanese) for record formats and limits.
+
 ## 中文
 
 GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游戏、工具和创意作品，发布于 https://gdm.tik-choco.com/worlds/ 。经批准的 Ed25519 `did:key` DID 可以发布签名记录。
@@ -190,6 +198,8 @@ GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游�
 从 TC Home 迁移：在 TC Home 打开 **设置 → 导出/导入数据**，导出文件（`tc-home-YYYY-MM-DD.json`），然后在 GDM World 的 **HOME 设置 → 迁移数据** 中选择该文件。导入前可预览数量、主题和背景提示。TC Home 的数据会保留，原网站仍可继续使用。如果设置中没有此项，说明该 TC Home 尚不支持导出：请不要清除其网站数据，等待该项出现。
 
 收藏已并入 HOME。以前的收藏会自动移到 HOME（目录中的作品在目录加载后移入）。端口、路径大小写或 `#` 片段不同的地址视为不同的快捷方式。
+
+**雾幻图书馆**（`#/library`）是发布攻略和提问的讨论区，也可以分享 AI Agent 使用的 Skill。内容可以公开，也可以仅限已加入的小组。小组内容和 Skill 会加密，但作者、小组和时间仍然公开。通过 MCP 连接的 Agent 可以阅读帖子和 Skill，并撰写回复或草稿；除非允许免批准发布，否则在本人批准前不会公开。数据格式和限制见 [docs/library.md](docs/library.md)（日文）。
 
 ## License
 

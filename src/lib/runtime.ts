@@ -16,6 +16,9 @@ import { attachMirror, attachReplicaMirror } from './mirror'
 import { createNetwork } from './network'
 import type { NetworkView } from './network'
 import { createLocalPreferences } from './localPreferences'
+import { createLibraryAgent } from './library/agent'
+import { createLibraryLocal } from './library/local'
+import { createLibraryRuntime } from './library/runtime'
 import { createMcpController } from './mcp/provider'
 import { createPresenceRuntime } from './presenceRuntime'
 import { createRequestStore, pendingRequests } from './requests'
@@ -102,6 +105,7 @@ function startRuntime(identity: DidIdentity) {
     profiles.bootstrap()
     presence.refresh()
     avatarSharing.refresh()
+    library.refresh()
     emit()
   }
   const current = () => {
@@ -236,7 +240,12 @@ function startRuntime(identity: DidIdentity) {
       && name !== preferences.get().displayName?.value) preferences.setName(name)
   }
   profiles.bootstrap()
-  const mcp = createMcpController(preferences, current, emit, { selfId: () => localPerson.get().id, saveProject })
+  const library = createLibraryRuntime({ get identity() { return identity }, selfId: () => localPerson.get().id, catalog: () => current(),
+    ready: mirror.ready, requireMember: () => requireMember(), requireSamePerson, publish: wire => publish(wire), changed: emit })
+  const libraryLocal = createLibraryLocal(emit)
+  const libraryAgent = createLibraryAgent({ library, catalog: () => current(), selfId: () => localPerson.get().id,
+    learned: libraryLocal.learned, changed: emit })
+  const mcp = createMcpController(preferences, current, emit, { selfId: () => localPerson.get().id, saveProject }, libraryAgent)
   const requireAdmin = () => {
     const id = localPerson.get().id
     if (!isAdmin(id)) throw new Error('管理者権限が必要です。')
@@ -299,6 +308,7 @@ function startRuntime(identity: DidIdentity) {
     get scopeVault() { return sharedVault.panel },
     personalVault,
     preferences, mcp,
+    library, libraryLocal, libraryAgent,
     vrm: { own: avatarSharing.own, save: avatarSharing.save, remove: avatarSharing.remove, standin: avatarSharing.standin },
     async blockAvatar(target: { sha256: string } | { cid: string }, reason?: string) {
       const admin = requireAdmin()
@@ -647,6 +657,9 @@ function startRuntime(identity: DidIdentity) {
       disposed = true
       identityRecovery.dispose()
       void mcp.dispose()
+      library.dispose()
+      libraryLocal.dispose()
+      libraryAgent.dispose()
       sharedVault.dispose()
       personalVault.dispose()
       presence.dispose()

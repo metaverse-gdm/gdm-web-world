@@ -1,12 +1,14 @@
 import { computeAuthorizations, computeAuthorizationState } from './authz'
 import { MAX_PROJECT_REACTIONS } from './emoji'
 import { compareStrings } from './wireSign'
-import { LIMITS, personId } from './wires'
+import { isLibrary, LIMITS, personId } from './wires'
+import { indexLibrary } from './library/index'
+import type { LibraryIndex } from './library/index'
 import type { SharedProfileBodies } from './identity/sharedProfiles'
 import type { SharedAvatarBodies } from './identity/sharedAvatars'
 import type {
   AvatarBlockRecord, CatalogRecord, DeleteRecord, GroupDeleteRecord, GroupRecord, MembershipRecord, PolicyRecord, ProfileRecord, ProjectRecord, Role,
-  ReactionRecord, ReviewRecord, ReviewDeleteRecord, StatusRecord, StandInRecord, StandInNoteRecord, StandInNoteDeleteRecord,
+  ReactionRecord, ReviewRecord, ReviewDeleteRecord, StatusRecord, LibraryRecord, StandInRecord, StandInNoteRecord, StandInNoteDeleteRecord,
 } from './wires'
 
 export function mergeRecords<T extends { signature: string }>(left: readonly T[], right: readonly T[]): T[] {
@@ -55,6 +57,8 @@ export type Catalog = {
   /** Latest opt-in settings, including disabled records. */
   standins: Map<string, StandInRecord>
   standinNotes: Map<string, StandInNoteRecord[]>
+  /** Threads, skills and group keys. Bodies of group-only records are still sealed here. */
+  library?: LibraryIndex
 }
 
 type ProjectReactionHistory = {
@@ -86,7 +90,7 @@ export const reactionOrder = (a: ReactionRecord | ReviewRecord, b: ReactionRecor
   a.updatedAt - b.updatedAt || compareStrings(a.signature, b.signature)
 const reviewKey = (projectId: string, author: string, reviewId: string) => `${projectId} ${author} ${reviewId}`
 
-type RoleAt = (did: string, at: number) => Role | null | undefined
+export type RoleAt = (did: string, at: number) => Role | null | undefined
 
 /**
  * Shared ownership rules for projects and groups. Revision 1 claims the UUID,
@@ -153,7 +157,9 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
   const noteRecords: StandInNoteRecord[] = []
   const noteDeletes: StandInNoteDeleteRecord[] = []
   const blocks: AvatarBlockRecord[] = []
+  const libraryRecords: LibraryRecord[] = []
   for (const record of records) {
+    if (isLibrary(record)) { libraryRecords.push(record); continue }
     switch (record.type) {
       case 'gdmw:avatar-block': blocks.push(record); break
       case 'gdmw:approval':
@@ -290,7 +296,8 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
     const admin = personId(block)
     if (roles.get(admin) === 'admin' || roleAt(admin, block.blockedAt) === 'admin') avatarBlocks.add(block.sha256 ?? block.cid!)
   }
-  return { roles, approvedAt, projects, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses, standins, standinNotes, avatarBlocks,
+  const library = indexLibrary(libraryRecords, { roles, roleAt, groups }, now)
+  return { library, roles, approvedAt, projects, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses, standins, standinNotes, avatarBlocks,
     ...(sharedProfiles && { sharedProfiles: new Map([...sharedProfiles].filter(([did]) => roles.get(did))) }),
     ...(sharedAvatars && { sharedAvatars: new Map([...sharedAvatars].filter(([did]) => roles.get(did))) }) }
 }

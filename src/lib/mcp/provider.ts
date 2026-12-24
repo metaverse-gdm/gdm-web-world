@@ -1,6 +1,7 @@
 import type { Provider, ProviderStatus } from '@tik-choco/mistlib-mcp'
 import type { Catalog } from '../catalogStore'
 import type { createLocalPreferences } from '../localPreferences'
+import type { LibraryAgent } from '../library/agent'
 import { createMistNode, localNodeId } from '../mistClient'
 import { createConnectionBudget } from '../reconnect'
 import { createProjectWriter } from './write'
@@ -16,7 +17,7 @@ export type McpView = {
 
 /** Owns an optional Provider for the runtime, without loading the SDK while disabled. */
 export function createMcpController(preferences: ReturnType<typeof createLocalPreferences>, getCatalog: () => Catalog, changed: () => void,
-  writeAccess?: Pick<ProjectWriteAccess, 'selfId' | 'saveProject'>) {
+  writeAccess?: Pick<ProjectWriteAccess, 'selfId' | 'saveProject'>, library?: Pick<LibraryAgent, 'registerTools' | 'mayWrite'>) {
   let view: McpView = { state: 'disabled', ready: false, busy: false, operationError: false }
   let provider: Provider | undefined
   let offStatus: (() => void) | undefined
@@ -85,9 +86,11 @@ export function createMcpController(preferences: ReturnType<typeof createLocalPr
       }
       const next = sdk.createProvider({ namespace: tools.MCP_NAMESPACE, title: 'GDM World', transport,
         confirm: request => provider === next && next.status.state === 'connected'
-          ? writer?.confirm(request, next.status.fingerprint ?? '') ?? false : false })
+          // Library posts have their own approval list, which outlives a single call.
+          ? library && request.name.startsWith('library.') ? library.mayWrite(request.name) : writer?.confirm(request, next.status.fingerprint ?? '') ?? false : false })
       provider = next
       tools.registerCatalogTools(next, getCatalog)
+      library?.registerTools(next, tools.toolError)
       if (writer) registerWrites = () => tools.registerWriteTools(next, getCatalog, writer)
       syncWrites()
       offStatus = next.onStatus(status => {
