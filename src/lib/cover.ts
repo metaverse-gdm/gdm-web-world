@@ -2,9 +2,11 @@ import { describeMedia, mediaKey } from './media'
 import { isHttpUrl } from './wires'
 import type { MediaItem, ProjectFields } from './wires'
 
-type CoverFields = Pick<ProjectFields, 'thumbnailCid' | 'thumbnailUrl' | 'media' | 'url' | 'gameUrl'>
+type CoverFields = Pick<ProjectFields, 'thumbnailCid' | 'thumbnailUrl' | 'media' | 'url' | 'gameUrl' | 'visibility'>
 
-export function previewUrlFor(project: Pick<ProjectFields, 'url' | 'gameUrl'>): string | undefined {
+/** The page to take a preview image from. Preview services must not learn the address of a work that is not public. */
+export function previewUrlFor(project: Pick<ProjectFields, 'url' | 'gameUrl' | 'visibility'>): string | undefined {
+  if (project.visibility) return undefined
   return isHttpUrl(project.url) ? project.url : isHttpUrl(project.gameUrl) ? project.gameUrl : undefined
 }
 

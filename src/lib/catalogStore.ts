@@ -1,7 +1,7 @@
 import { computeAuthorizations, computeAuthorizationState } from './authz'
 import { MAX_PROJECT_REACTIONS } from './emoji'
 import { compareStrings } from './wireSign'
-import { isLibrary, LIMITS, personId } from './wires'
+import { isLibrary, LIMITS, MEMBERS_SCOPE, personId } from './wires'
 import { indexLibrary } from './library/index'
 import type { LibraryIndex } from './library/index'
 import type { SharedProfileBodies } from './identity/sharedProfiles'
@@ -9,6 +9,7 @@ import type { SharedAvatarBodies } from './identity/sharedAvatars'
 import type {
   AvatarBlockRecord, CatalogRecord, DeleteRecord, GroupDeleteRecord, GroupRecord, MembershipRecord, PolicyRecord, ProfileRecord, ProjectRecord, Role,
   ReactionRecord, ReviewRecord, ReviewDeleteRecord, StatusRecord, LibraryRecord, StandInRecord, StandInNoteRecord, StandInNoteDeleteRecord,
+  SealedProjectRecord, SealedReviewRecord,
 } from './wires'
 
 export function mergeRecords<T extends { signature: string }>(left: readonly T[], right: readonly T[]): T[] {
@@ -16,7 +17,9 @@ export function mergeRecords<T extends { signature: string }>(left: readonly T[]
   return [...records.values()].sort((a, b) => compareStrings(a.signature, b.signature))
 }
 
-type Owned = ProjectRecord | GroupRecord
+type AnyProject = ProjectRecord | SealedProjectRecord
+type AnyReview = ReviewRecord | SealedReviewRecord
+type Owned = AnyProject | GroupRecord
 type Removal = DeleteRecord | GroupDeleteRecord
 
 const claimOrder = (a: Owned, b: Owned) =>
@@ -39,8 +42,11 @@ export type Catalog = {
   roles: Map<string, Role | null>
   /** Current effective grant timestamp; root admins have no signed approval. */
   approvedAt: Map<string, number>
+  /** Works this viewer can read: public ones, and the opened form of sealed ones. */
   projects: Map<string, ProjectRecord>
-  owners: Map<string, ProjectRecord>
+  /** Current works and reviews that are not public, whether or not this viewer may read them. */
+  sealed?: { projects: Map<string, SealedProjectRecord>; reviews: SealedReviewRecord[] }
+  owners: Map<string, AnyProject>
   tombstones: Map<string, DeleteRecord>
   profiles: Map<string, ProfileRecord>
   /** Verified tc:profile projections, restricted to current members like legacy profiles. */
@@ -60,6 +66,32 @@ export type Catalog = {
   /** Threads, skills and group keys. Bodies of group-only records are still sealed here. */
   library?: LibraryIndex
 }
+
+/** Opens sealed records for one viewer; returns nothing while their key is missing. */
+export type SealedReader = {
+  self: string
+  project(record: SealedProjectRecord): ProjectRecord | undefined
+  review(record: SealedReviewRecord): ReviewRecord | undefined
+}
+/** People who read what is sealed for a scope: all approved members, or the current members of a group. */
+export function scopeMembers({ roles, groups }: Pick<Catalog, 'roles' | 'groups'>, scope: string): readonly string[] {
+  return scope === MEMBERS_SCOPE ? [...roles].flatMap(([did, role]) => role ? [did] : []) : groups.get(scope)?.members ?? []
+}
+export const inScope = ({ roles, groups }: Pick<Catalog, 'roles' | 'groups'>, scope: string, did: string) =>
+  !!roles.get(did) && (scope === MEMBERS_SCOPE || !!groups.get(scope)?.members.includes(did))
+
+type SealedView = Pick<Catalog, 'roles' | 'groups' | 'projects' | 'sealed'>
+/** Why a current work cannot be shown: its key has not arrived yet, or this person is not one of its readers. */
+export function sealedState(catalog: SealedView, projectId: string, self: string): 'waiting' | 'restricted' | undefined {
+  const record = catalog.sealed?.projects.get(projectId)
+  if (!record || catalog.projects.has(projectId)) return undefined
+  const scope = record.sealed.groupId
+  const author = personId(record)
+  return author === self || inScope(catalog, scope, self) && inScope(catalog, scope, author) ? 'waiting' : 'restricted'
+}
+/** Works shared with this person that wait for a key from another member's device. */
+export const waitingWorks = (catalog: SealedView, self: () => string) =>
+  [...catalog.sealed?.projects.keys() ?? []].filter(id => sealedState(catalog, id, self()) === 'waiting').length
 
 type ProjectReactionHistory = {
   byAuthor: Map<string, Map<string, ReactionRecord>>
@@ -86,7 +118,7 @@ export function projectReactions(catalog: Catalog, projectId: string, self: stri
     || compareStrings(a.emoji, b.emoji))
 }
 
-export const reactionOrder = (a: ReactionRecord | ReviewRecord, b: ReactionRecord | ReviewRecord) =>
+export const reactionOrder = (a: ReactionRecord | AnyReview, b: ReactionRecord | AnyReview) =>
   a.updatedAt - b.updatedAt || compareStrings(a.signature, b.signature)
 const reviewKey = (projectId: string, author: string, reviewId: string) => `${projectId} ${author} ${reviewId}`
 
@@ -141,16 +173,16 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
 }
 
 export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly string[], now: number, sharedProfiles?: SharedProfileBodies,
-  sharedAvatars?: SharedAvatarBodies): Catalog {
+  sharedAvatars?: SharedAvatarBodies, reader?: SealedReader): Catalog {
   const policy: PolicyRecord[] = []
-  const upserts = new Map<string, ProjectRecord[]>()
+  const upserts = new Map<string, AnyProject[]>()
   const deletes: DeleteRecord[] = []
   const groupUpserts = new Map<string, GroupRecord[]>()
   const groupDeletes: GroupDeleteRecord[] = []
   const memberships = new Map<string, MembershipRecord>()
   const profiles = new Map<string, ProfileRecord>()
   const reactionRecords: ReactionRecord[] = []
-  const reviewRecords: ReviewRecord[] = []
+  const reviewRecords: AnyReview[] = []
   const reviewDeletes: ReviewDeleteRecord[] = []
   const statuses = new Map<string, StatusRecord>()
   const standins = new Map<string, StandInRecord>()
@@ -165,10 +197,15 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
       case 'gdmw:approval':
       case 'gdmw:revocation': policy.push(record); break
       case 'gdmw:project-delete': deletes.push(record); break
+      case 'gdmw:project-sealed':
       case 'gdmw:project-upsert': push(upserts, record.projectId, record); break
-      case 'gdmw:group-upsert': push(groupUpserts, record.groupId, record); break
+      case 'gdmw:group-upsert':
+        // This ID means all approved members; a group must not be able to claim it.
+        if (record.groupId !== MEMBERS_SCOPE) push(groupUpserts, record.groupId, record)
+        break
       case 'gdmw:group-delete': groupDeletes.push(record); break
       case 'gdmw:reaction': reactionRecords.push(record); break
+      case 'gdmw:review-sealed':
       case 'gdmw:review': reviewRecords.push(record); break
       case 'gdmw:review-delete': reviewDeletes.push(record); break
       case 'gdmw:standin-note': noteRecords.push(record); break
@@ -217,7 +254,7 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
     return historical.get(did)
   }
 
-  const { owners, live: projects, tombstones } = resolveOwned(upserts, deletes, record => record.projectId, roles, roleAt)
+  const { owners, live: works, tombstones } = resolveOwned(upserts, deletes, record => record.projectId, roles, roleAt)
   const groups = new Map<string, GroupView>()
   const groupMemberships = new Map<string, MembershipRecord>()
   for (const [id, record] of resolveOwned(groupUpserts, groupDeletes, record => record.groupId, roles, roleAt).live) {
@@ -235,6 +272,18 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
       list.push(did)
     }
     groups.set(id, { record, owner, members, invited, declined })
+  }
+  const projects: Catalog['projects'] = new Map()
+  const sealed: NonNullable<Catalog['sealed']> = { projects: new Map(), reviews: [] }
+  const canRead = (scope: string) => !!reader && inScope({ roles, groups }, scope, reader.self)
+  for (const [id, record] of works) {
+    if (record.type === 'gdmw:project-upsert') { projects.set(id, record); continue }
+    sealed.projects.set(id, record)
+    // Authors keep their own work even after leaving its group. Everyone else needs the author to still belong there.
+    const author = personId(record)
+    const scope = record.sealed.groupId
+    const work = reader && (author === reader.self || canRead(scope) && inScope({ roles, groups }, scope, author)) ? reader.project(record) : undefined
+    if (work) projects.set(id, work)
   }
   const reactions: Catalog['reactions'] = new Map()
   // Replay in signed timestamp/signature order so every peer enforces the same
@@ -266,17 +315,28 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
       deleted.add(reviewKey(record.projectId, record.author, record.reviewId))
     }
   }
-  const latestReviews = new Map<string, ReviewRecord>()
+  const latestReviews = new Map<string, AnyReview>()
   for (const record of reviewRecords) {
     const author = personId(record)
     const key = reviewKey(record.projectId, author, record.reviewId)
-    if (!roles.get(author) || !projects.has(record.projectId) || deleted.has(key)) continue
+    if (!roles.get(author) || !works.has(record.projectId) || deleted.has(key)) continue
     const previous = latestReviews.get(key)
     if (!previous || reactionOrder(record, previous) > 0) latestReviews.set(key, record)
   }
   const reviews: Catalog['reviews'] = new Map()
   for (const record of [...latestReviews.values()].sort((a, b) => b.createdAt - a.createdAt || compareStrings(a.signature, b.signature))) {
-    push(reviews, record.projectId, record)
+    const work = projects.get(record.projectId)
+    if (record.type === 'gdmw:review') {
+      if (work) push(reviews, record.projectId, record)
+      continue
+    }
+    sealed.reviews.push(record)
+    const author = personId(record)
+    const scope = record.sealed.groupId
+    const trusted = inScope({ roles, groups }, scope, author) || !!work && personId(work) === author
+    if (!work || !reader || !trusted || !(canRead(scope) || author === reader.self || personId(work) === reader.self)) continue
+    const review = reader.review(record)
+    if (review) push(reviews, record.projectId, review)
   }
   const retracted = new Set(noteDeletes.map(record => `${personId(record)} ${record.subject} ${record.noteSignature}`))
   const standinNotes: Catalog['standinNotes'] = new Map()
@@ -297,7 +357,7 @@ export function deriveCatalog(records: readonly CatalogRecord[], roots: readonly
     if (roles.get(admin) === 'admin' || roleAt(admin, block.blockedAt) === 'admin') avatarBlocks.add(block.sha256 ?? block.cid!)
   }
   const library = indexLibrary(libraryRecords, { roles, roleAt, groups }, now)
-  return { library, roles, approvedAt, projects, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses, standins, standinNotes, avatarBlocks,
+  return { library, roles, approvedAt, projects, sealed, owners, tombstones, profiles, groups, groupMemberships, reactions, reviews, statuses, standins, standinNotes, avatarBlocks,
     ...(sharedProfiles && { sharedProfiles: new Map([...sharedProfiles].filter(([did]) => roles.get(did))) }),
     ...(sharedAvatars && { sharedAvatars: new Map([...sharedAvatars].filter(([did]) => roles.get(did))) }) }
 }

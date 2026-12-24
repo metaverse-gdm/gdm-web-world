@@ -8,7 +8,8 @@ import { identities, upsert } from '../../test/fixtures'
 import { confirmAdultAge } from '../adultContent'
 import { createRecordStore, deriveCatalog } from '../catalogStore'
 import { getImageBlob } from '../imageBlobs'
-import { makeWire } from '../wires'
+import { createGroupKey, packFile, sealBody } from '../library/seal'
+import { makeWire, MEMBERS_SCOPE } from '../wires'
 import type { CatalogRecord } from '../wires'
 import { createCatalogAdapter } from './catalogAdapter'
 import { createCatalogImages } from './catalogImages'
@@ -132,4 +133,24 @@ it('rejects vault bytes that are not the referenced image', async () => {
   await expect(images.parts.write(cid, webp(2))).rejects.toThrow('does not match')
   await expect(images.parts.write(await storage.addBlob('gdm-world-media', new Uint8Array(64)), new Uint8Array(64))).rejects.toThrow('does not match')
   expect(await images.parts.has(cid)).toBe(false)
+})
+
+it('keeps the encrypted images of limited works for readers, without being able to open them', async () => {
+  const [author] = await identities()
+  ROOT_ADMIN_DIDS.push(author.did)
+  const provider = new MemoryProvider()
+  const uploader = browser(provider)
+  const { stored } = await packFile(webp(6), true)
+  const file = await uploader.storage.pinBlob('gdm-world-skill', stored)
+  const projectId = crypto.randomUUID()
+  const sealed = await sealBody(await createGroupKey(MEMBERS_SCOPE), { type: 'gdmw:project-sealed', id: projectId, fromId: author.did, createdAt: 20 }, {})
+  uploader.store.merge([await makeWire(author, { type: 'gdmw:project-sealed', projectId, createdAt: 20, updatedAt: 20, rev: 1, files: [file], sealed })])
+  await ready(provider, uploader.vault)
+  await uploader.vault.saveNow()
+  uploader.vault.dispose()
+
+  const viewer = browser(provider)
+  await ready(provider, viewer.vault)
+  await vi.waitFor(() => expect(viewer.storage.blobs.get(file)).toEqual(stored))
+  expect(viewer.catalog().projects.size).toBe(0)
 })

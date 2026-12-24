@@ -11,6 +11,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
 import { isWaitingForPeers } from './EmptyCatalog'
 import { Icon } from './Icon'
+import { SealedWaiting } from './Sealed'
 import { ProjectKindTabs } from './ProjectKindTabs'
 import type { KindFilter } from './ProjectKindTabs'
 import { WorkEntryCard } from './WorkEntryCard'
@@ -91,6 +92,7 @@ export function WorksPage({ runtime, initialSearch, impressionsActive }: {
       </div>
     </div>
     {withoutAi && <p class="works-hint">{t.home.withoutAiHint}</p>}
+    <SealedWaiting runtime={runtime} />
     {shown.length ? <>
       <span role="status" class="sr-only">{t.results(shown.length)} {showNewCount && t.newWorkCount(newProjects.size)}</span>
       <ul class="works-list" ref={list} aria-label={t.garden.nav.works}>

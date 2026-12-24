@@ -21,13 +21,13 @@ export const IMAGE_BLOB_NAMES = ['gdm-world-thumbnail', 'gdm-world-media', 'tc-p
 const SHARED_BLOB_NAMES = [...IMAGE_BLOB_NAMES, SKILL_BLOB_NAME]
 export const isStoredImage = (bytes: Uint8Array) => bytes.byteLength <= MEDIA_BYTES && !!imageType(bytes)
 
-type ImageCatalog = Pick<Catalog, 'projects' | 'profiles' | 'groups' | 'library'> & { sharedImages: Iterable<unknown> }
+type ImageCatalog = Pick<Catalog, 'projects' | 'sealed' | 'profiles' | 'groups' | 'library'> & { sharedImages: Iterable<unknown> }
 
 const projectImages = (project: ProjectRecord) => [coverFor(project).cid, project.thumbnailCid,
   ...(project.media ?? []).flatMap(item => 'cid' in item ? [item.thumb, item.cid] : [])]
 
 /** Every image and skill file the published catalog refers to, with the ones seen first at the front. */
-function publishedImages({ projects, profiles, groups, library, sharedImages }: ImageCatalog): string[] {
+function publishedImages({ projects, sealed, profiles, groups, library, sharedImages }: ImageCatalog): string[] {
   return [...new Set([
     ...[...projects.values()].map(project => coverFor(project).cid),
     ...sharedImages,
@@ -35,6 +35,8 @@ function publishedImages({ projects, profiles, groups, library, sharedImages }: 
     ...[...groups.values()].map(group => group.record.avatarCid),
     ...[...projects.values()].flatMap(projectImages),
     // Files of group-only skills are encrypted, so the public vault can keep them too.
+    // The same goes for the images of works that are not public.
+    ...[...sealed?.projects.values() ?? []].flatMap(record => record.files ?? []),
     ...[...library?.skills.values() ?? []].map(skill => skill.file),
   ])].filter(isBlobCid)
 }

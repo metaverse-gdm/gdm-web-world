@@ -1,6 +1,7 @@
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { closeProjectRoute, readRoute } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
+import { sealedState } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { CATALOG_GRACE_MS } from './EmptyCatalog'
@@ -21,6 +22,7 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
   const backdropPressed = useRef(false)
   const navigationPending = useRef(false)
   const [timedOut, setTimedOut] = useState(false)
+  const sealed = project ? undefined : runtime && sealedState(runtime.getCatalog(), projectId, runtime.getSelf().id)
   const waiting = active && !!runtime && !project && !failed
   useLayoutEffect(() => {
     if (!waiting) return
@@ -108,9 +110,9 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
         ? <ProjectDetail project={project} runtime={runtime} personal={personal} variant="modal" titleId={titleId} onDeleted={dismiss} />
         : <div class="project-dialog-message">
             <p id={titleId} role={failed ? 'alert' : 'status'}>
-              {failed ? t.startupError : timedOut ? t.missingProject : t.findingProject}
+              {failed ? t.startupError : sealed ? t.visibility[sealed === 'waiting' ? 'waitingHint' : 'restricted'] : timedOut ? t.missingProject : t.findingProject}
             </p>
-            {!failed && timedOut && <div class="catalog-recovery">
+            {!failed && (timedOut || sealed) && <div class="catalog-recovery">
               <a href="#/works">{t.exploreWorks}</a>
               <a href="#/">{t.plaza.back}</a>
             </div>}

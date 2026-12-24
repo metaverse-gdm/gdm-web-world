@@ -135,16 +135,21 @@ export function createLibraryAgent({ library, catalog, selfId, learned, changed 
     return { status: 'waiting_for_approval', requestId: request.id }
   }
 
-  const nameOf = (projectId?: string) => projectId === undefined ? undefined : catalog().projects.get(projectId)?.title
+  /** Works limited to members or a group are not shown to agents, not even as the subject of a thread. */
+  const publicWork = (projectId?: string) => {
+    const project = projectId === undefined ? undefined : catalog().projects.get(projectId)
+    return project?.visibility ? undefined : project
+  }
+  const nameOf = (projectId?: string) => publicWork(projectId)?.title
   const threadSummary = (thread: ThreadView): JsonObject => ({
     id: thread.id, title: thread.title, kind: thread.kind, createdAt: thread.createdAt, lastAt: thread.lastAt,
     replies: thread.replyCount, votes: thread.votes, learned: learned().includes(thread.id), byAgent: thread.agent,
-    ...(thread.projectId && { projectId: thread.projectId, project: nameOf(thread.projectId) ?? '' }),
+    ...(publicWork(thread.projectId) && { projectId: thread.projectId, project: nameOf(thread.projectId) ?? '' }),
     ...(thread.groupId && { groupId: thread.groupId }),
   })
   const skillSummary = (skill: SkillView): JsonObject => ({
     id: skill.id, name: skill.name, description: skill.description, version: skill.version, updatedAt: skill.updatedAt,
-    ...(skill.projectId && { projectId: skill.projectId, project: nameOf(skill.projectId) ?? '' }),
+    ...(publicWork(skill.projectId) && { projectId: skill.projectId, project: nameOf(skill.projectId) ?? '' }),
     ...(skill.threadId && { threadId: skill.threadId }), ...(skill.groupId && { groupId: skill.groupId }),
   })
 
@@ -265,7 +270,7 @@ export function createLibraryAgent({ library, catalog, selfId, learned, changed 
         need('draft')
         const groupId = args.visibility === 'public' ? undefined : args.visibility as string
         if (groupId !== undefined && (!allowed('group') || !catalog().groups.get(groupId)?.members.includes(selfId()))) throw new Denied('The user does not let agents use this group.')
-        if (args.projectId !== undefined && !catalog().projects.has(args.projectId as string)) throw new Denied('Project not found')
+        if (args.projectId !== undefined && !publicWork(args.projectId as string)) throw new Denied('Project not found')
         const title = (args.title as string).replace(/\s+/g, ' ').trim()
         if (!title) throw new Denied('A title is required')
         return submit({ type: 'thread', title, text: args.text as string, kind: args.kind as ThreadKind,

@@ -6,6 +6,7 @@ import { localizedProject } from '../lib/localizedProject'
 import { coverFor } from '../lib/cover'
 import { isAdultWork } from '../lib/adultContent'
 import { AdultBadge, AdultCover } from './AdultGate'
+import { VisibilityBadge } from './Sealed'
 import { isHttpUrl, personId } from '../lib/wires'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
@@ -72,6 +73,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
         <span class="sr-only">{t.author} </span>
         <AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} legacyImage={authorLegacyImage} link={!preview} />
         {group && <><span class="sr-only">{t.group} </span><GroupLink group={group} link={!preview} /></>}
+        <VisibilityBadge visibility={fields.visibility} />
         {adult && <AdultBadge />}
         {fields.recruitment && <span class="recruitment-badge" title={t.recruitment.active}>{t.recruitment.active}</span>}
         <MistlNote url={gameUrl ?? url} compact />

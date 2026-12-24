@@ -197,3 +197,12 @@ it('does not return a project after revocation', async () => {
   expect(await call('project.list')).toMatchObject({ result: { structuredContent: { total: 0 } } })
   expect(await call('project.get', { id: PROJECT_ID })).toMatchObject({ result: { isError: true } })
 })
+
+it('never hands works limited to members or a group to agents', async () => {
+  catalog.projects.set(SECOND_ID, { ...catalog.projects.get(SECOND_ID)!, visibility: 'members' })
+  for (const name of ['project.list', 'project.search']) {
+    const response = await call(name)
+    expect(response).toMatchObject({ result: { structuredContent: { total: 1, items: [{ id: PROJECT_ID }] } } })
+  }
+  expect(await call('project.get', { id: SECOND_ID })).toMatchObject({ result: { isError: true } })
+})

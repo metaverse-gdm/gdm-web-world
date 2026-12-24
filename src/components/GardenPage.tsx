@@ -6,6 +6,7 @@ import { listedProjects } from '../lib/adultContent'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import type { GardenEvent } from '../lib/gardenFeed'
 import { narrate } from '../lib/gardenNarration'
+import { SealedWaiting } from './Sealed'
 import { aiGardenNarration, narrationInput } from '../lib/gardenNarrationAi'
 import { aiConfigured } from '../lib/ai/settings'
 import { getDisplayName, useProfile } from '../lib/identity'
@@ -75,6 +76,7 @@ function GardenWorks({ runtime, impressionsActive }: { runtime: Runtime; impress
   return <section class="garden-works" aria-labelledby="garden-works-title">
     <h2 id="garden-works-title">{t.garden.works}</h2>
     {runtime.getCatalog().projects.size > 0 && <CatalogSyncStatus runtime={runtime} />}
+    <SealedWaiting runtime={runtime} />
     <div class="garden-works-toolbar">
       <ProjectKindTabs value={kind} onChange={setKind} />
       <Select<'createdAt' | 'updatedAt'> ariaLabel={t.sort} value={sort} onChange={setSort} options={[
@@ -148,7 +150,8 @@ function GardenNews({ runtime }: { runtime: Runtime }) {
   const configured = aiConfigured()
   const input = narrationInput(events, actor => getDisplayName(actor, runtime) ?? t.unnamedPerson, projectId => {
     const project = runtime.getCatalog().projects.get(projectId)
-    return project && localizedProject(project, lang).title
+    // The greeting may be written by an outside AI service.
+    return project && !project.visibility ? localizedProject(project, lang).title : undefined
   }, lang, since === undefined)
   const narrationKey = JSON.stringify([runtime.getSelf().id, since, events, input])
   const [generated, setGenerated] = useState<{ key: string; text: string }>()

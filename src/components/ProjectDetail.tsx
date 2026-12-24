@@ -5,6 +5,7 @@ import { galleryItemsFor, previewUrlFor } from '../lib/cover'
 import { isAdultWork } from '../lib/adultContent'
 import { useMediaAccess } from '../hooks/useAdultSettings'
 import { AdultBadge, AdultCover } from './AdultGate'
+import { VisibilityBadge } from './Sealed'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import { getDisplayName, getProfile } from '../lib/identity'
@@ -56,7 +57,7 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
       <h1 id={titleId} lang={untitled ? documentLanguages[language] : locale}>{displayTitle}</h1>
       {headingActions}
     </div>
-    {adult && <p><AdultBadge /></p>}
+    {(adult || fields.visibility) && <p class="detail-badges"><VisibilityBadge visibility={fields.visibility} />{adult && <AdultBadge />}</p>}
     <p class="lead" lang={locale}>{summary}</p>
     <Tags tags={fields.tags} link={!preview} />
     <dl class="project-meta">
@@ -67,7 +68,7 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
     {access === 'blocked' ? <AdultCover />
       : <>
         {fields.media?.length
-          ? <MediaGallery items={galleryItemsFor(fields)} title={displayTitle} lang={locale} noLinkPreview={adult} blur={access === 'blur'} />
+          ? <MediaGallery items={galleryItemsFor(fields)} title={displayTitle} lang={locale} noLinkPreview={adult || !!fields.visibility} blur={access === 'blur'} />
           : (fields.thumbnailCid || fields.thumbnailUrl || previewUrl) && <Thumbnail cid={fields.thumbnailCid} url={fields.thumbnailUrl}
             projectUrl={previewUrl} title={displayTitle} blur={access === 'blur'} />}
         {access === 'blur' && <p class="adult-blur-note">{t.adult.blurredNote}</p>}

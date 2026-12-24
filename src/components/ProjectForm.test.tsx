@@ -1118,3 +1118,70 @@ it('shows a recruitment preview from a stored draft and saves without a blank op
   await submit()
   expect(saveProject.mock.calls[0][0].recruitment).toEqual({ roles: ['writer', 'sound'], description: '**Join us**' })
 })
+
+const visibilityButtons = () => [...host.querySelectorAll<HTMLButtonElement>('[role="group"][aria-labelledby$="-visibility"] button')]
+const groupView = (groupId: string, name: string) => ({ record: { groupId, name }, owner: 'did:key:self', members: ['did:key:self'], invited: [], declined: [] })
+const GROUP_A = '190b17ef-7ad2-43e4-b374-351e89cc5c46'
+const GROUP_B = '190b17ef-7ad2-43e4-b374-351e89cc5c47'
+function setupVisibility(groups: ReturnType<typeof groupView>[], project?: ProjectRecord, draft: Partial<Draft> = {}) {
+  const preferences = createLocalPreferences()
+  if (!project) preferences.setDraft('new', { ...emptyDraft(), title: 'Title', summary: 'Summary', ...draft })
+  const saveProject = vi.fn<Runtime['saveProject']>(async () => PROJECT_ID)
+  const runtime = {
+    preferences, saveProject, getSelf: () => ({ id: 'did:key:self' }), displayNameFor: () => 'Me',
+    getCatalog: () => ({ groups: new Map(groups.map(group => [group.record.groupId, group])), profiles: new Map() }),
+    presence: { startDeveloping: () => () => {} },
+  } as unknown as Runtime
+  function Harness() {
+    const [, refresh] = useState(0)
+    useEffect(() => preferences.subscribe(() => refresh(value => value + 1)), [])
+    return <LanguageContext.Provider value="en"><ProjectForm runtime={runtime} project={project} /></LanguageContext.Provider>
+  }
+  act(() => render(<Harness />, host))
+  return { preferences, saveProject }
+}
+
+it('posts publicly by default and lets members limit a work to members', async () => {
+  const { preferences, saveProject } = setupVisibility([])
+  const [everyone, members, group] = visibilityButtons()
+  expect(visibilityButtons().map(button => button.textContent)).toEqual(['Everyone', 'Members only', 'Group only'])
+  expect(everyone.getAttribute('aria-pressed')).toBe('true')
+  expect(group.disabled).toBe(true)
+  expect(host.textContent).toContain(messages.en.visibility.needsGroup)
+  act(() => members.click())
+  expect(members.getAttribute('aria-pressed')).toBe('true')
+  expect(createLocalPreferences().get().drafts.new.value?.visibility).toBe('members')
+  await submit()
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ visibility: 'members' }), undefined)
+  preferences.setDraft('new', { ...emptyDraft(), title: 'Title', summary: 'Summary' })
+})
+
+it('requires a group for a group-only work and picks the only one by itself', async () => {
+  const { saveProject } = setupVisibility([groupView(GROUP_A, 'Moon'), groupView(GROUP_B, 'Sun')])
+  act(() => visibilityButtons()[2].click())
+  await submit()
+  expect(saveProject).not.toHaveBeenCalled()
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(messages.en.visibility.missingGroup)
+  act(() => render(null, host))
+  localStorage.clear()
+
+  const single = setupVisibility([groupView(GROUP_A, 'Moon')])
+  act(() => visibilityButtons()[2].click())
+  await submit()
+  expect(single.saveProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ visibility: 'group', groupId: GROUP_A }), undefined)
+})
+
+it('never turns a group-only work public because its author left the group', async () => {
+  const project = { ...projectFields, projectId: PROJECT_ID, visibility: 'group', groupId: GROUP_A } as ProjectRecord
+  const { saveProject } = setupVisibility([groupView(GROUP_B, 'Sun')], project)
+  expect(visibilityButtons()[2].getAttribute('aria-pressed')).toBe('true')
+  await submit()
+  expect(saveProject).not.toHaveBeenCalled()
+})
+
+it('says that limiting a public work does not take back what was already public', () => {
+  setupVisibility([], { ...projectFields, projectId: PROJECT_ID } as ProjectRecord)
+  expect(host.textContent).not.toContain(messages.en.visibility.alreadyPublic)
+  act(() => visibilityButtons()[1].click())
+  expect(host.textContent).toContain(messages.en.visibility.alreadyPublic)
+})

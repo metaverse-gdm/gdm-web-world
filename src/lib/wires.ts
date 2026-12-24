@@ -16,7 +16,7 @@ export const LIMITS = {
   displayName: 48, bio: 1000, request: 600, note: 240, wireBytes: 63 * 1024, recordBytes: 56 * 1024, syncKeys: 128, syncRecords: 64,
   statsProjects: 200, statsBytes: 10 * 1024, groupName: 48, groupMembers: 50, media: 12, review: 280, reviewQuestion: 120,
   highlights: 8, highlight: 40, profileLinks: 8, profileLinkLabel: 32, statusText: 24, statusPreset: 32,
-  threadText: 8000, replyText: 2000, replyRefs: 20, skillName: 64, skillDescription: 1024, skillBytes: 440 * 1024, sealed: 48 * 1024, grantWraps: 128,
+  threadText: 8000, replyText: 2000, replyRefs: 20, skillName: 64, skillDescription: 1024, skillBytes: 440 * 1024, sealed: 48 * 1024, sealedProject: 53 * 1024, grantWraps: 128,
   standinPersona: 400, standinPackLines: 12, standinPackLine: 120, standinNote: 200, standinNotes: 50,
 } as const
 export const REQUEST_INTERVAL_MS = 60_000
@@ -44,7 +44,18 @@ export const contentRatings = ['adult'] as const
 export type ContentRating = typeof contentRatings[number]
 export const validContentRating = (value: unknown): value is ContentRating =>
   contentRatings.some(rating => rating === value)
+/**
+ * Who can read a work that is not public. Its content travels encrypted: `members` for every approved
+ * member of GDM World, `group` for the current members of `groupId`.
+ */
+export const visibilities = ['members', 'group'] as const
+export type Visibility = typeof visibilities[number]
+export const validVisibility = (value: unknown): value is Visibility => visibilities.some(visibility => visibility === value)
+/** Stands for all approved members where a group ID names the readers of sealed content. Never a real group. */
+export const MEMBERS_SCOPE = '00000000-0000-4000-8000-000000000000'
 export type ProjectFields = ProjectText & {
+  /** Absent for public works. Public signed records never carry it; it is set on works opened from sealed records. */
+  visibility?: Visibility
   /** On received signed records, use explicitProjectKind/projectKind to ignore future categories. */
   kind?: ProjectKind
   lang?: Language; translations?: Partial<Record<Language, ProjectText>>
@@ -68,6 +79,12 @@ export type ProjectFields = ProjectText & {
 type ProjectUpsert = ProjectFields & {
   type: 'gdmw:project-upsert'; projectId: string; createdAt: number; updatedAt: number; rev: number
 }
+/** A work only its readers can open. `files` lists its encrypted images, so that anyone can keep them stored. */
+type ProjectSealed = {
+  type: 'gdmw:project-sealed'; projectId: string; createdAt: number; updatedAt: number; rev: number; files?: string[]; sealed: Sealed
+}
+/** What a sealed work contains. `keys` opens each of its images by content ID. */
+export type SealedProjectBody = { fields: Omit<ProjectFields, 'visibility'>; keys?: Record<string, string> }
 type ProjectDelete = { type: 'gdmw:project-delete'; projectId: string; deletedAt: number }
 type Approval = {
   type: 'gdmw:approval'; subject: string; role: Role; issuedAt: number; expiresAt?: number; note?: string
@@ -85,6 +102,9 @@ export type ProfileLink = { url: string; label?: string }
 type Profile = { type: 'gdmw:profile'; displayName: string; bio?: string; avatarCid?: string; links?: ProfileLink[]; updatedAt: number }
 type Reaction = { type: 'gdmw:reaction'; projectId: string; emoji: string; active: boolean; updatedAt: number }
 type Review = { type: 'gdmw:review'; projectId: string; reviewId: string; text: string; createdAt: number; updatedAt: number }
+/** A review of a work that is not public, readable by the same people. */
+type ReviewSealed = { type: 'gdmw:review-sealed'; projectId: string; reviewId: string; createdAt: number; updatedAt: number; sealed: Sealed }
+export type SealedReviewBody = { text: string }
 /** Review IDs are scoped to the author and project, including moderation tombstones. */
 type ReviewDelete = { type: 'gdmw:review-delete'; projectId: string; reviewId: string; author: string; deletedAt: number }
 export const statusPresets = ['developing', 'illustrating', 'composing', 'playing', 'recruiting', 'resting'] as const
@@ -148,7 +168,7 @@ export type LibraryGrant = {
 }
 export type LibraryPayload = LibraryThread | LibraryReply | LibrarySkill | LibraryDelete | LibraryMark | LibraryKey | LibraryGrant
 
-export type CatalogPayload = LibraryPayload | ProjectUpsert | ProjectDelete | Approval | Revocation | Profile
+export type CatalogPayload = LibraryPayload | ProjectUpsert | ProjectSealed | ReviewSealed | ProjectDelete | Approval | Revocation | Profile
   | GroupUpsert | GroupDelete | GroupMembership | Reaction | Review | ReviewDelete | Status | StandIn | StandInNote | StandInNoteDelete | AvatarBlock
 export type RequestPayload = ApprovalRequest | RequestReject
 export type WirePayload = CatalogPayload | RequestPayload | Stats | Digest | Want | SyncRecords | Config | PresencePayload | AvatarRights
@@ -164,6 +184,8 @@ export type RequestRecord = Verified<RequestPayload & Envelope>
 export type StatsRecord = Verified<Stats & Envelope>
 export type PolicyRecord = Verified<(Approval | Revocation) & Envelope>
 export type ProjectRecord = Verified<ProjectUpsert & Envelope>
+export type SealedProjectRecord = Verified<ProjectSealed & Envelope>
+export type SealedReviewRecord = Verified<ReviewSealed & Envelope>
 export type DeleteRecord = Verified<ProjectDelete & Envelope>
 export type ProfileRecord = Verified<Profile & Envelope>
 export type GroupRecord = Verified<GroupUpsert & Envelope>
@@ -362,12 +384,30 @@ export function validSkillBody(value: unknown): value is SkillBody {
     && validSha256(value.sha256) && validInteger(value.size, LIMITS.skillBytes)
     && optionalId(value.projectId) && optionalId(value.threadId) && (value.key === undefined || base64url(value.key, 43, 43))
 }
+const validSealed = (sealed: unknown, max: number = LIMITS.sealed): sealed is Sealed =>
+  isObject(sealed) && hasOnly(sealed, ['groupId', 'keyId', 'iv', 'data'])
+    && validId(sealed.groupId) && validKeyId(sealed.keyId) && base64url(sealed.iv, 16, 16) && base64url(sealed.data, max)
+/** Cover and gallery images, each with a thumbnail. */
+const MAX_PROJECT_FILES = LIMITS.media * 2 + 1
+export const projectImageCids = ({ thumbnailCid, media }: Pick<ProjectFields, 'thumbnailCid' | 'media'>): string[] =>
+  [...new Set([thumbnailCid, ...(media ?? []).flatMap(item => 'cid' in item ? [item.thumb, item.cid] : [])])].filter(cid => cid !== undefined)
+/** Every image must be one of the record's encrypted files, so a sealed work can never point at a readable one. */
+export function validSealedProjectBody(value: unknown, record: SealedProjectRecord): value is SealedProjectBody {
+  if (!isObject(value) || !hasOnly(value, ['fields', 'keys']) || !isObject(value.fields) || !hasOnly(value.fields, projectFieldKeys)
+    || !validProjectFields(value.fields, true)) return false
+  const { keys = {} } = value
+  const { groupId } = record.sealed
+  return isObject(keys) && Object.entries(keys).every(([cid, key]) => validCid(cid) && base64url(key, 43, 43))
+    && (groupId === MEMBERS_SCOPE || value.fields.groupId === groupId)
+    && projectImageCids(value.fields as ProjectFields).every(cid => Object.hasOwn(keys, cid) && record.files?.includes(cid))
+}
+export const validSealedReviewBody = (value: unknown): value is SealedReviewBody =>
+  isObject(value) && hasOnly(value, ['text']) && bounded(value.text, LIMITS.review)
 /** Exactly one of a public body and a sealed one. */
 function validScope(value: Record<string, unknown>, validBody: (body: unknown) => boolean): boolean {
   const { body, sealed } = value
   if (sealed === undefined) return validBody(body)
-  return body === undefined && isObject(sealed) && hasOnly(sealed, ['groupId', 'keyId', 'iv', 'data'])
-    && validId(sealed.groupId) && validKeyId(sealed.keyId) && base64url(sealed.iv, 16, 16) && base64url(sealed.data, LIMITS.sealed)
+  return body === undefined && validSealed(sealed)
 }
 
 const envelopeKeys = ['v', 'type', 'roomId', 'fromId', 'signature', 'delegation']
@@ -383,6 +423,12 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
         // Preserve unknown signed values for verification and relay; category
         // consumers ignore them. Locally authored fields are validated strictly.
         && value.updatedAt >= value.createdAt && validInteger(value.rev, Number.MAX_SAFE_INTEGER) && validProjectFields(value, true)
+    case 'gdmw:project-sealed':
+      return fields('projectId', 'createdAt', 'updatedAt', 'rev', 'files', 'sealed')
+        && validId(value.projectId) && validDate(value.createdAt) && validDate(value.updatedAt)
+        && value.updatedAt >= value.createdAt && validInteger(value.rev, Number.MAX_SAFE_INTEGER) && validSealed(value.sealed, LIMITS.sealedProject)
+        && (value.files === undefined || Array.isArray(value.files) && value.files.length > 0 && value.files.length <= MAX_PROJECT_FILES
+          && value.files.every(validCid) && new Set(value.files).size === value.files.length)
     case 'gdmw:project-delete':
       return fields('projectId', 'deletedAt') && validId(value.projectId) && validDate(value.deletedAt)
     case 'gdmw:approval':
@@ -414,6 +460,10 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
     case 'gdmw:review':
       return fields('projectId', 'reviewId', 'text', 'createdAt', 'updatedAt')
         && validId(value.projectId) && validId(value.reviewId) && bounded(value.text, LIMITS.review)
+        && validDate(value.createdAt) && validDate(value.updatedAt) && value.updatedAt >= value.createdAt
+    case 'gdmw:review-sealed':
+      return fields('projectId', 'reviewId', 'createdAt', 'updatedAt', 'sealed')
+        && validId(value.projectId) && validId(value.reviewId) && validSealed(value.sealed)
         && validDate(value.createdAt) && validDate(value.updatedAt) && value.updatedAt >= value.createdAt
     case 'gdmw:review-delete':
       return fields('projectId', 'reviewId', 'author', 'deletedAt')
@@ -513,6 +563,8 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
 function signedTime(wire: Wire): number | undefined {
   switch (wire.type) {
     case 'gdmw:project-upsert':
+    case 'gdmw:project-sealed':
+    case 'gdmw:review-sealed':
     case 'gdmw:stats':
     case 'gdmw:profile':
     case 'gdmw:group-upsert':
@@ -547,6 +599,23 @@ function signedTime(wire: Wire): number | undefined {
 
 const resolvedPeople = new WeakMap<Wire, string>()
 export const personId = (wire: Verified): string => resolvedPeople.get(wire) ?? wire.fromId
+
+type Opened<T extends SealedProjectRecord | SealedReviewRecord> = Omit<T, 'type' | 'sealed' | 'files'>
+function opened<T extends SealedProjectRecord | SealedReviewRecord, R extends Verified>(record: T, build: (envelope: Opened<T>) => object): R {
+  const envelope: Record<string, unknown> = { ...record }
+  for (const key of ['type', 'sealed', 'files']) delete envelope[key]
+  const readable = build(envelope as Opened<T>) as R
+  resolvedPeople.set(readable, personId(record))
+  return readable
+}
+/**
+ * The readable form of a sealed record, for this device only: it keeps the signature of the sealed
+ * record as its identity, so it does not verify as a public record and is never stored or sent.
+ */
+export const openedProject = (record: SealedProjectRecord, fields: SealedProjectBody['fields']): ProjectRecord =>
+  opened(record, envelope => ({ ...fields, ...envelope, type: 'gdmw:project-upsert', visibility: record.sealed.groupId === MEMBERS_SCOPE ? 'members' : 'group' }))
+export const openedReview = (record: SealedReviewRecord, { text }: SealedReviewBody): ReviewRecord =>
+  opened(record, envelope => ({ ...envelope, type: 'gdmw:review', text }))
 
 function readVerified(value: unknown, recordsOnly: boolean, now: number): Verified | undefined {
   try {
@@ -584,6 +653,7 @@ export function isLibrary(record: Wire): record is LibraryPayload & Envelope {
 }
 export function isCatalog(record: Wire): record is CatalogPayload & Envelope {
   return record.type === 'gdmw:project-upsert' || record.type === 'gdmw:project-delete'
+    || record.type === 'gdmw:project-sealed' || record.type === 'gdmw:review-sealed'
     || record.type === 'gdmw:approval' || record.type === 'gdmw:revocation' || record.type === 'gdmw:profile'
     || record.type === 'gdmw:group-upsert' || record.type === 'gdmw:group-delete' || record.type === 'gdmw:group-membership'
     || isReaction(record) || record.type === 'gdmw:status' || record.type === 'gdmw:standin'

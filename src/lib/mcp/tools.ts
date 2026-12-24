@@ -53,6 +53,9 @@ function page<T>(entries: readonly T[], args: JsonObject, project: (entry: T) =>
   return result()
 }
 
+/** Works limited to members or a group stay on this device: an agent may pass on whatever it reads. */
+const publicProjects = (catalog: Catalog) => [...catalog.projects.values()].filter(project => !project.visibility)
+
 function projectSummary(catalog: Catalog, project: ProjectRecord): JsonObject {
   const group = projectGroup(catalog, project)
   const kind = explicitProjectKind(project)
@@ -107,7 +110,7 @@ export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, g
     ...pageProperties, sort: sortProperty, vrchatOnly: vrchatOnlyProperty, contentRating: contentRatingProperty,
   })), args => {
     const catalog = getCatalog()
-    return page(searchProjects(catalog.projects.values(), {
+    return page(searchProjects(publicProjects(catalog), {
       sort: args.sort as 'updatedAt' | 'createdAt' | undefined,
       vrchatOnly: args.vrchatOnly as boolean | undefined,
       contentRating: args.contentRating as 'adult' | 'all' | undefined,
@@ -119,7 +122,7 @@ export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, g
     vrchatOnly: vrchatOnlyProperty, contentRating: contentRatingProperty,
   })), args => {
     const catalog = getCatalog()
-    return page(searchProjects(catalog.projects.values(), {
+    return page(searchProjects(publicProjects(catalog), {
       query: args.query as string | undefined, tag: args.tag as string | undefined,
       recruitingOnly: args.recruitingOnly as boolean | undefined,
       vrchatOnly: args.vrchatOnly as boolean | undefined,
@@ -133,7 +136,7 @@ export function registerCatalogTools(provider: Pick<Provider, 'registerTool'>, g
     if (!validId(args.id)) return toolError('Invalid project ID')
     const catalog = getCatalog()
     const project = catalog.projects.get(args.id)
-    if (!project) return toolError('Project not found')
+    if (!project || project.visibility) return toolError('Project not found')
     const result = projectDetail(catalog, project)
     return bytes(result) <= MAX_OUTPUT_BYTES ? result : toolError('Project detail exceeds output size limit')
   })

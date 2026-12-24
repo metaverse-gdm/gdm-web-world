@@ -19,6 +19,7 @@ import { createLocalPreferences } from './localPreferences'
 import { createLibraryAgent } from './library/agent'
 import { createLibraryLocal } from './library/local'
 import { createLibraryRuntime } from './library/runtime'
+import { sealImages, unsealImages } from './sealedImages'
 import { createMcpController } from './mcp/provider'
 import { createPresenceRuntime } from './presenceRuntime'
 import { createRequestStore, pendingRequests } from './requests'
@@ -29,10 +30,10 @@ import { createCatalogAdapter } from './vault/catalogAdapter'
 import { createCatalogImages } from './vault/catalogImages'
 import { createSharedVault } from './vault/controllers'
 import { createPersonalVault } from './vault/personalVault'
-import { bounded, isCatalog, LIMITS, makeWire, personId, REQUEST_INTERVAL_MS, validGroupFields, validProjectFields, validStatusFields, validStandInFields, validStandInText } from './wires'
+import { bounded, isCatalog, LIMITS, makeWire, MEMBERS_SCOPE, personId, REQUEST_INTERVAL_MS, validGroupFields, validProjectFields, validStatusFields, validStandInFields, validStandInText, validVisibility } from './wires'
 import { NOTE_COOLDOWN_MS } from './standin/standinNotes'
 import type {
-  CatalogRecord, GroupFields, ProjectFields, ProjectRecord, ReactionRecord, RequestRecord, Role, StatsMetric, StatsRecord,
+  CatalogRecord, GroupFields, ProjectFields, ProjectRecord, ReactionRecord, RequestRecord, Role, SealedProjectRecord, SealedReviewRecord, StatsMetric, StatsRecord,
   StatusFields, StandInFields, VerifiedRecord,
 } from './wires'
 
@@ -83,7 +84,7 @@ function startRuntime(identity: DidIdentity) {
   function updateCatalog() {
     const now = Date.now()
     const records = store.get()
-    catalog = deriveCatalog(records, ROOT_ADMIN_DIDS, now, profiles.bodies())
+    catalog = deriveCatalog(records, ROOT_ADMIN_DIDS, now, profiles.bodies(), undefined, { ...library.reader, self: localPerson.get().id })
     if (catalogReady) avatars.prune()
     const bodies = avatars.bodies()
     const self = localPerson.get().id, model = avatarSharing.own()
@@ -217,9 +218,9 @@ function startRuntime(identity: DidIdentity) {
       },
     },
   })
-  const publish = (wire: VerifiedRecord) => {
-    receive([wire], false)
-    network.send(null, wire)
+  const publish = (...wires: VerifiedRecord[]) => {
+    receive(wires, false)
+    for (const wire of wires) network.send(null, wire)
   }
   const statsPublisher = createStatsPublisher({ get identity() { return identity }, selfId: () => localPerson.get().id,
     store: stats, ready: statsMirror.ready, publish })
@@ -241,7 +242,7 @@ function startRuntime(identity: DidIdentity) {
   }
   profiles.bootstrap()
   const library = createLibraryRuntime({ get identity() { return identity }, selfId: () => localPerson.get().id, catalog: () => current(),
-    ready: mirror.ready, requireMember: () => requireMember(), requireSamePerson, publish: wire => publish(wire), changed: emit })
+    ready: mirror.ready, requireMember: () => requireMember(), requireSamePerson, publish: wire => publish(wire), changed: emit, worksOpened: updateCatalog })
   const libraryLocal = createLibraryLocal(emit)
   const libraryAgent = createLibraryAgent({ library, catalog: () => current(), selfId: () => localPerson.get().id,
     learned: libraryLocal.learned, changed: emit })
@@ -282,10 +283,30 @@ function startRuntime(identity: DidIdentity) {
     if (fields.groupId !== undefined && !current().groups.get(fields.groupId)?.members.includes(author)) {
       throw new Error('参加しているグループを選んでください。')
     }
+    const { visibility, ...content } = fields
+    if (visibility !== undefined && !validVisibility(visibility)) throw new Error('入力内容を確認してください。')
+    if (visibility === 'group' && content.groupId === undefined) throw new Error('参加しているグループを選んでください。')
     const projectId = id ?? crypto.randomUUID()
+    if (visibility) {
+      const { files, keys, fields: sealed } = await sealImages(content, previous && library.imageKeysOf(previous))
+      const now = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
+      // Take back the public version first, so that clients unaware of sealed works stop listing it.
+      const withdrawal = previous && !previous.visibility
+        ? await makeWire(identity, { type: 'gdmw:project-delete', projectId, deletedAt: now }) : undefined
+      if (withdrawal) requireSamePerson(withdrawal, author)
+      const updatedAt = withdrawal ? now + 1 : now
+      await library.publishSealed<SealedProjectRecord>({ type: 'gdmw:project-sealed', projectId, updatedAt, createdAt: previous?.createdAt ?? updatedAt,
+        rev: (previous?.rev ?? 0) + 1, ...(files.length && { files }) }, { fields: sealed, ...(files.length && { keys }) },
+      visibility === 'group' ? content.groupId! : MEMBERS_SCOPE, author, () => { check() }, wire => {
+        beforePublish?.()
+        publish(...(withdrawal ? [withdrawal] : []), wire)
+      })
+      return projectId
+    }
+    const readable = await unsealImages(content)
     const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
     const wire = await makeWire(identity, {
-      ...fields, type: 'gdmw:project-upsert', projectId,
+      ...readable, type: 'gdmw:project-upsert', projectId,
       updatedAt, createdAt: previous?.createdAt ?? updatedAt, rev: (previous?.rev ?? 0) + 1,
     })
     requireSamePerson(wire, author)
@@ -498,12 +519,24 @@ function startRuntime(identity: DidIdentity) {
       text = text.trim()
       if (!bounded(text, LIMITS.review)) throw new Error('入力内容を確認してください。')
       const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1)
-      const wire = await makeWire(identity, {
-        type: 'gdmw:review', projectId, reviewId: reviewId ?? crypto.randomUUID(), text,
-        createdAt: previous?.createdAt ?? updatedAt, updatedAt,
-      })
+      const review = { projectId, reviewId: reviewId ?? crypto.randomUUID(), createdAt: previous?.createdAt ?? updatedAt, updatedAt }
+      const scope = () => {
+        const project = current().projects.get(projectId)
+        return project?.visibility === 'members' ? MEMBERS_SCOPE : project?.visibility === 'group' ? project.groupId : undefined
+      }
+      const target = scope()
+      const recheck = () => {
+        if (check()?.signature !== previous?.signature) throw new Error('メッセージが更新されました。')
+        // A review must never reach more people than the work it is about.
+        if (scope() !== target) throw new Error('更新されたプロジェクトを開き直してください。')
+      }
+      if (target !== undefined) {
+        await library.publishSealed<SealedReviewRecord>({ type: 'gdmw:review-sealed', ...review }, { text }, target, author, recheck)
+        return
+      }
+      const wire = await makeWire(identity, { type: 'gdmw:review', ...review, text })
       requireSamePerson(wire, author)
-      if (check()?.signature !== previous?.signature) throw new Error('メッセージが更新されました。')
+      recheck()
       publish(wire)
     },
     async deleteReview(projectId: string, reviewId: string, author: string) {

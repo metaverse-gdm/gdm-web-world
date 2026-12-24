@@ -70,11 +70,12 @@ export function ApprovalPrompt({ runtime }: { runtime: Runtime }) {
 
 function fromProject(project: ProjectRecord): Draft {
   const { title, summary, description, lang, translations, url, gameUrl, bgmUrl, highlights, repoUrl, tags,
-    thumbnailCid, thumbnailUrl, media, groupId, recruitment, vrchatWorld, contentRating, reviewQuestion } = project
+    thumbnailCid, thumbnailUrl, media, groupId, recruitment, vrchatWorld, contentRating, reviewQuestion, visibility } = project
   return foldLegacyCover({ title, summary, description, kind: explicitProjectKind(project), lang, translations, url: url ?? '', gameUrl, bgmUrl, highlights: highlights?.join('\n'), repoUrl: repoUrl ?? '', tags: tags.join(', '), thumbnailCid, thumbnailUrl, media, groupId,
     ...(vrchatWorld ? { vrchatWorld } : {}),
     ...(contentRating === 'adult' ? { contentRating } : {}),
     ...(reviewQuestion ? { reviewQuestion } : {}),
+    ...(visibility ? { visibility } : {}),
     ...(recruitment ? { recruitment: { ...recruitment, enabled: true } } : {}) })
 }
 
@@ -144,7 +145,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const update = (fields: Partial<Draft>) => runtime.preferences.setDraft(slot, { ...load(), ...fields })
   const previewAccess = useMediaAccess(draft)
   const autoUrl = !draft.media?.length && draft.contentRating !== 'adult'
-    ? previewUrlFor({ url: draft.url.trim(), gameUrl: draft.gameUrl?.trim() }) : undefined
+    ? previewUrlFor({ url: draft.url.trim(), gameUrl: draft.gameUrl?.trim(), visibility: draft.visibility }) : undefined
   const tabId = (language: Language) => `${ids}-tab-${language}`
   const panelId = (language: Language) => `${ids}-panel-${language}`
   const sectionTabId = (value: Section) => `${ids}-section-tab-${value}`
@@ -155,6 +156,11 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   const myGroups = [...runtime.getCatalog().groups.values()].filter(group => group.members.includes(self))
   // A group the author has since left is dropped rather than blocking the save.
   const groupId = myGroups.some(group => group.record.groupId === draft.groupId) ? draft.groupId : undefined
+  const missingGroup = (visibility: Draft['visibility'], chosen = groupId) => visibility === 'group' && !chosen
+  const groupMissing = validated && missingGroup(draft.visibility)
+  const setVisibility = (visibility: Draft['visibility']) => update({ visibility,
+    // With a single group there is nothing to choose.
+    ...(visibility === 'group' && !groupId && { groupId: myGroups.length === 1 ? myGroups[0].record.groupId : undefined }) })
   const emptyLanguages = languages.filter(language => language !== primary && !hasText(textFor(draft, primary, language)))
 
   useLayoutEffect(() => {
@@ -267,7 +273,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
   }
   const invalidLinks = linkFields.filter(field => invalidLink(draft, field))
   const sectionErrors: Record<Section, boolean> = {
-    basic: issues.length > 0 || validated && invalidHighlights(draft), media: mediaInvalid || validated && (mediaPending || invalidLinks.includes('bgmUrl')), links: validated && invalidLinks.some(field => field !== 'bgmUrl'), recruitment: false,
+    basic: issues.length > 0 || groupMissing || validated && invalidHighlights(draft), media: mediaInvalid || validated && (mediaPending || invalidLinks.includes('bgmUrl')), links: validated && invalidLinks.some(field => field !== 'bgmUrl'), recruitment: false,
   }
 
   function validate() {
@@ -280,6 +286,11 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
       setSection('basic')
       setTab(incomplete.language)
       setFocusRequest({ selector: '#' + panelId(incomplete.language) + '-' + incomplete.field })
+      return false
+    }
+    if (missingGroup(latest.visibility)) {
+      setSection('basic')
+      setFocusRequest({ selector: `#${ids}-visibility-group button` })
       return false
     }
     if (invalidHighlights(latest)) {
@@ -399,6 +410,22 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
             </div>
           </div>
           <div class="project-kind-field">
+            <div class="field-label"><span id={`${ids}-visibility`}>{t.visibility.label}</span><InfoHint>{t.visibility.hint}</InfoHint></div>
+            <div class="language-switcher project-kind-switcher visibility-switcher" role="group" aria-labelledby={`${ids}-visibility`} aria-describedby={`${ids}-visibility-readers`}>
+              <button type="button" aria-pressed={!draft.visibility} onClick={() => setVisibility(undefined)}><Icon name="globe" />{t.visibility.public}</button>
+              <button type="button" aria-pressed={draft.visibility === 'members'} onClick={() => setVisibility('members')}><Icon name="lock" />{t.visibility.members}</button>
+              <button type="button" aria-pressed={draft.visibility === 'group'} disabled={!myGroups.length && draft.visibility !== 'group'}
+                onClick={() => setVisibility('group')}><Icon name="users" />{t.visibility.group}</button>
+            </div>
+            <small id={`${ids}-visibility-readers`} class="muted">{t.visibility.readers[draft.visibility ?? 'public']}{!myGroups.length && ` ${t.visibility.needsGroup}`}</small>
+            {project && !project.visibility && draft.visibility && <small class="muted" role="status">{t.visibility.alreadyPublic}</small>}
+          </div>
+          {draft.visibility === 'group' && myGroups.length > 0 && <div class="project-description-field" id={`${ids}-visibility-group`}>
+            <Select label={t.visibility.chooseGroup} labelIcon="users" value={groupId ?? ''} onChange={value => update({ groupId: value || undefined })}
+              options={[...(groupId ? [] : [{ value: '', label: '—' }]), ...myGroups.map(group => ({ value: group.record.groupId, label: group.record.name }))]} />
+          </div>}
+          {groupMissing && <small class="error" role="alert">{t.visibility.missingGroup}</small>}
+          <div class="project-kind-field">
             <div class="field-label"><span id={`${ids}-rating`}>{t.projectForm.contentRating}</span><InfoHint>{t.projectForm.contentRatingHint}</InfoHint></div>
             <div class="language-switcher project-kind-switcher" role="group" aria-labelledby={`${ids}-rating`}>
               <button type="button" aria-pressed={draft.contentRating !== 'adult'} onClick={() => update({ contentRating: undefined })}>{t.projectForm.contentRatingAll}</button>
@@ -483,7 +510,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
             <input type="checkbox" name="vrchat-world" checked={!!draft.vrchatWorld}
               onChange={event => update({ vrchatWorld: event.currentTarget.checked ? true : undefined })} />{t.projectForm.vrchatWorld}
           </label>
-          {myGroups.length > 0 && <Select label={t.group} labelIcon="users" value={groupId ?? ''} onChange={value => update({ groupId: value || undefined })}
+          {myGroups.length > 0 && draft.visibility !== 'group' && <Select label={t.group} labelIcon="users" value={groupId ?? ''} onChange={value => update({ groupId: value || undefined })}
             options={[{ value: '', label: t.noGroup }, ...myGroups.map(group => ({ value: group.record.groupId, label: group.record.name }))]} />}
         </div>
         <div class="project-form-panel form-stack" role="tabpanel" id={sectionPanelId('recruitment')}

@@ -99,7 +99,8 @@ export function createProjectWriter(access: ProjectWriteAccess) {
     if (!catalog.roles.get(authorId)) return
     const projectId = updating ? args.projectId : undefined
     const previous = validId(projectId) ? catalog.projects.get(projectId) : undefined
-    if (updating && (!previous || personId(previous) !== authorId)) return
+    // Works that are not public are neither shown to agents nor changed by them.
+    if (updating && (!previous || previous.visibility || personId(previous) !== authorId)) return
     const before = previous && projectFields(previous)
     const candidate: Record<string, unknown> = before ? { ...before } : { description: '', tags: [] }
     for (const key of Object.keys(createProperties)) {

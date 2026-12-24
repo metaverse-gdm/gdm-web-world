@@ -1583,3 +1583,16 @@ button.plaza-label:not(:disabled):active { transform: translate(-50%, -100%); }
 .adult-cover strong { color: var(--text); }
 .adult-blur :is(img, video, iframe) { filter: blur(24px); }
 .adult-blur-note { margin: 0; color: var(--text-muted); font-size: 12px; }
+
+/* Works only members or one group can see. */
+/* Keeps its corners even when narrow screens need two rows. */
+.visibility-switcher { border-radius: 21px; }
+.visibility-badge {
+  display: inline-flex; flex: 0 0 auto; align-self: center; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px;
+  font-size: 11px; font-weight: 650; white-space: nowrap; color: var(--text); background-color: var(--surface-muted, var(--rose-soft));
+}
+.visibility-badge svg { width: 11px; height: 11px; }
+.works-card .visibility-badge { margin-inline-end: 4px; vertical-align: middle; }
+.detail-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.sealed-waiting { display: flex; align-items: center; gap: 6px; margin: 0; }
+.sealed-waiting svg { flex: none; width: 16px; height: 16px; }

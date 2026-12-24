@@ -14,7 +14,7 @@ export type NoteWork = { id: string; title: string }
 type Turn = { text: string; user?: boolean }
 
 export function noteWorks(catalog: Catalog, owner: string): NoteWork[] {
-  return [...catalog.projects.values()].filter(work => personId(work) === owner && !isAdultWork(work))
+  return [...catalog.projects.values()].filter(work => personId(work) === owner && !isAdultWork(work) && !work.visibility)
     .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, STANDIN_LIMITS.works)
     .map(work => ({ id: work.projectId, title: omitDids(work.title) }))
 }

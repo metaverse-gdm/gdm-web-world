@@ -6,6 +6,7 @@ import { HomeToggle } from './AddToHome'
 import { LauncherIcon } from './LauncherIcon'
 import { isAdultWork } from '../lib/adultContent'
 import { AdultBadge } from './AdultGate'
+import { VisibilityBadge } from './Sealed'
 
 export function DetailLink({ projectId, title, className = 'home-detail-link', description, children }: {
   projectId: string; title: string; className?: string; description?: string; children?: ComponentChildren
@@ -33,7 +34,7 @@ export function WorkEntryCard({ entry, isNew }: { entry: WorkEntry; isNew: boole
             aria-label={`${title} ${t.opensInNewTab}`}>{title}</a>}
       </h2>
       {isNew && <span class="sr-only">{t.newWork}</span>}
-      <p>{project && isAdultWork(project) && <AdultBadge />}{description}</p>
+      <p><VisibilityBadge visibility={project?.visibility} />{project && isAdultWork(project) && <AdultBadge />}{description}</p>
       {aiSplit ? <dl class="works-ai" data-ai="optional">
         <div><dt>{t.home.aiWithout}</dt><dd>{aiSplit.url ?
           <a href={aiSplit.url} target="_blank" rel="noopener noreferrer">{aiSplit.without}<span class="sr-only"> {t.opensInNewTab}</span></a> : aiSplit.without}</dd></div>

@@ -1,9 +1,10 @@
 import type { DidIdentity } from '../../crypto/didIdentity'
-import type { Catalog } from '../catalogStore'
-import { getImageBlob } from '../imageBlobs'
+import { inScope, scopeMembers } from '../catalogStore'
+import type { Catalog, SealedReader } from '../catalogStore'
+import { addImageKeys, getImageBlob } from '../imageBlobs'
 import { pinBlob } from '../mistClient'
-import { LIMITS, makeWire, personId, validReplyBody, validSkillBody, validThreadBody } from '../wires'
-import type { LibraryItem, LibraryMarkName, LibraryPayload, LibraryReply, LibrarySkill, LibraryThread, ReplyBody, SkillBody, ThreadBody, VerifiedRecord } from '../wires'
+import { LIMITS, makeWire, MEMBERS_SCOPE, openedProject, openedReview, personId, validReplyBody, validSealedProjectBody, validSealedReviewBody, validSkillBody, validThreadBody } from '../wires'
+import type { LibraryItem, LibraryMarkName, LibraryPayload, LibraryReply, LibrarySkill, LibraryThread, ProjectRecord, ReplyBody, ReviewRecord, SealedProjectBody, SealedProjectRecord, SealedReviewBody, SealedReviewRecord, SkillBody, ThreadBody, VerifiedRecord } from '../wires'
 import type { ReplyRecord, SkillRecord, ThreadRecord } from './index'
 import { createGroupKey, deviceKey, openBody, packFile, sealBody, sha256, unpackFile, unwrapGroupKey, wrapGroupKey } from './seal'
 import type { DeviceKey, GroupKey, SealContext } from './seal'
@@ -18,6 +19,7 @@ const NEEDS_GROUP = '参加しているグループを選んでください。'
 const INVALID = '入力内容を確認してください。'
 const MISSING_THREAD = 'このスレッドは見つかりません。'
 const MISSING_SKILL = 'この Skill は見つかりません。'
+const TOO_LONG = '限定公開にするには内容が長すぎます。説明文や翻訳を短くしてください。'
 const CANNOT_DELETE = 'この書き込みを削除できません。'
 
 type Options = {
@@ -31,19 +33,25 @@ type Options = {
   requireSamePerson(wire: VerifiedRecord, id: string): void
   publish(wire: VerifiedRecord): void
   changed(): void
+  /** Sealed works or reviews became readable, so the catalog has to be derived again. */
+  worksOpened?(): void
 }
 type Unscoped<T> = T extends unknown ? Omit<T, 'body' | 'sealed'> : never
-type Sealable = ThreadRecord | ReplyRecord | SkillRecord
+type SealedWork = SealedProjectRecord | SealedReviewRecord
+type Sealable = ThreadRecord | ReplyRecord | SkillRecord | SealedWork
+type Unsealed<T> = Pick<T, Exclude<keyof T, 'sealed' | 'fromId' | 'v' | 'roomId' | 'signature' | 'delegation' | symbol>>
 export type NewThread = Omit<ThreadBody, 'agent'> & { groupId?: string; agent?: boolean }
 export type NewReply = { text: string; agent?: boolean }
 export type NewSkill = { projectId?: string; threadId?: string; groupId?: string }
 
 const contextOf = (record: Sealable): SealContext => ({
   type: record.type, fromId: record.fromId, createdAt: record.createdAt,
-  ...(record.type === 'gdmw:library-thread' ? { id: record.threadId }
+  ...(record.type === 'gdmw:project-sealed' ? { id: record.projectId, parent: `${record.updatedAt} ${record.rev}` }
+    : record.type === 'gdmw:review-sealed' ? { id: record.reviewId, parent: `${record.projectId} ${record.updatedAt}` }
+    : record.type === 'gdmw:library-thread' ? { id: record.threadId }
     : record.type === 'gdmw:library-reply' ? { id: record.replyId, parent: record.threadId } : { id: record.skillId, parent: record.file }),
 })
-const validFor = (record: Sealable, body: unknown) => record.type === 'gdmw:library-thread' ? validThreadBody(body)
+const validFor = (record: ThreadRecord | ReplyRecord | SkillRecord, body: unknown) => record.type === 'gdmw:library-thread' ? validThreadBody(body)
   : record.type === 'gdmw:library-reply' ? validReplyBody(body) : validSkillBody(body)
 
 export function createLibraryRuntime(options: Options) {
@@ -51,6 +59,11 @@ export function createLibraryRuntime(options: Options) {
   const keyName = (groupId: string, keyId: string) => `${groupId} ${keyId}`
   /** Opened bodies by record signature; `null` marks one that can never be opened. */
   const opened = new Map<string, unknown>()
+  /** Opened works and reviews by record signature; `null` marks one that can never be opened. */
+  const works = new Map<string, ProjectRecord | ReviewRecord | null>()
+  /** The last version opened of each work, shown for the moment it takes to open the next one. */
+  const lastOpened = new Map<string, ProjectRecord>()
+  const projectKeys = new WeakMap<ProjectRecord, Record<string, string>>()
   const triedGrants = new Set<string>()
   let device: DeviceKey | undefined
   let announcing: string | undefined
@@ -64,6 +77,9 @@ export function createLibraryRuntime(options: Options) {
 
   const index = () => options.catalog().library
   const isGroupMember = (groupId: string) => !!options.catalog().groups.get(groupId)?.members.includes(options.selfId())
+
+  /** Unlike a group's threads, works can also be sealed for all approved members. */
+  const isReader = (scope: string) => inScope(options.catalog(), scope, options.selfId())
 
   async function currentDevice() {
     const identity = options.identity
@@ -87,7 +103,7 @@ export function createLibraryRuntime(options: Options) {
       if (key) keys.set(keyName(key.groupId, key.keyId), key)
     }
     let changed = false
-    const records: Sealable[] = [...library.threads.values(), ...[...library.replies.values()].flat().map(reply => reply.record), ...library.skills.values()]
+    const records: (ThreadRecord | ReplyRecord | SkillRecord)[] = [...library.threads.values(), ...[...library.replies.values()].flat().map(reply => reply.record), ...library.skills.values()]
     for (const record of records) {
       if (!record.sealed || opened.has(record.signature)) continue
       const key = keys.get(keyName(record.sealed.groupId, record.sealed.keyId))
@@ -100,7 +116,43 @@ export function createLibraryRuntime(options: Options) {
       opened.set(record.signature, body)
       changed = true
     }
-    if (changed && !disposed) { version++; options.changed() }
+    let worksChanged = false
+    const { sealed } = options.catalog()
+    for (const record of sealed ? [...sealed.projects.values(), ...sealed.reviews] : []) {
+      if (works.has(record.signature)) continue
+      const key = keys.get(keyName(record.sealed.groupId, record.sealed.keyId))
+      if (!key) continue
+      let body: unknown
+      try { body = await openBody(key, contextOf(record), record.sealed) } catch { /* Damaged, or sealed for something else. */ }
+      keepWork(record, body)
+      worksChanged = true
+    }
+    if (disposed) return
+    if (changed) version++
+    if (worksChanged && options.worksOpened) options.worksOpened()
+    else if (changed || worksChanged) options.changed()
+  }
+  function keepWork(record: SealedWork, body: unknown) {
+    if (record.type === 'gdmw:review-sealed') {
+      works.set(record.signature, validSealedReviewBody(body) ? openedReview(record, body) : null)
+      return
+    }
+    if (!validSealedProjectBody(body, record)) { works.set(record.signature, null); return }
+    const project = openedProject(record, body.fields)
+    if (body.keys) { projectKeys.set(project, body.keys); addImageKeys(body.keys) }
+    works.set(record.signature, project)
+  }
+  const reader: Omit<SealedReader, 'self'> = {
+    project(record) {
+      const project = works.get(record.signature) as ProjectRecord | null | undefined
+      if (project) lastOpened.set(record.projectId, project)
+      if (project !== undefined) return project ?? undefined
+      const previous = lastOpened.get(record.projectId)
+      return previous && personId(previous) === personId(record)
+        && (record.sealed.groupId === MEMBERS_SCOPE ? previous.visibility === 'members' : previous.visibility === 'group' && previous.groupId === record.sealed.groupId)
+        ? previous : undefined
+    },
+    review: record => works.get(record.signature) as ReviewRecord | null | undefined ?? undefined,
   }
   function enqueue<T>(job: () => Promise<T>): Promise<T> {
     const result = jobs.then(job)
@@ -115,11 +167,10 @@ export function createLibraryRuntime(options: Options) {
     options.publish(wire)
   }
 
-  /** Lets the viewer's groups encrypt for this device. People outside any group publish nothing. */
+  /** Lets other members encrypt for this device. People who are not approved publish nothing. */
   async function announceDevice() {
     const self = options.selfId()
-    const catalog = options.catalog()
-    if (!catalog.roles.get(self) || ![...catalog.groups.values()].some(group => group.members.includes(self))) return
+    if (!options.catalog().roles.get(self)) return
     const own = await currentDevice()
     const name = `${self} ${own.did}`
     if (index()?.devices.get(self)?.get(own.did) === own.key || announcing === name) return
@@ -131,18 +182,18 @@ export function createLibraryRuntime(options: Options) {
 
   const memberDevices = (groupId: string) => {
     const catalog = options.catalog()
-    return (catalog.groups.get(groupId)?.members ?? []).flatMap(did => [...catalog.library?.devices.get(did) ?? []].map(([leaf, key]) => ({ did: leaf, key })))
+    return scopeMembers(catalog, groupId).flatMap(did => [...catalog.library?.devices.get(did) ?? []].map(([leaf, key]) => ({ did: leaf, key })))
   }
   /** Current members' grants decide who still needs a key: anyone else could claim to have delivered it. */
   function missingDevices(groupId: string, keyId: string) {
-    const members = options.catalog().groups.get(groupId)?.members ?? []
+    const members = scopeMembers(options.catalog(), groupId)
     const reached = new Set((index()?.grants ?? []).filter(grant => grant.groupId === groupId && grant.keyId === keyId && members.includes(personId(grant)))
       .flatMap(grant => grant.wraps.map(wrap => wrap.to)))
     return memberDevices(groupId).filter(({ did }) => !reached.has(did))
   }
   /** Everyone who ever got or gave the key, whoever signed the grant, must still be a member. */
   function usableKeys(groupId: string) {
-    const members = options.catalog().groups.get(groupId)?.members ?? []
+    const members = scopeMembers(options.catalog(), groupId)
     const devices = new Set(memberDevices(groupId).map(({ did }) => did))
     const candidates = new Map<string, { at: number; clean: boolean }>()
     for (const grant of index()?.grants ?? []) {
@@ -160,7 +211,7 @@ export function createLibraryRuntime(options: Options) {
       const wrapped = await wrapGroupKey(key, devices.slice(start, start + LIMITS.grantWraps))
       if (!wrapped.wraps.length) continue
       await sign({ type: 'gdmw:library-grant', groupId: key.groupId, keyId: key.keyId, ...wrapped, createdAt: Date.now() }, author, () => {
-        if (options.requireMember() !== author || !isGroupMember(key.groupId)) throw new Error(NEEDS_GROUP)
+        if (options.requireMember() !== author || !isReader(key.groupId)) throw new Error(NEEDS_GROUP)
       })
     }
   }
@@ -180,7 +231,7 @@ export function createLibraryRuntime(options: Options) {
   /** Newcomers read earlier posts once any member who has the keys is online. */
   function scheduleGrants() {
     if (grantTimer !== undefined || disposed) return
-    const pending = () => [...keys.values()].filter(key => isGroupMember(key.groupId) && missingDevices(key.groupId, key.keyId).length)
+    const pending = () => [...keys.values()].filter(key => isReader(key.groupId) && missingDevices(key.groupId, key.keyId).length)
     if (!pending().length) return
     const [min, max] = GRANT_DELAY_MS
     grantTimer = setTimeout(() => {
@@ -246,7 +297,34 @@ export function createLibraryRuntime(options: Options) {
   }
 
   return {
-    refresh, view,
+    refresh, view, reader,
+    /** Encryption keys of the images in an opened work. */
+    imageKeysOf: (project: ProjectRecord) => projectKeys.get(project),
+    /**
+     * Seals a work or a review for a scope and hands the signed record to `publish`. The writer's own
+     * copy is readable at once, without waiting for the record to be opened again.
+     */
+    async publishSealed<T extends SealedWork>(payload: Unsealed<T>, content: T extends SealedProjectRecord ? SealedProjectBody : SealedReviewBody,
+      scope: string, author: string, check: () => void, publish: (wire: T) => void = options.publish) {
+      await options.ready
+      const guard = () => {
+        if (options.requireMember() !== author) throw new Error('投稿には承認が必要です。')
+        if (!isReader(scope)) throw new Error(NEEDS_GROUP)
+        check()
+      }
+      guard()
+      await enqueue(async () => {
+        const key = await keyFor(scope, author)
+        guard()
+        const sealed = await sealBody(key, contextOf({ ...payload, fromId: options.identity.did } as unknown as T), content)
+        if (sealed.data.length > LIMITS.sealedProject) throw new Error(TOO_LONG)
+        const wire = await makeWire(options.identity, { ...payload, sealed } as unknown as Parameters<typeof makeWire>[1]) as unknown as T
+        options.requireSamePerson(wire, author)
+        guard()
+        keepWork(wire, content)
+        publish(wire)
+      })
+    },
     async createThread({ groupId, agent, ...fields }: NewThread): Promise<string> {
       await options.ready
       const author = options.requireMember()

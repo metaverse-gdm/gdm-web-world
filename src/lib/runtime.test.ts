@@ -54,6 +54,8 @@ afterEach(() => { runtime?.dispose(); runtime = undefined })
 const network = () => vi.mocked(createNetwork)
 const receive = () => network().mock.calls.at(-1)![0].receive
 const sent = () => vi.mocked(network().mock.results.at(-1)!.value.send)
+/** Approved members also publish the key of their device, whenever that is ready. */
+const sentRecords = () => (sent().mock.calls as [unknown, { type: string }][]).map(([, wire]) => wire).filter(wire => wire.type !== 'gdmw:library-key')
 const sentProfiles = () => vi.mocked(network().mock.results.at(-1)!.value.sendProfile)
 
 it('keeps the owner receipt local and applies a signed moderator block through the live catalog', async () => {
@@ -259,22 +261,22 @@ it('uses the submitted approval name to publish once after a role is granted', a
   const app = runtime = await createRuntime()
   await expect(app.requestApproval(' Local name ', '')).resolves.toBe(true)
   expect(app.preferences.get().displayName?.value).toBe('Local name')
-  expect(sent()).toHaveBeenCalledTimes(1)
-  expect(sent()).toHaveBeenLastCalledWith(null, expect.objectContaining({ type: 'gdmw:approval-request', displayName: 'Local name' }))
+  expect(sentRecords()).toHaveLength(1)
+  expect(sentRecords().at(-1)).toEqual(expect.objectContaining({ type: 'gdmw:approval-request', displayName: 'Local name' }))
 
   receive()([await approve(root, app.identity, 'member', Date.now())], false)
   await vi.waitFor(() => expect(app.getCatalog().profiles.get(app.identity.did)?.displayName).toBe('Local name'))
-  expect(sent()).toHaveBeenCalledTimes(2)
+  expect(sentRecords()).toHaveLength(2)
   await app.saveDisplayName(' Local name ')
-  expect(sent()).toHaveBeenCalledTimes(2)
+  expect(sentRecords()).toHaveLength(2)
 
   await app.saveDisplayName('Local edit')
   expect(app.displayNameFor(app.identity.did)).toBe('Local edit')
-  expect(sent()).toHaveBeenLastCalledWith(null, expect.objectContaining({ type: 'gdmw:profile', displayName: 'Local edit' }))
+  expect(sentRecords().at(-1)).toEqual(expect.objectContaining({ type: 'gdmw:profile', displayName: 'Local edit' }))
 
   await expect(app.requestApproval('Already approved', '')).resolves.toBe(false)
-  expect(sent()).toHaveBeenCalledTimes(4)
-  expect(sent()).toHaveBeenLastCalledWith(null, expect.objectContaining({ type: 'gdmw:profile', displayName: 'Already approved' }))
+  expect(sentRecords()).toHaveLength(4)
+  expect(sentRecords().at(-1)).toEqual(expect.objectContaining({ type: 'gdmw:profile', displayName: 'Already approved' }))
 })
 
 it('starts peer sync and accepts works while the local catalog read is pending', async () => {
@@ -323,7 +325,7 @@ it('waits for mirror restore before bootstrapping a profile on startup', async (
   const app = runtime = await createRuntime()
   await vi.waitFor(() => expect(app.displayNameFor(identity.did)).toBe('Current name'))
   await app.saveDisplayName('Current name')
-  expect(sent()).not.toHaveBeenCalled()
+  expect(sentRecords()).toEqual([])
   const migrated = await acceptProfileRecord(sentProfiles().mock.calls.at(-1)![1])
   expect(migrated).toMatchObject({ ok: true, person: identity.did, envelope: { rev: 1 }, body: { displayName: 'Current name' } })
 })
