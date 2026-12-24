@@ -1,5 +1,6 @@
 // Copied from tik-choco/tc-home src/utils/appGuide.ts @ aae306f (12/11 Discover guides).
 // Keep in sync with tc-home until the guides move into tc-registry.
+// Changed here since: the AI split (withoutAi / withAi) and the TC Meeting, TC Translate and TC Presenter levels.
 import { normalizeUrlKey } from './homeUrl';
 
 // Goals a visitor can pick from in Discover, in display order.
@@ -7,7 +8,11 @@ export const PURPOSES = ['research', 'learning', 'life', 'creative', 'connect', 
 export type Purpose = (typeof PURPOSES)[number];
 
 // How much an app depends on an AI connection (MISTL, AI Network or an
-// OpenAI-compatible endpoint) before it is useful.
+// OpenAI-compatible endpoint):
+// - none: no feature needs one.
+// - optional: at least one feature can be used for real, on the visitor's own
+//   input, without one. Each entry lists which features do and do not need it.
+// - required: the app's main purpose needs one. A bundled sample does not count.
 export const AI_NEEDS = ['none', 'optional', 'required'] as const;
 export type AiNeed = (typeof AI_NEEDS)[number];
 
@@ -18,7 +23,16 @@ export type AppGuide = {
   description?: Localized;
   firstRun: Localized;
   purposes: Purpose[];
-  ai: AiNeed;
+} & AiGuide;
+
+type AiGuide = { ai: Exclude<AiNeed, 'optional'> } | ({ ai: 'optional' } & AiSplit);
+
+export type AiSplit = {
+  // Features that work with no AI connection, and features that need one.
+  withoutAi: Localized;
+  withAi: Localized;
+  // Opens the features in withoutAi directly, when the app starts elsewhere.
+  withoutAiUrl?: string;
 };
 
 // Short guides for apps the registry lists without metadata. Each text says
@@ -28,6 +42,8 @@ const GUIDES: Record<string, AppGuide> = {
   'https://tik-choco.github.io/tc-papers/': {
     purposes: ['research', 'learning'],
     ai: 'optional',
+    withoutAi: { en: 'Read your own PDF and the sample paper', ja: '自分の PDF とサンプル論文を読む', zh: '阅读自己的 PDF 和示例论文' },
+    withAi: { en: 'Questions and reviewer-style scoring', ja: '質問、査読風の採点', zh: '提问、审稿式评分' },
     description: {
       en: 'Read research papers: map a PDF as a story, ask questions, and get an AI reviewer-style score.',
       ja: '論文を読み解くアプリ。PDF の流れを図にし、質問しながら理解を深め、AI で査読風の採点もできます。',
@@ -42,6 +58,8 @@ const GUIDES: Record<string, AppGuide> = {
   'https://tik-choco.github.io/tc-pdf-viewer/': {
     purposes: ['research', 'learning'],
     ai: 'optional',
+    withoutAi: { en: 'Read PDFs', ja: 'PDF の閲覧', zh: '阅读 PDF' },
+    withAi: { en: 'Explanations, translation and chat', ja: '解説、翻訳、チャット', zh: '解释、翻译、聊天' },
     description: {
       en: 'Read PDFs in the browser. With AI, explain or translate passages and chat about the document.',
       ja: 'ブラウザで PDF を読むアプリ。AI を設定すると、文章の解説・翻訳や PDF についてのチャットができます。',
@@ -55,7 +73,9 @@ const GUIDES: Record<string, AppGuide> = {
   },
   'https://tik-choco.github.io/tc-presenter/': {
     purposes: ['creative', 'research'],
-    ai: 'required',
+    ai: 'optional',
+    withoutAi: { en: 'Make slides by hand and present them', ja: 'スライドの手作りと発表', zh: '手动制作幻灯片并演示' },
+    withAi: { en: 'Generating slides from your material', ja: '資料からのスライド生成', zh: '根据资料生成幻灯片' },
     description: {
       en: 'Turn your notes or articles into a slide deck, then play it with automatic narration.',
       ja: '手元の資料や記事からスライドを生成し、読み上げ付きで自動プレゼンするアプリ。',
@@ -97,21 +117,26 @@ const GUIDES: Record<string, AppGuide> = {
   },
   'https://tik-choco.github.io/tc-translate/': {
     purposes: ['learning', 'life'],
-    ai: 'required',
+    ai: 'optional',
+    withoutAi: { en: 'Kanji tab: convert Simplified/Traditional and see readings', ja: '漢字タブで簡体字・繁体字の変換と読み方の表示', zh: '“汉字”标签页：简繁转换、查看读音' },
+    withAi: { en: 'Translation, back-translation and transcription', ja: '翻訳、逆翻訳、文字起こし', zh: '翻译、回译、语音转写' },
+    withoutAiUrl: 'https://tik-choco.github.io/tc-translate/#kanji',
     description: {
       en: 'Translate text or images in several tones, check by back-translation, and transcribe speech.',
       ja: '文章や画像を複数の言い回しで翻訳し、逆翻訳で確認できます。音声の文字起こしも。',
       zh: '以多种语气翻译文本或图片，并用回译核对含义，也能转写语音。',
     },
     firstRun: {
-      en: 'Open the offline sample translation before setting up AI.',
-      ja: 'AI 設定の前に、オフラインのサンプル翻訳を見られます。',
-      zh: '设置 AI 之前，可以先查看离线示例翻译。',
+      en: 'Type kanji in the Kanji tab, or open the offline sample translation, before setting up AI.',
+      ja: 'AI 設定の前に、漢字タブやオフラインのサンプル翻訳を試せます。',
+      zh: '设置 AI 之前，可以先试用“汉字”标签页或离线示例翻译。',
     },
   },
   'https://tik-choco.github.io/tc-news/': {
     purposes: ['learning', 'life'],
     ai: 'optional',
+    withoutAi: { en: 'Read RSS feeds and shared stories', ja: 'RSS や共有された記事を読む', zh: '阅读 RSS 和他人分享的文章' },
+    withAi: { en: 'Writing articles from your feeds', ja: '記事の生成', zh: '生成文章' },
     description: {
       en: 'Read news from RSS feeds and stories shared by others; AI can write articles from your feeds.',
       ja: 'RSS や他の人が共有した記事を読むニュースアプリ。AI で記事を生成することもできます。',
@@ -125,7 +150,9 @@ const GUIDES: Record<string, AppGuide> = {
   },
   'https://tik-choco.github.io/tc-meeting/': {
     purposes: ['life', 'research'],
-    ai: 'required',
+    ai: 'optional',
+    withoutAi: { en: 'Record and play back the audio', ja: '録音と、保存した音声の再生', zh: '录音并回放已保存的音频' },
+    withAi: { en: 'Transcription and minutes', ja: '文字起こし、議事録', zh: '转写、会议纪要' },
     description: {
       en: 'Record meetings, transcribe them in segments, and create minutes.',
       ja: '会議を録音し、区切りごとに文字起こしして議事録を作るアプリ。',
@@ -140,6 +167,8 @@ const GUIDES: Record<string, AppGuide> = {
   'https://tik-choco.github.io/tc-note/': {
     purposes: ['creative', 'life'],
     ai: 'optional',
+    withoutAi: { en: 'Write notes, edit together and import PDFs', ja: 'ノートの作成、共同編集、PDF の取り込み', zh: '写笔记、协作编辑、导入 PDF' },
+    withAi: { en: 'AI chat and review of your notes', ja: 'AI チャット、AI レビュー', zh: 'AI 聊天、AI 审阅' },
     description: {
       en: 'Block-based Markdown notes with collaboration and PDF import.',
       ja: 'ブロック形式の Markdown ノート。共同編集や PDF の取り込みにも対応。',
@@ -168,6 +197,8 @@ const GUIDES: Record<string, AppGuide> = {
   'https://tik-choco.github.io/tc-chat/': {
     purposes: ['connect'],
     ai: 'optional',
+    withoutAi: { en: 'Chat, boards, voice calls and screen sharing', ja: 'チャット、掲示板、音声通話、画面共有', zh: '聊天、留言板、语音通话、屏幕共享' },
+    withAi: { en: 'AI chat', ja: 'AI チャット', zh: 'AI 聊天' },
     description: {
       en: 'Peer-to-peer chat with boards, voice calls and screen sharing.',
       ja: 'P2P のチャット。掲示板、音声通話、画面共有も使えます。',
@@ -196,6 +227,8 @@ const GUIDES: Record<string, AppGuide> = {
   'https://tik-choco.github.io/tc-town/': {
     purposes: ['creative', 'play'],
     ai: 'optional',
+    withoutAi: { en: 'Create characters by hand', ja: 'キャラクターの手作り', zh: '手动创建角色' },
+    withAi: { en: 'Talking with characters', ja: 'キャラクターとの会話', zh: '与角色对话' },
     description: {
       en: 'Create your own characters (with VRM avatars), then chat or talk with them by voice.',
       ja: '自分だけのキャラクターを作って育て、会話や音声通話を楽しむアプリ（VRM 対応）。',

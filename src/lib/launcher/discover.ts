@@ -16,6 +16,8 @@ import { makeTitle, safeHostname } from './homeUrl'
 export type WorkEntry = {
   workId: string; url: string; title: string; source: string
   description?: string; firstRun?: string; purposes: Purpose[]; ai?: AiNeed
+  /** For apps where only some features need AI: what works without it, and what needs it. */
+  aiSplit?: { without: string; with: string; url?: string }
   /** Set for GDM catalog works, which have a detail page. */
   projectId?: string
   kind?: ProjectKind
@@ -29,6 +31,8 @@ export function tcEntries(language: Language, source: string): WorkEntry[] {
       workId: urlWorkId(url), url, title, source,
       description: guide?.description?.[language], firstRun: guide?.firstRun[language],
       purposes: guide?.purposes ?? [], ai: guide?.ai,
+      aiSplit: guide?.ai === 'optional'
+        ? { without: guide.withoutAi[language], with: guide.withAi[language], url: guide.withoutAiUrl } : undefined,
       kind: guide?.purposes.includes('play') ? 'game' : 'tool',
     }
   })
@@ -53,9 +57,10 @@ export function sortByTitle(entries: WorkEntry[], language: Language) {
   return [...entries].sort((a, b) => collator.compare(a.title, b.title) || collator.compare(a.workId, b.workId))
 }
 
+/** `withoutAi` keeps every app with something to use without AI. Works that do not say are left out. */
 export function filterEntries(entries: WorkEntry[], kind: ProjectKind | 'all', purpose: Purpose | undefined, withoutAi: boolean) {
   return entries.filter(entry => (kind === 'all' || kind === entry.kind)
-    && (!purpose || entry.purposes.includes(purpose)) && (!withoutAi || entry.ai === 'none'))
+    && (!purpose || entry.purposes.includes(purpose)) && (!withoutAi || entry.ai === 'none' || entry.ai === 'optional'))
 }
 
 /** Describe a favorited address from the TC registry or the HOME shortcut that has it. */

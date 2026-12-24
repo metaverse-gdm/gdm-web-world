@@ -34,12 +34,17 @@
 }
 .works-card:hover { border-color: color-mix(in srgb, var(--line) 75%, var(--rose)); box-shadow: var(--shadow); }
 .works-card .launcher-icon { width: 56px; height: 56px; border-radius: 17px; font-size: 24px; box-shadow: none; }
-.works-card .launcher-ai { width: 14px; height: 14px; outline-color: var(--surface); }
 .works-copy { flex: 1; min-width: 0; }
 .works-copy h2 { font-size: 15px; font-weight: 700; letter-spacing: normal; }
 .works-copy p {
   margin-top: 2px; font-size: 13px; line-height: 1.35; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.works-hint { font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.works-copy .works-ai { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-muted); white-space: normal; }
+.works-ai div + div { margin-top: 2px; }
+.works-ai :is(dt, dd) { display: inline; margin: 0; }
+.works-ai dt { margin-inline-end: 6px; font-weight: 700; color: var(--text); }
+.works-ai a { position: relative; z-index: 2; }
 .works-card .home-toggle { position: relative; z-index: 2; height: 44px; border-color: var(--line); }
 .works-card .home-toggle svg { stroke-width: 2; }
 .works-empty { margin-block: 24px; text-align: center; color: var(--text-muted); font-size: 14px; }

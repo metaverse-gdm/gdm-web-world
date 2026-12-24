@@ -189,7 +189,7 @@ it('creates, opens, renames and deletes a folder, moving shortcuts both ways', (
   click('.home-folder')
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   expect(find('.home-folder-panel .home-letter').textContent).toBe('C')
-  expect(find('[data-ai="optional"]').title).toBe('AI optional')
+  expect(find('[data-ai="optional"]').title).toBe('Only some features need AI')
   expect(find('[data-item] a').title).toContain('chat')
   click('[aria-label="Close folder"]')
   expect(document.activeElement).toBe(trigger)
@@ -241,7 +241,8 @@ it('mixes TC apps with visible creator works and saves a launcher that also work
   const gdm = find(`[data-project="${work.projectId}"]`)
   expect(gdm.querySelector('[data-ai]')).toBeNull()
   expect(gdm.querySelector('a')!.getAttribute('href')).toBe(`#/p/${work.projectId}`)
-  expect(find('.works-card [data-ai="required"]').title).toBe('Needs AI')
+  expect(find('[data-work$="/tc-lingo"] [data-ai="required"]').textContent).toBe('Main features need AI')
+  expect(find('[data-work$="/tc-books"] [data-ai="none"]').textContent).toBe('No AI needed')
   click('button[aria-label="Add to HOME: AAA world"]')
   expect(homeStore.get().items).toMatchObject([{ workId: work.projectId, url: 'https://play.example/', title: 'AAA world' }])
   expect(gdm.querySelector('.home-toggle')!.getAttribute('aria-pressed')).toBe('true')
@@ -255,7 +256,7 @@ it('mixes TC apps with visible creator works and saves a launcher that also work
   expect(find('.home-detail-link').getAttribute('href')).toBe(`#/p/${work.projectId}`)
 })
 
-it('combines text, kind, purpose and strictly no AI, including deselection and no matches', async () => {
+it('combines text, kind, purpose and usable without AI, including deselection and no matches', async () => {
   const { runtime } = await catalogRuntime()
   works(runtime)
   expect(find<HTMLInputElement>('input[type="search"]').placeholder).toBe('Search works and apps')
@@ -265,7 +266,7 @@ it('combines text, kind, purpose and strictly no AI, including deselection and n
   expect(discovered()).not.toContain('AAA world')
   expect(discovered()).not.toContain('TC Books')
   click('.works-no-ai')
-  expect(discovered()).not.toContain('TC Chat')
+  expect(discovered()).toContain('TC Chat')
   expect(discovered()).toContain('TC Space')
   click('.kind-tabs button:nth-child(2)')
   expect(discovered()).toEqual(['TC Space'])
@@ -283,6 +284,23 @@ it('combines text, kind, purpose and strictly no AI, including deselection and n
   expect(discovered()).toContain('TC Papers')
   click('button[aria-label="Add to HOME: TC Papers"]')
   expect(homeStore.get().items[0].title).toBe('TC Papers')
+})
+
+it('keeps apps with features that work without AI and says which features need it', async () => {
+  const { runtime } = await catalogRuntime()
+  works(runtime)
+  expect(host.querySelector('.works-hint')).toBeNull()
+  click('.works-no-ai')
+  expect(find('.works-hint').textContent).toContain('Each card shows which features need AI')
+  expect(discovered()).toEqual(expect.arrayContaining(['TC Meeting', 'TC Translate', 'TC Presenter', 'TC Books']))
+  // Its main loop is AI correction, and a work without AI information is not claimed to work without it.
+  expect(discovered()).not.toContain('TC Lingo')
+  expect(discovered()).not.toContain('AAA world')
+  const lines = (app: string) => [...host.querySelectorAll(`[data-work$="/${app}"] .works-ai div`)].map(line => line.textContent)
+  expect(lines('tc-meeting')).toEqual(['Without AIRecord and play back the audio', 'Needs AITranscription and minutes'])
+  expect(find('[data-work$="/tc-translate"] .works-ai a').getAttribute('href')).toBe('https://tik-choco.github.io/tc-translate/#kanji')
+  type('input[type="search"]', 'kanji')
+  expect(discovered()).toEqual(['TC Translate'])
 })
 
 const hrefs = () => [...host.querySelectorAll('[data-item] .home-tile')].map(element => element.getAttribute('href'))

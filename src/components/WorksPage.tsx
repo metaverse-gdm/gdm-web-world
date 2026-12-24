@@ -40,7 +40,7 @@ export function WorksPage({ runtime, initialSearch, impressionsActive }: {
   const shown = useMemo(() => {
     const text = query.trim().toLocaleLowerCase(locale)
     const apps = tcEntries(language, t.home.tcApp).filter(entry =>
-      !text || [entry.title, entry.description ?? entry.firstRun].some(value => value?.toLocaleLowerCase(locale).includes(text)))
+      !text || [entry.title, entry.description ?? entry.firstRun, entry.aiSplit?.without, entry.aiSplit?.with].some(value => value?.toLocaleLowerCase(locale).includes(text)))
     const works = searchProjects(visible, { query, locale })
     const entries = [...apps, ...catalogEntries(works, language)]
     return sortByTitle(filterEntries(entries, kind, purpose, withoutAi), language)
@@ -83,12 +83,14 @@ export function WorksPage({ runtime, initialSearch, impressionsActive }: {
     <div class="works-filters">
       <ProjectKindTabs value={kind} onChange={setKind} />
       <span class="works-divider" aria-hidden="true" />
+      <button type="button" class="works-no-ai" aria-pressed={withoutAi} onClick={() => setWithoutAi(!withoutAi)}>{t.home.withoutAi}</button>
+      <span class="works-divider" aria-hidden="true" />
       <div class="works-purposes" role="group" aria-label={t.home.purposeFilter}>
         {PURPOSES.map(value => <button key={value} type="button" data-purpose={value} aria-pressed={purpose === value}
           onClick={() => setPurpose(purpose === value ? undefined : value)}>{t.home.purposes[value]}</button>)}
       </div>
-      <button type="button" class="works-no-ai" aria-pressed={withoutAi} onClick={() => setWithoutAi(!withoutAi)}>{t.home.withoutAi}</button>
     </div>
+    {withoutAi && <p class="works-hint">{t.home.withoutAiHint}</p>}
     {shown.length ? <>
       <span role="status" class="sr-only">{t.results(shown.length)} {showNewCount && t.newWorkCount(newProjects.size)}</span>
       <ul class="works-list" ref={list} aria-label={t.garden.nav.works}>
