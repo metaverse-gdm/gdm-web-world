@@ -148,13 +148,14 @@ it('previews pasted TC Home data before merging it', () => {
   expect(tiles()).toEqual(['A', 'C'])
 })
 
-it('starts with only World, Plaza and Add, with the form and settings inside a dialog', () => {
+it('starts with only World, Plaza, Library and Add, with the form and settings inside a dialog', () => {
   draw()
   expect(host.querySelectorAll('h1')).toHaveLength(1)
   expect(find('h1.sr-only').textContent).toBe('HOME')
-  expect([...host.querySelectorAll('.home-tile')].map(tile => tile.textContent)).toEqual(['World', 'Plaza', 'Add'])
+  expect([...host.querySelectorAll('.home-tile')].map(tile => tile.textContent)).toEqual(['World', 'Plaza', 'Mugen Library', 'Add'])
   expect(find('.home-world').closest('a')!.getAttribute('href')).toBe('#/')
   expect(find('.home-plaza').closest('a')!.getAttribute('href')).toBe('#/plaza')
+  expect(find('.home-library').closest('a')!.getAttribute('href')).toBe('#/library')
   expect(host.querySelector('form, .home-settings, .home-discover, .home-onboarding')).toBeNull()
   expect(homeStore.get().items).toEqual([])
   click('.home-add-button')

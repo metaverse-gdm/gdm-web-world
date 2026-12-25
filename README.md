@@ -120,7 +120,7 @@ MCP を有効にすると、エージェントがスレッドや Skill を読み
 
 ## HOME
 
-`#/home` は自分用のスタートページです。ショートカットと設定はこのブラウザーのローカルストレージに保存し、P2P に接続できないときも使えます。HOME から開いた操作は、公開の統計やプレイ中の表示には送りません。
+`#/home` は自分用のスタートページです。ワールド、広場、霧幻圖書館のタイルは最初から並びます。ショートカットと設定はこのブラウザーのローカルストレージに保存し、P2P に接続できないときも使えます。HOME から開いた操作は、公開の統計やプレイ中の表示には送りません。
 
 TC Home から移るには、TC Home の **設定 → データの書き出し／読み込み** でファイル（`tc-home-YYYY-MM-DD.json`）を書き出し、GDM World の **HOMEの設定 → データの移行** で選びます。読み込む前に件数・テーマ・背景についての注意を確認できます。TC Home のデータはそのまま残り、元のサイトも引き続き使えます。ブラウザーに保存できなかったときは HOME を変更せずに知らせるので、確認画面からそのまま再試行できます。TC Home の設定にこの項目がない場合、その TC Home はまだ書き出しに対応していません。TC Home のサイトデータを消さずに、項目が表示されるまで待ってください。
 
@@ -187,7 +187,7 @@ GDM World is a static, browser-only catalog for games, tools, and creative work.
 
 Authors and admins can see 7- and 30-day engagement in the project dialog. Signed `gdmw:stats` records count each viewer DID once per project, metric, and UTC day, excluding the author. Stats are kept locally and synced in the public P2P room for 90 UTC days. New DIDs can inflate counts.
 
-**HOME** (`#/home`) is a personal start page. Shortcuts and settings live in this browser's local storage and work without a P2P connection. Launches from HOME are not sent to public stats or shown as "playing".
+**HOME** (`#/home`) is a personal start page. It always shows tiles for the world, the plaza and Mugen Library. Shortcuts and settings live in this browser's local storage and work without a P2P connection. Launches from HOME are not sent to public stats or shown as "playing".
 
 To move from TC Home, open **Settings → Export / import data** there and export the file (`tc-home-YYYY-MM-DD.json`), then choose it in GDM World under **HOME settings → Move your data**. A preview shows the counts, the theme and a note about the background before anything changes. TC Home keeps its data and the old site stays usable. If that item is missing from Settings, that TC Home does not support exporting yet: keep its site data and wait until the item appears.
 
@@ -205,7 +205,7 @@ GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游�
 
 作者和管理员可以在作品详情对话框中查看过去 7 天和 30 天的互动统计。签名的 `gdmw:stats` 记录按作品、指标和 UTC 日期统计，每个访客 DID 只计一次，作者本人不计入。统计记录保存在本地，并通过公开 P2P 房间同步，保留 90 个 UTC 日。创建新的 DID 可以抬高统计数字。
 
-**HOME**（`#/home`）是个人起始页。快捷方式和设置保存在本浏览器的本地存储中，无需 P2P 连接即可使用。从 HOME 打开的内容不会发送到公开统计，也不会显示为“游玩中”。
+**HOME**（`#/home`）是个人起始页，始终显示世界、广场和雾幻图书馆的图标。快捷方式和设置保存在本浏览器的本地存储中，无需 P2P 连接即可使用。从 HOME 打开的内容不会发送到公开统计，也不会显示为“游玩中”。
 
 从 TC Home 迁移：在 TC Home 打开 **设置 → 导出/导入数据**，导出文件（`tc-home-YYYY-MM-DD.json`），然后在 GDM World 的 **HOME 设置 → 迁移数据** 中选择该文件。导入前可预览数量、主题和背景提示。TC Home 的数据会保留，原网站仍可继续使用。如果设置中没有此项，说明该 TC Home 尚不支持导出：请不要清除其网站数据，等待该项出现。
 

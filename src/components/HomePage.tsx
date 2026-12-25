@@ -114,6 +114,10 @@ export function HomePage({ runtime, failed = false }: { runtime?: Runtime; faile
         <span class="launcher-icon home-plaza"><Icon name="plaza" /></span>
         <span>{t.plaza.title}</span>
       </a></li>
+      <li><a class="home-tile" href="#/library" title={t.library.title}>
+        <span class="launcher-icon home-library"><Icon name="book" /></span>
+        <span>{t.library.title}</span>
+      </a></li>
       {folders.map((entry, index) => <li key={`folder:${entry.id}`} {...dragHandlers({ kind: 'folder', id: entry.id }, index)}>
         <button type="button" class="home-tile home-folder" aria-label={`${t.home.folder} ${entry.title}`}
           aria-expanded={open === entry.id} aria-controls={open === entry.id ? 'home-folder-panel' : undefined}
