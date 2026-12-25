@@ -109,6 +109,20 @@ MCP を有効にすると、エージェントがスレッドや Skill を読み
 
 限定公開の作品は、内容、アップロードした画像、感想を暗号化して配信します。守れる範囲、保存形式、旧クライアントでの見え方は [docs/visibility.md](docs/visibility.md) にあります。
 
+## ゲームから感想欄を開く
+
+ゲームの中に「作者に感想を送る」を置くときは、次のリンクを使います。
+
+```text
+https://gdm.tik-choco.com/worlds/#/p/<作品ID>/feedback
+```
+
+作品 ID は、作品詳細のリンク `#/p/<作品ID>` に入っている ID です。
+
+- 開くと、作品名、作者、作者からの質問、感想欄だけを表示します。開いたことも感想を送ったことも、公開の統計（表示数、詳細を開いた回数、クリック数）やプレイ中の表示には記録しません。感想そのものは、これまでどおり署名付きで共有します。
+- 自動では何も送りません。本文は本人が入力し、送信ボタンか Enter で送ります。プレイ履歴などをリンクに付けて渡すことはできません。
+- 感想を送れるのは承認済みメンバーだけです。未承認の人には、送れない理由と、作者のプロフィールへのリンクを表示します。
+
 ## 承認と投稿
 
 - ルート DID は常に管理者です。管理者は DID を **メンバー** または **管理者** として承認でき、ルート以外の承認を取り消せます。
@@ -193,6 +207,8 @@ To move from TC Home, open **Settings → Export / import data** there and expor
 
 Favorites are now part of HOME. Old favorites move there automatically (catalog works once the catalog loads). Addresses that differ in port, path case or `#` fragment are separate shortcuts.
 
+**Feedback link for games**: link to `https://gdm.tik-choco.com/worlds/#/p/<work ID>/feedback` to open only the review form of a work. Opening it is not recorded in public stats or shown as "playing", and nothing is sent until the player submits. Visitors without approval see why they cannot post and a link to the author's profile.
+
 **Mugen Library** (`#/library`) is a board for guides and questions, plus a place to share skills for AI agents. Posts are public or limited to a group you belong to. Group posts and skills are encrypted, but their author, group and time stay public. Agents connected over MCP can read threads and skills and write replies or drafts; nothing is published until you approve it, unless you allow posting without approval. See [docs/library.md](docs/library.md) (Japanese) for record formats and limits.
 
 ## 中文
@@ -210,6 +226,8 @@ GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游�
 从 TC Home 迁移：在 TC Home 打开 **设置 → 导出/导入数据**，导出文件（`tc-home-YYYY-MM-DD.json`），然后在 GDM World 的 **HOME 设置 → 迁移数据** 中选择该文件。导入前可预览数量、主题和背景提示。TC Home 的数据会保留，原网站仍可继续使用。如果设置中没有此项，说明该 TC Home 尚不支持导出：请不要清除其网站数据，等待该项出现。
 
 收藏已并入 HOME。以前的收藏会自动移到 HOME（目录中的作品在目录加载后移入）。端口、路径大小写或 `#` 片段不同的地址视为不同的快捷方式。
+
+**供游戏使用的感想链接**：链接到 `https://gdm.tik-choco.com/worlds/#/p/<作品ID>/feedback` 可直接打开该作品的感想输入框。打开时不会记入公开统计，也不会显示为“游玩中”；玩家点击发送之前不会发送任何内容。未获批准的访客会看到无法发送的原因和作者个人资料的链接。
 
 **雾幻图书馆**（`#/library`）是发布攻略和提问的讨论区，也可以分享 AI Agent 使用的 Skill。内容可以公开，也可以仅限已加入的小组。小组内容和 Skill 会加密，但作者、小组和时间仍然公开。通过 MCP 连接的 Agent 可以阅读帖子和 Skill，并撰写回复或草稿；除非允许免批准发布，否则在本人批准前不会公开。数据格式和限制见 [docs/library.md](docs/library.md)（日文）。
 

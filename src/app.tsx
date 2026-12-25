@@ -30,6 +30,7 @@ import { ProjectDialog } from './components/ProjectDialog'
 import { ApprovalPrompt, ProjectForm } from './components/ProjectForm'
 import { AdminPage } from './components/Admin'
 import { SettingsPage } from './components/Settings'
+import { FeedbackPage } from './components/FeedbackPage'
 import { DevelopersPage } from './components/DevelopersPage'
 import { developersPageEnabled } from './config'
 import { McpWriteDialog } from './components/McpWriteDialog'
@@ -46,7 +47,7 @@ import { getTheme, setTheme, subscribeTheme } from './theme'
 function PrimaryNav({ page, mobile = false }: { page: string; mobile?: boolean }) {
   const t = useMessages()
   const people = page === 'people' || page === 'person' || page.startsWith('group')
-  const works = page === 'catalog' || page === 'tag' || page === 'detail' || page === 'new' || page === 'edit'
+  const works = page === 'catalog' || page === 'tag' || page === 'detail' || page === 'new' || page === 'edit' || page === 'feedback'
   return <nav class={`primary-nav${mobile ? ' primary-nav--mobile' : ''}`} aria-label={t.navigation}>
     <a href="#/" aria-current={page === 'garden' || page === 'plaza' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}</a>
     <a href="#/works" aria-current={works ? 'page' : undefined}><Icon name="gamepad" />{t.garden.nav.works}</a>
@@ -234,10 +235,12 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     case 'plaza': pageTitle = t.plaza.title; break
     case 'catalog': pageTitle = t.garden.nav.works; break
     case 'detail':
+    case 'feedback':
     case 'edit': {
       const work = runtime?.getCatalog().projects.get(route.id)
       const name = work && localizedProject(work, lang).title
-      pageTitle = route.page === 'edit' ? (name ? `${t.edit} · ${name}` : t.edit) : (name || t.garden.nav.works)
+      const action = route.page === 'edit' ? t.edit : route.page === 'feedback' ? t.feedback.title : undefined
+      pageTitle = [action, name].filter(Boolean).join(' · ') || t.garden.nav.works
       break
     }
     case 'tag': pageTitle = t.tagProjects(route.id); break
@@ -328,6 +331,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       case 'new': content = role ? <ProjectForm runtime={runtime} /> : <ApprovalPrompt runtime={runtime} />; break
       case 'edit': content = role && project && personId(project) === self.id
         ? <ProjectForm runtime={runtime} project={project} /> : denied; break
+      case 'feedback': content = <FeedbackPage projectId={route.id} project={project} runtime={runtime} />; break
       case 'admin': content = role === 'admin' ? <AdminPage runtime={runtime} /> : denied; break
       case 'settings': content = <SettingsPage runtime={runtime} />; break
       case 'developers': content = <DevelopersPage />; break

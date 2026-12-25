@@ -1,12 +1,11 @@
-import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useContext, useId, useLayoutEffect, useRef } from 'preact/hooks'
 import { closeProjectRoute, readRoute } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
-import { sealedState } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
-import { CATALOG_GRACE_MS } from './EmptyCatalog'
 import { Icon } from './Icon'
 import { ProjectDetail } from './ProjectDetail'
+import { ProjectPending } from './ProjectPending'
 import { SoundToggle } from './SoundToggle'
 import type { SoundControl } from './SoundToggle'
 import { ToastContext } from './Toast'
@@ -21,15 +20,6 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
   const dialog = useRef<HTMLDialogElement>(null)
   const backdropPressed = useRef(false)
   const navigationPending = useRef(false)
-  const [timedOut, setTimedOut] = useState(false)
-  const sealed = project ? undefined : runtime && sealedState(runtime.getCatalog(), projectId, runtime.getSelf().id)
-  const waiting = active && !!runtime && !project && !failed
-  useLayoutEffect(() => {
-    if (!waiting) return
-    setTimedOut(false)
-    const timer = setTimeout(() => setTimedOut(true), CATALOG_GRACE_MS)
-    return () => clearTimeout(timer)
-  }, [waiting])
 
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -109,13 +99,7 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
       {runtime && project
         ? <ProjectDetail project={project} runtime={runtime} personal={personal} variant="modal" titleId={titleId} onDeleted={dismiss} />
         : <div class="project-dialog-message">
-            <p id={titleId} role={failed ? 'alert' : 'status'}>
-              {failed ? t.startupError : sealed ? t.visibility[sealed === 'waiting' ? 'waitingHint' : 'restricted'] : timedOut ? t.missingProject : t.findingProject}
-            </p>
-            {!failed && (timedOut || sealed) && <div class="catalog-recovery">
-              <a href="#/works">{t.exploreWorks}</a>
-              <a href="#/">{t.plaza.back}</a>
-            </div>}
+            <ProjectPending projectId={projectId} runtime={runtime} active={active} failed={failed} titleId={titleId} />
           </div>}
     </div>
   </dialog>

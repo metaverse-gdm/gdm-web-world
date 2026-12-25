@@ -18,7 +18,7 @@ import * as identity from './lib/identity'
 import * as profileBackend from './lib/identity/gdmBackend'
 import * as highlights from './lib/highlights'
 import * as mistClient from './lib/mistClient'
-import { personHref, tagHref } from './hooks/useHashRoute'
+import { feedbackHref, personHref, tagHref } from './hooks/useHashRoute'
 import { projectGroup } from './lib/catalogStore'
 import type { GroupView, ProjectReaction } from './lib/catalogStore'
 import { LIMITS, makeWire } from './lib/wires'
@@ -846,6 +846,59 @@ it('optimistically updates reaction chips and rolls back on failure', async () =
   await act(async () => fail(new Error('Failed')))
   expect(chip.textContent).toBe('🔥2')
   expect(chip.getAttribute('aria-pressed')).toBe('false')
+})
+
+it('lets a member write from the feedback entrance without recording a view or sending by itself', async () => {
+  projects = new Map([[PROJECT_ID, { ...project, reviewQuestion: 'Was it fun?', bgmUrl: 'https://example.com/bgm.mp3' }]])
+  history.replaceState(null, '', feedbackHref(PROJECT_ID))
+  const reportVisible = observeImpressions()
+  const { trackProject, setPlaying, saveReview, preferences } = await setup('member')
+  expect(dialog()).toBeNull()
+  expect(document.title).toBe('Send feedback to the author · Train timetable – GDM World')
+  expect(host.querySelector('main h1')?.textContent).toBe('Train timetable')
+  expect(host.querySelector('.review-question')?.textContent).toContain('Was it fun?')
+  expect(host.querySelector('.feedback-notice')).toBeNull()
+  const input = host.querySelector<HTMLTextAreaElement>('.review-composer textarea')!
+  expect(input.value).toBe('')
+  act(() => { input.value = 'Loved it'; input.dispatchEvent(new InputEvent('input', { bubbles: true })) })
+  reportVisible()
+  expect(saveReview).not.toHaveBeenCalled()
+  await act(async () => host.querySelector<HTMLButtonElement>('.review-send')!.click())
+  expect(saveReview).toHaveBeenCalledExactlyOnceWith(PROJECT_ID, 'Loved it', undefined)
+  await vi.waitFor(() => expect(host.querySelector('.review-text')?.textContent).toBe('Loved it'))
+  expect(trackProject).not.toHaveBeenCalled()
+  expect(setPlaying).not.toHaveBeenCalled()
+  expect(preferences.getRecentProjects()).toEqual([])
+})
+
+it('tells an unapproved visitor why they cannot write and links to the author profile', async () => {
+  history.replaceState(null, '', feedbackHref(PROJECT_ID))
+  const { trackProject, setPlaying, setReviews } = await setup('public', undefined, undefined, [{ url: 'https://example.com/sakura', label: 'Sakura' }])
+  const notice = () => host.querySelector('.project-reviews .feedback-notice')!
+  expect(notice().textContent).toContain('Only members approved by an administrator')
+  expect(notice().querySelector('.author-link')?.getAttribute('href')).toBe(personHref(project.fromId))
+  expect(notice().querySelector('a[href="https://example.com/sakura"]')?.textContent).toBe('Sakura')
+  expect(host.querySelector('.review-composer')).toBeNull()
+  setReviews([await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Nice', createdAt: 1, updatedAt: 1 })])
+  expect(notice()).not.toBeNull()
+  expect(host.querySelector('.review-text')?.textContent).toBe('Nice')
+  expect(trackProject).not.toHaveBeenCalled()
+  expect(setPlaying).not.toHaveBeenCalled()
+})
+
+it('waits for the work on the feedback entrance, then offers a way on', async () => {
+  projects = new Map()
+  history.replaceState(null, '', feedbackHref(PROJECT_ID))
+  vi.useFakeTimers()
+  try {
+    const { setProjects } = await setup()
+    expect(host.querySelector('.empty-state [role="status"]')).not.toBeNull()
+    expect(host.querySelector('.catalog-recovery')).toBeNull()
+    act(() => { vi.advanceTimersByTime(CATALOG_GRACE_MS) })
+    expect(host.querySelector('.catalog-recovery a')?.getAttribute('href')).toBe('#/works')
+    setProjects(new Map([[PROJECT_ID, project]]))
+    expect(host.querySelector('main h1')?.textContent).toBe('Train timetable')
+  } finally { vi.useRealTimers() }
 })
 
 it('composes, edits and deletes a member message as plain text in the detail dialog', async () => {

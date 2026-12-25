@@ -39,6 +39,8 @@ export function readRoute(hash: string) {
       if (bounded(id, LIMITS.tag) && id.trim() === id) return { page: 'tag', id } as const
     } catch { /* Invalid URI escapes are missing routes. */ }
   }
+  const feedback = /^#\/p\/([^/]+)\/feedback$/.exec(hash)
+  if (feedback && validId(feedback[1])) return { page: 'feedback', id: feedback[1] } as const
   const match = /^#\/(p|edit)\/([^/]+)$/.exec(hash)
   if (match && validId(match[2])) return { page: match[1] === 'p' ? 'detail' : 'edit', id: match[2] } as const
   return { page: 'missing' } as const
@@ -55,6 +57,8 @@ function keepsScroll(previous: ReturnType<typeof readRoute>, next: ReturnType<ty
 }
 
 export const personHref = (did: string) => `#/u/${did}`
+/** Opens only the review form, without counting as a view of the work. Games link here, so keep it stable. */
+export const feedbackHref = (projectId: string) => `#/p/${projectId}/feedback`
 export const threadHref = (threadId: string) => `#/library/t/${threadId}`
 export const groupHref = (groupId: string) => `#/g/${groupId}`
 export const tagHref = (tag: string) => `#/tag/${encodeURIComponent(tagText(tag))}`

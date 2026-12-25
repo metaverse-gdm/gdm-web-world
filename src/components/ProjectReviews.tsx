@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
 import { useAction } from '../hooks/useAction'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { useMessages } from '../i18n'
@@ -97,18 +98,22 @@ function ReviewItem({ runtime, review }: { runtime: Runtime; review: ReviewRecor
   </li>
 }
 
-export function ProjectReviews({ projectId, runtime, reviewQuestion }: { projectId: string; runtime: Runtime; reviewQuestion?: string }) {
+export function ProjectReviews({ projectId, runtime, reviewQuestion, memberOnlyNotice }: {
+  projectId: string; runtime: Runtime; reviewQuestion?: string
+  /** Takes the composer's place for viewers who cannot post. */
+  memberOnlyNotice?: ComponentChildren
+}) {
   const t = useMessages()
   const id = useId()
   const catalog = runtime.getCatalog()
   const member = !!catalog.roles.get(runtime.getSelf().id)
   const reviews = catalog.reviews.get(projectId) ?? []
-  if (!member && !reviews.length) return null
+  if (!member && !reviews.length && !memberOnlyNotice) return null
   const questionId = reviewQuestion ? `${id}-question` : undefined
   return <section class="project-reviews section-divider" aria-labelledby={id}>
     <h2 id={id} class="sr-only">{t.reviews}</h2>
     {reviewQuestion && <p id={questionId} class="review-question"><small>{t.reviewQuestionFromAuthor}</small>{reviewQuestion}</p>}
-    {member && <ReviewComposer projectId={projectId} runtime={runtime} questionId={questionId} />}
+    {member ? <ReviewComposer projectId={projectId} runtime={runtime} questionId={questionId} /> : memberOnlyNotice}
     {reviews.length ? <ul class="review-list">{reviews.map(review =>
       <ReviewItem key={`${personId(review)}:${review.reviewId}`} runtime={runtime} review={review} />)}</ul>
       : null}

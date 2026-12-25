@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { isCatalogRoute, readRoute, tagHref, threadHref } from './useHashRoute'
+import { feedbackHref, isCatalogRoute, readRoute, tagHref, threadHref } from './useHashRoute'
 import { LIMITS } from '../lib/wires'
 
 it.each([['', 'garden'], ['#/', 'garden'], ['#/plaza', 'plaza'], ['#/works', 'catalog'], ['#/people', 'people'], ['#/groups', 'groups']])('routes %s to %s', (hash, page) => {
@@ -24,6 +24,14 @@ it.each(['RPG', '日本語', '中文 游戏', 'A/B & C#100%', '🎮'])('round-tr
 
 it.each(['#/tag/', '#/tag', '#/tag/a/b', '#/tag/%ZZ', '#/tag/%E0%A4', '#/tag/%20', '#/tag/%20abc', `#/tag/${'a'.repeat(LIMITS.tag + 1)}`])('rejects malformed tag route %s', hash => {
   expect(readRoute(hash)).toEqual({ page: 'missing' })
+})
+
+it('routes the feedback entrance apart from the work it belongs to', () => {
+  const id = '7f1b1a3e-6f5b-4c0e-9d43-0f6f0a1f3a10'
+  expect(feedbackHref(id)).toBe(`#/p/${id}/feedback`)
+  expect(readRoute(feedbackHref(id))).toEqual({ page: 'feedback', id })
+  expect(isCatalogRoute(readRoute(feedbackHref(id)))).toBe(false)
+  for (const hash of ['#/p/nope/feedback', `#/p/${id}/feedback/x`, `#/p/${id}/other`]) expect(readRoute(hash).page).toBe('missing')
 })
 
 it('routes the library', () => {
