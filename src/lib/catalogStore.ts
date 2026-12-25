@@ -4,6 +4,7 @@ import { compareStrings } from './wireSign'
 import { isLibrary, LIMITS, MEMBERS_SCOPE, personId } from './wires'
 import { indexLibrary } from './library/index'
 import type { LibraryIndex } from './library/index'
+import { inScope } from './scope'
 import type { SharedProfileBodies } from './identity/sharedProfiles'
 import type { SharedAvatarBodies } from './identity/sharedAvatars'
 import type {
@@ -63,7 +64,7 @@ export type Catalog = {
   /** Latest opt-in settings, including disabled records. */
   standins: Map<string, StandInRecord>
   standinNotes: Map<string, StandInNoteRecord[]>
-  /** Threads, skills and group keys. Bodies of group-only records are still sealed here. */
+  /** Threads, skills and group keys. Bodies of limited records are still sealed here. */
   library?: LibraryIndex
 }
 
@@ -73,13 +74,6 @@ export type SealedReader = {
   project(record: SealedProjectRecord): ProjectRecord | undefined
   review(record: SealedReviewRecord): ReviewRecord | undefined
 }
-/** People who read what is sealed for a scope: all approved members, or the current members of a group. */
-export function scopeMembers({ roles, groups }: Pick<Catalog, 'roles' | 'groups'>, scope: string): readonly string[] {
-  return scope === MEMBERS_SCOPE ? [...roles].flatMap(([did, role]) => role ? [did] : []) : groups.get(scope)?.members ?? []
-}
-export const inScope = ({ roles, groups }: Pick<Catalog, 'roles' | 'groups'>, scope: string, did: string) =>
-  !!roles.get(did) && (scope === MEMBERS_SCOPE || !!groups.get(scope)?.members.includes(did))
-
 type SealedView = Pick<Catalog, 'roles' | 'groups' | 'projects' | 'sealed'>
 /** Why a current work cannot be shown: its key has not arrived yet, or this person is not one of its readers. */
 export function sealedState(catalog: SealedView, projectId: string, self: string): 'waiting' | 'restricted' | undefined {

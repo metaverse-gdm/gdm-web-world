@@ -222,7 +222,7 @@ html:has(.library-composer[open]) { overflow: hidden; }
 .library-composer-panel { display: grid; gap: 14px; padding: 18px 24px 22px; }
 .library-composer-head { display: flex; align-items: center; justify-content: space-between; }
 .library-composer-head .icon-button { width: 44px; padding: 0; border-color: transparent; background-color: transparent; }
-.library-picks { display: grid; grid-template-columns: 208px 132px 212px; gap: 10px; }
+.library-picks { display: grid; grid-template-columns: 208px 132px minmax(0, 260px); gap: 10px; }
 .library-composer input.library-composer-title { min-height: 48px; padding: 4px 0; border: 0; border-bottom: 1px solid var(--lib-line); border-radius: 0; font: 800 24px/1.5 "Noto Sans JP", system-ui, sans-serif; }
 .library-composer input.library-composer-title:focus-visible { border-color: var(--focus); box-shadow: 0 1px 0 var(--focus); }
 .library-editor { overflow: hidden; border: 1px solid var(--lib-line); border-radius: 14px; }

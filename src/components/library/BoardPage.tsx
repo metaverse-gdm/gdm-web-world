@@ -4,7 +4,7 @@ import { useMessages } from '../../i18n'
 import { getProfile } from '../../lib/identity'
 import type { ThreadView } from '../../lib/library/view'
 import type { Runtime } from '../../lib/runtime'
-import { personId, threadKinds } from '../../lib/wires'
+import { MEMBERS_SCOPE, personId, threadKinds } from '../../lib/wires'
 import type { ProjectRecord, ThreadKind } from '../../lib/wires'
 import { Avatar } from '../Avatar'
 import { ambientPointerQuery } from '../CardAmbient'
@@ -17,7 +17,7 @@ import { ThreadComposer } from './ThreadComposer'
 
 const PAGE = 50
 type Kind = 'all' | ThreadKind | 'review'
-/** `board` is '' for everything, or a project or group ID. */
+/** `board` is '' for everything, a project or group ID, or `MEMBERS_SCOPE`. */
 type BoardState = { board: string; kind: Kind; query: string; saved: boolean }
 const initial: BoardState = { board: '', kind: 'all', query: '', saved: false }
 // Coming back from a thread returns to the same list.
@@ -87,7 +87,8 @@ export function BoardPage({ runtime }: { runtime: Runtime }) {
   const project = model.projects.find(entry => entry.projectId === saved.board)
   const group = model.groups.find(entry => entry.record.groupId === saved.board)
   // A board that went away, or was never this viewer's, falls back to everything.
-  const board = project || group ? saved.board : ''
+  const members = model.member && saved.board === MEMBERS_SCOPE
+  const board = project || group || members ? saved.board : ''
   const { kind, query } = saved
   const { catalog } = model
 
@@ -105,7 +106,7 @@ export function BoardPage({ runtime }: { runtime: Runtime }) {
     .sort((a, b) => b.createdAt - a.createdAt))
     .filter(review => (!board || review.projectId === board) && matches(review.text, model.titleOf(review.projectId)))
   const shown = kind === 'review' ? reviews.length : threads.length
-  const waiting = group ? model.waiting.get(board) ?? 0 : board ? 0 : [...model.waiting.values()].reduce((sum, count) => sum + count, 0)
+  const waiting = group || members ? model.waiting.get(board) ?? 0 : board ? 0 : [...model.waiting.values()].reduce((sum, count) => sum + count, 0)
   const kinds: Kind[] = ['all', ...threadKinds, 'review']
   const kindLabel = (value: Kind) => value === 'all' ? t.all : value === 'review' ? t.review : t.kinds[value]
 
@@ -118,6 +119,8 @@ export function BoardPage({ runtime }: { runtime: Runtime }) {
     <ul class="library-shelf" aria-label={t.shelf}>
       <ShelfCard pressed={!board} label={t.general} threads={model.threads.length} runtime={runtime}
         reviews={model.projects.reduce((sum, entry) => sum + reviewCount(entry.projectId), 0)} onPick={() => set({ board: '' })} />
+      {model.member && <ShelfCard locked pressed={members} label={messages.visibility.members} threads={counts.get(MEMBERS_SCOPE) ?? 0}
+        runtime={runtime} onPick={() => set({ board: MEMBERS_SCOPE })} />}
       {model.groups.map(({ record }) => <ShelfCard key={record.groupId} locked pressed={board === record.groupId} label={record.name}
         group={record.avatarCid} threads={counts.get(record.groupId) ?? 0} runtime={runtime} onPick={() => set({ board: record.groupId })} />)}
       {works.map(entry => <ShelfCard key={entry.projectId} pressed={board === entry.projectId} label={model.titleOf(entry.projectId)!} project={entry}

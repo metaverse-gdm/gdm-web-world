@@ -1,8 +1,8 @@
 import type { DidIdentity } from '../../crypto/didIdentity'
-import { inScope, scopeMembers } from '../catalogStore'
 import type { Catalog, SealedReader } from '../catalogStore'
 import { addImageKeys, getImageBlob } from '../imageBlobs'
 import { pinBlob } from '../mistClient'
+import { inScope, scopeMembers, staysWithin } from '../scope'
 import { LIMITS, makeWire, MEMBERS_SCOPE, openedProject, openedReview, personId, validReplyBody, validSealedProjectBody, validSealedReviewBody, validSkillBody, validThreadBody } from '../wires'
 import type { LibraryItem, LibraryMarkName, LibraryPayload, LibraryReply, LibrarySkill, LibraryThread, ProjectRecord, ReplyBody, ReviewRecord, SealedProjectBody, SealedProjectRecord, SealedReviewBody, SealedReviewRecord, SkillBody, ThreadBody, VerifiedRecord } from '../wires'
 import type { ReplyRecord, SkillRecord, ThreadRecord } from './index'
@@ -40,6 +40,7 @@ type Unscoped<T> = T extends unknown ? Omit<T, 'body' | 'sealed'> : never
 type SealedWork = SealedProjectRecord | SealedReviewRecord
 type Sealable = ThreadRecord | ReplyRecord | SkillRecord | SealedWork
 type Unsealed<T> = Pick<T, Exclude<keyof T, 'sealed' | 'fromId' | 'v' | 'roomId' | 'signature' | 'delegation' | symbol>>
+/** `groupId` is a group, `MEMBERS_SCOPE` for all approved members, or absent for everyone. */
 export type NewThread = Omit<ThreadBody, 'agent'> & { groupId?: string; agent?: boolean }
 export type NewReply = { text: string; agent?: boolean }
 export type NewSkill = { projectId?: string; threadId?: string; groupId?: string }
@@ -76,9 +77,7 @@ export function createLibraryRuntime(options: Options) {
   let grantTimer: ReturnType<typeof setTimeout> | undefined
 
   const index = () => options.catalog().library
-  const isGroupMember = (groupId: string) => !!options.catalog().groups.get(groupId)?.members.includes(options.selfId())
-
-  /** Unlike a group's threads, works can also be sealed for all approved members. */
+  /** A scope is a group, or all approved members. */
   const isReader = (scope: string) => inScope(options.catalog(), scope, options.selfId())
 
   async function currentDevice() {
@@ -267,12 +266,12 @@ export function createLibraryRuntime(options: Options) {
     return cached.view
   }
 
-  /** Signs a public body, or seals it for the group first. */
+  /** Signs a public body, or seals it for its readers first. */
   async function publishBody(payload: Unscoped<LibraryThread | LibraryReply | LibrarySkill>, content: ThreadBody | ReplyBody | SkillBody,
     groupId: string | undefined, author: string, check: () => void) {
     const guard = () => {
       if (options.requireMember() !== author) throw new Error('投稿には承認が必要です。')
-      if (groupId !== undefined && !isGroupMember(groupId)) throw new Error(NEEDS_GROUP)
+      if (groupId !== undefined && !isReader(groupId)) throw new Error(NEEDS_GROUP)
       check()
     }
     guard()
@@ -389,11 +388,11 @@ export function createLibraryRuntime(options: Options) {
       const packed = await packSkill(zip)
       const check = () => {
         const source = threadId === undefined ? undefined : findThread(threadId)
-        if (source?.groupId !== undefined && source.groupId !== groupId) throw new Error('グループ限定の記事から作った Skill は、同じグループだけに公開できます。')
+        if (source && !staysWithin(source.groupId, groupId)) throw new Error(source.groupId === MEMBERS_SCOPE ? 'メンバー限定の記事から作った Skill は、全体公開にできません。' : 'グループ限定の記事から作った Skill は、同じグループだけに公開できます。')
         if (projectId !== undefined && !options.catalog().projects.has(projectId)) throw new Error(INVALID)
       }
       check()
-      if (groupId !== undefined && !isGroupMember(groupId)) throw new Error(NEEDS_GROUP)
+      if (groupId !== undefined && !isReader(groupId)) throw new Error(NEEDS_GROUP)
       const previous = view().skills.find(skill => skill.author === author && skill.name === packed.name && skill.groupId === groupId)
       const record = previous && index()?.skills.get(previous.id)
       const next = nextVersion(previous?.version, packed.version)

@@ -1,5 +1,6 @@
 import { verifyDelegationSync } from '../delegation'
 import type { Catalog, RoleAt } from '../catalogStore'
+import { inScope } from '../scope'
 import { compareStrings } from '../wireSign'
 import { personId } from '../wires'
 import type {
@@ -64,11 +65,11 @@ export function indexLibrary(records: readonly LibraryRecord[], { roles, roleAt,
     }
   }
 
-  // A signature only proves who wrote a record. Group records also need a writer who belongs to the group now.
+  // A signature only proves who wrote a record. Limited records also need a writer who is one of their readers now.
   const writes = (record: ThreadRecord | ReplyRecord | SkillRecord) => {
     const author = personId(record)
     const groupId = groupIdOf(record)
-    return !!roles.get(author) && (groupId === undefined || !!groups.get(groupId)?.members.includes(author))
+    return !!roles.get(author) && (groupId === undefined || inScope({ roles, groups }, groupId, author))
   }
   const removed = new Set<string>()
   for (const record of deletes) {
@@ -116,11 +117,11 @@ export function indexLibrary(records: readonly LibraryRecord[], { roles, roleAt,
     const person = personId(record)
     const target = record.mark === 'download' ? skills.get(record.id) : threads.get(record.id)
     if (!record.active || !target || !roles.get(person)) continue
-    const group = groups.get(groupIdOf(target) ?? '')
-    if (groupIdOf(target) !== undefined && !group?.members.includes(person)) continue
+    const scope = groupIdOf(target)
+    if (scope !== undefined && !inScope({ roles, groups }, scope, person)) continue
     if (record.mark === 'vote') addTo(votes, record.id, person)
     else if (record.mark === 'download') addTo(downloads, record.id, person)
-    else if (roles.get(person) === 'admin' || group?.owner === person) pinned.add(record.id)
+    else if (roles.get(person) === 'admin' || scope !== undefined && groups.get(scope)?.owner === person) pinned.add(record.id)
   }
 
   const devices: LibraryIndex['devices'] = new Map()

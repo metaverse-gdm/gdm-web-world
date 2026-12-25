@@ -5,7 +5,7 @@ const KEY = 'gdm-world:library:v1'
 const DRAFT_KEY = 'gdm-world:library-draft:v1'
 const MAX_IDS = 1000
 
-/** `groupId` is a group, or null for everyone. Absent until the writer or the screen has chosen. */
+/** `groupId` is a group, `MEMBERS_SCOPE` for approved members, or null for everyone. Absent until the writer or the screen has chosen. */
 export type ThreadDraft = { title: string; text: string; kind: ThreadKind; projectId?: string; groupId?: string | null }
 type Saved = { learned: string[]; bookmarks: string[] }
 

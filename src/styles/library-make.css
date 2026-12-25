@@ -27,6 +27,7 @@
 .library-add-panel fieldset { display: grid; max-height: 180px; overflow-y: auto; }
 .library-add-panel legend { font-size: 13px; font-weight: 650; }
 .library-add-panel fieldset label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.library-add-panel fieldset label:has(input:disabled) { opacity: .5; }
 .library-add-panel fieldset svg { width: 14px; height: 14px; }
 /* Its room is always there, so choosing a visibility does not move the button. */
 .library-private { display: flex; align-items: flex-start; gap: 8px; padding: 10px; border-radius: 10px; background: var(--lib-amber-soft); color: var(--lib-amber); line-height: 1.5; transition: opacity .2s var(--lib-ease), visibility .2s; }

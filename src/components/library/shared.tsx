@@ -1,7 +1,7 @@
 import { useContext } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { useAdultSettings } from '../../hooks/useAdultSettings'
-import { LanguageContext, useMessages } from '../../i18n'
+import { LanguageContext, messages, useMessages } from '../../i18n'
 import { isAdultWork, listedFor } from '../../lib/adultContent'
 import type { GroupView } from '../../lib/catalogStore'
 import { coverFor } from '../../lib/cover'
@@ -9,7 +9,7 @@ import { getDisplayName } from '../../lib/identity'
 import { localizedProject } from '../../lib/localizedProject'
 import { isPlayableUrl } from '../../lib/playableUrl'
 import type { Runtime } from '../../lib/runtime'
-import { personId } from '../../lib/wires'
+import { MEMBERS_SCOPE, personId } from '../../lib/wires'
 import type { ProjectRecord } from '../../lib/wires'
 import { AdultCover } from '../AdultGate'
 import { ExternalLink } from '../common'
@@ -52,7 +52,8 @@ export function useLibrary(runtime: Runtime) {
       const project = projectId === undefined ? undefined : catalog.projects.get(projectId)
       return project && localizedProject(project, language).title
     },
-    groupName: (groupId?: string) => groupId === undefined ? undefined : catalog.groups.get(groupId)?.record.name,
+    /** The name of the readers of a limited post: approved members, or a group. */
+    groupName: (groupId?: string) => groupId === undefined ? undefined : groupId === MEMBERS_SCOPE ? messages[language].visibility.members : catalog.groups.get(groupId)?.record.name,
   }
 }
 export type LibraryModel = ReturnType<typeof useLibrary>

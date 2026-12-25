@@ -1859,6 +1859,7 @@ const actionErrors = new Map<string, Record<Exclude<Language, 'ja'>, string>>([
   ['この書き込みを削除できません。', { en: 'You cannot delete this post.', zh: '无法删除此内容。' }],
   ['SKILL.md が入った ZIP を選んでください。', { en: 'Choose a ZIP that contains SKILL.md with a valid name.', zh: '请选择包含有效 SKILL.md 的 ZIP。' }],
   ['Skill の ZIP が大きすぎます。', { en: 'The skill ZIP is too large.', zh: 'Skill 的 ZIP 太大。' }],
+  ['メンバー限定の記事から作った Skill は、全体公開にできません。', { en: 'A skill made from a members-only thread cannot be public.', zh: '由仅限成员的帖子制作的 Skill 不能公开给所有人。' }],
   ['グループ限定の記事から作った Skill は、同じグループだけに公開できます。', { en: 'A skill made from a group-only thread can only be shared with that group.', zh: '由小组限定帖子制作的 Skill 只能分享给同一小组。' }],
   ['Skill が更新されました。もう一度お試しください。', { en: 'The skill was updated. Try again.', zh: 'Skill 已更新，请重试。' }],
   ['Skill のファイルを確認できませんでした。', { en: 'The skill file could not be verified.', zh: '无法验证 Skill 文件。' }],

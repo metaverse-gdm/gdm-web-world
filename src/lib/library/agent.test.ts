@@ -5,6 +5,7 @@ import { MCP_VERSION, publicToolName } from '@tik-choco/mistlib-mcp/wire'
 import { toolError } from '../mcp/tools'
 import type { Catalog } from '../catalogStore'
 import { deriveCatalog } from '../catalogStore'
+import { MEMBERS_SCOPE } from '../wires'
 import { createLibraryAgent, defaultPermissions } from './agent'
 import type { ThreadView } from './view'
 import { writeZip } from './zip'
@@ -89,6 +90,27 @@ it('posts unattended only when allowed, and still checks public posts while grou
   const next = setup().agent
   expect(next.permissions()).toMatchObject({ post: true, group: true, draft: false })
   expect(next.queue()).toHaveLength(1)
+})
+
+it('treats members-only posts as limited: hidden by default, and never repeated beyond a group unchecked', async () => {
+  const { agent, library, call } = setup()
+  const { threads, skills, waiting } = library.view()
+  const [open, members] = ['44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555']
+  library.view = () => ({ threads: [...threads, thread(members, 'Inside', MEMBERS_SCOPE)], skills: [...skills, { ...skills[0], id: open, name: 'inside', groupId: MEMBERS_SCOPE }], waiting })
+  expect(await call('library.thread.list')).toMatchObject({ total: 1 })
+  expect(await call('library.thread.get', { id: members })).toEqual({ error: 'Thread not found' })
+  expect(await call('library.skill.get', { id: open })).toEqual({ error: 'Skill not found' })
+  expect(await call('library.comment', { threadId: members, text: 'x' })).toEqual({ error: 'Thread not found' })
+  // Writing for members reveals nothing, so it needs no permission to read limited posts.
+  agent.setPermission('post', true)
+  expect(await call('library.thread.draft', { ...draft, visibility: 'members' })).toMatchObject({ status: 'published' })
+  expect(library.createThread).toHaveBeenLastCalledWith(expect.objectContaining({ groupId: MEMBERS_SCOPE }))
+  agent.setPermission('group', true)
+  expect(await call('library.thread.draft', { ...draft, visibility: 'members' })).toMatchObject({ status: 'waiting_for_approval' })
+  expect(await call('library.comment', { threadId: members, text: 'x' })).toMatchObject({ status: 'waiting_for_approval' })
+  const listed = (await call('library.thread.list')).items as JsonObject[]
+  expect(listed.find(entry => entry.id === members)).toMatchObject({ visibility: 'members' })
+  expect(JSON.stringify(listed)).not.toContain(MEMBERS_SCOPE)
 })
 
 it('tells agents which groups they may write to and what became of their posts', async () => {

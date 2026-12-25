@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { DidIdentity } from '../../crypto/didIdentity'
 import { approve, identities, PROJECT_ID, revoke, upsert } from '../../test/fixtures'
 import { createRecordStore, deriveCatalog } from '../catalogStore'
-import { makeWire, personId, readRecord } from '../wires'
+import { makeWire, MEMBERS_SCOPE, personId, readRecord } from '../wires'
 import type { CatalogRecord, VerifiedRecord } from '../wires'
 import { createLibraryRuntime } from './runtime'
 import { isSkillFile } from './seal'
@@ -111,6 +111,49 @@ it('encrypts group threads and replies so that only current members can read the
   const wire = JSON.stringify(store.get())
   for (const secret of ['Raid tonight', 'body-text', 'ok-joining']) expect(wire).not.toContain(secret)
 })
+
+it('keeps members-only threads, replies and skills to approved members', async () => {
+  const { root, alice, bob, outsider, member, group, join, records, store } = await world()
+  const a = member(alice), b = member(bob), visitor = member(outsider), admin = member(root)
+  await group([bob])
+  await join(bob)
+  await vi.waitFor(() => expect(records('gdmw:library-key')).toHaveLength(3))
+  const id = await a.library.createThread(thread('For members', MEMBERS_SCOPE))
+  await vi.waitFor(() => expect(titles(b)).toEqual(['For members']))
+  await b.library.reply(id, { text: 'members-reply' })
+  await b.library.setMark('vote', id, true)
+  await vi.waitFor(() => expect(a.library.view().threads[0]).toMatchObject({ groupId: MEMBERS_SCOPE, votes: 1, replies: [{ text: 'members-reply' }] }))
+  // No one owns this scope, so only an administrator pins.
+  expect(a.library.canPin(MEMBERS_SCOPE)).toBe(false)
+  await expect(a.library.setMark('pin', id, true)).rejects.toThrow()
+  await vi.waitFor(() => expect(titles(admin)).toEqual(['For members']))
+  await admin.library.setMark('pin', id, true)
+  expect(b.library.view().threads[0].pinned).toBe(true)
+
+  await expect(a.library.addSkill(await skillZip(), { threadId: id })).rejects.toThrow('メンバー限定')
+  const shared = await a.library.addSkill(await skillZip(), { threadId: id, groupId: MEMBERS_SCOPE })
+  const narrower = await a.library.addSkill(await skillZip(), { threadId: id, groupId: GROUP })
+  await vi.waitFor(() => expect(b.library.view().skills.map(skill => skill.id).sort()).toEqual([shared.id, narrower.id].sort()))
+  expect((await b.library.readSkill(shared.id)).fileName).toBe('farm-route-1.0.0.zip')
+  const secret = await a.library.createThread(thread('Group plan', GROUP))
+  await expect(a.library.addSkill(await skillZip(), { threadId: secret, groupId: MEMBERS_SCOPE })).rejects.toThrow('グループ限定')
+
+  expect(visitor.library.view()).toMatchObject({ threads: [], skills: [] })
+  expect(visitor.library.view().waiting.size).toBe(0)
+  await expect(visitor.library.createThread(thread('Let me in', MEMBERS_SCOPE))).rejects.toThrow('not approved')
+  const wire = JSON.stringify(store.get())
+  for (const text of ['For members', 'body-text', 'members-reply', 'farm-route']) expect(wire).not.toContain(text)
+
+  // Losing approval closes what was open and changes the key for later posts.
+  const keyOf = (threadId: string) => a.catalog().library!.threads.get(threadId)!.sealed!.keyId
+  store.merge([await revoke(root, bob, Date.now())])
+  expect(titles(b)).toEqual([])
+  const later = await a.library.createThread(thread('After', MEMBERS_SCOPE))
+  expect(keyOf(later)).not.toBe(keyOf(id))
+  // A newly approved person receives earlier posts from a member who is online.
+  store.merge([await approve(root, outsider, 'member', Date.now())])
+  await vi.waitFor(() => expect(titles(visitor).sort()).toEqual(['After', 'For members']), { timeout: 12_000, interval: 100 })
+}, 15_000)
 
 it('changes the key after a member leaves and hands earlier posts to a newcomer', async () => {
   const { alice, bob, carol, member, group, join, records } = await world()

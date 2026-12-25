@@ -18,7 +18,7 @@ const ja = {
   deleteThread: 'スレッドを削除', deleteReply: '返信を削除', confirmDelete: '削除しますか？元に戻せません。', remove: '削除',
   related: '関連', sameGame: '同じゲーム', seeReviews: 'レビューを見る', needsApproval: '投稿の承認を申請',
   composer: {
-    title: 'スレを立てる', game: 'ゲーム', scope: '公開範囲', everyone: '公開（誰でも）', heading: 'タイトル', body: '本文', bodyHint: '本文（Markdown）',
+    title: 'スレを立てる', game: 'ゲーム', scope: '公開範囲', members: 'メンバー限定（承認済み）', everyone: '公開（誰でも）', heading: 'タイトル', body: '本文', bodyHint: '本文（Markdown）',
     format: '書式', h: '見出し', b: '太字', list: '箇条書き', link: 'リンク', image: '画像', draft: '下書き', draftSaved: '下書きを保存しました',
     draftFailed: '下書きを保存できませんでした', post: '投稿', close: '閉じる',
   },
@@ -40,7 +40,7 @@ const en: typeof ja = {
   deleteThread: 'Delete thread', deleteReply: 'Delete reply', confirmDelete: 'Delete this? It cannot be undone.', remove: 'Delete',
   related: 'Related', sameGame: 'Same game', seeReviews: 'See reviews', needsApproval: 'Request posting access',
   composer: {
-    title: 'New thread', game: 'Game', scope: 'Visibility', everyone: 'Public (anyone)', heading: 'Title', body: 'Text', bodyHint: 'Text (Markdown)',
+    title: 'New thread', game: 'Game', scope: 'Visibility', members: 'Members only (approved)', everyone: 'Public (anyone)', heading: 'Title', body: 'Text', bodyHint: 'Text (Markdown)',
     format: 'Formatting', h: 'Heading', b: 'Bold', list: 'List', link: 'Link', image: 'Image', draft: 'Save draft', draftSaved: 'Draft saved',
     draftFailed: 'The draft could not be saved', post: 'Post', close: 'Close',
   },
@@ -62,7 +62,7 @@ const zh: typeof ja = {
   deleteThread: '删除帖子', deleteReply: '删除回复', confirmDelete: '要删除吗？此操作无法撤销。', remove: '删除',
   related: '相关', sameGame: '同一游戏', seeReviews: '查看评价', needsApproval: '申请发布权限',
   composer: {
-    title: '发布新帖', game: '游戏', scope: '公开范围', everyone: '公开（所有人）', heading: '标题', body: '正文', bodyHint: '正文（Markdown）',
+    title: '发布新帖', game: '游戏', scope: '公开范围', members: '仅限成员（已批准）', everyone: '公开（所有人）', heading: '标题', body: '正文', bodyHint: '正文（Markdown）',
     format: '格式', h: '标题', b: '粗体', list: '列表', link: '链接', image: '图片', draft: '草稿', draftSaved: '草稿已保存',
     draftFailed: '无法保存草稿', post: '发布', close: '关闭',
   },

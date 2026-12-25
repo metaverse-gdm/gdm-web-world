@@ -1,4 +1,5 @@
 import type { Catalog } from '../catalogStore'
+import { inScope, staysWithin } from '../scope'
 import { personId } from '../wires'
 import type { LibraryItem, ReplyBody, SkillBody, ThreadBody, ThreadKind } from '../wires'
 import { groupIdOf } from './index'
@@ -14,7 +15,10 @@ export type ReplyView = {
 }
 export type ThreadView = {
   id: string; author: string; createdAt: number; kind: ThreadKind; title: string; text: string
-  projectId?: string; groupId?: string; agent: boolean; pinned: boolean; votes: number; voted: boolean
+  projectId?: string
+  /** The group it is limited to, or `MEMBERS_SCOPE` for all approved members. Absent when public. */
+  groupId?: string
+  agent: boolean; pinned: boolean; votes: number; voted: boolean
   replies: ReplyView[]
   /** Replies that are not deleted. */
   replyCount: number
@@ -28,7 +32,7 @@ export type LibraryView = {
   /** Pinned first, then by the latest activity. */
   threads: ThreadView[]
   skills: SkillView[]
-  /** Records in the viewer's groups whose key has not reached this device yet, by group. */
+  /** Limited records the viewer may read whose key has not reached this device yet, by `groupId`. */
   waiting: ReadonlyMap<string, number>
 }
 export type Bodies = {
@@ -39,11 +43,11 @@ export type Bodies = {
 }
 export const itemKey = (item: LibraryItem, id: string) => `${item} ${id}`
 
-export function viewLibrary(index: LibraryIndex, catalog: Pick<Catalog, 'groups' | 'projects'>, self: string, bodies: Bodies): LibraryView {
+export function viewLibrary(index: LibraryIndex, catalog: Pick<Catalog, 'roles' | 'groups' | 'projects'>, self: string, bodies: Bodies): LibraryView {
   const waiting = new Map<string, number>()
   const wait = (groupId: string | undefined) => { if (groupId !== undefined) waiting.set(groupId, (waiting.get(groupId) ?? 0) + 1) }
-  // A key that is still on this device must not keep a group open after leaving it.
-  const reads = (groupId: string | undefined) => groupId === undefined || !!catalog.groups.get(groupId)?.members.includes(self)
+  // A key that is still on this device must not keep posts open after leaving a group or losing approval.
+  const reads = (groupId: string | undefined) => groupId === undefined || inScope(catalog, groupId, self)
   const live = (projectId: string | undefined) => projectId !== undefined && catalog.projects.has(projectId) ? projectId : undefined
 
   const threads: ThreadView[] = []
@@ -78,8 +82,8 @@ export function viewLibrary(index: LibraryIndex, catalog: Pick<Catalog, 'groups'
     const body = bodies.skill(record)
     if (!body) { wait(groupId); continue }
     const source = body.threadId === undefined ? undefined : index.threads.get(body.threadId)
-    // A skill made from a group's article has to stay in that group.
-    if (source && groupIdOf(source) !== undefined && groupIdOf(source) !== groupId) continue
+    // A skill made from a limited thread never reaches more people than the thread.
+    if (source && !staysWithin(groupIdOf(source), groupId)) continue
     skills.push({ id, author: personId(record), name: body.name, description: body.description, version: body.version,
       updatedAt: record.updatedAt, size: body.size, projectId: live(body.projectId), threadId: source && body.threadId, groupId,
       downloads: index.downloads.get(id)?.size ?? 0 })

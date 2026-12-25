@@ -4,7 +4,7 @@ import { useAction } from '../../hooks/useAction'
 import { useMessages } from '../../i18n'
 import type { ThreadDraft } from '../../lib/library/local'
 import type { Runtime } from '../../lib/runtime'
-import { LIMITS, threadKinds } from '../../lib/wires'
+import { LIMITS, MEMBERS_SCOPE, threadKinds } from '../../lib/wires'
 import { reducedMotionQuery } from '../../styles/motion'
 import { ErrorText } from '../common'
 import { Icon } from '../Icon'
@@ -48,12 +48,13 @@ export function ThreadComposer({ runtime, projectId, groupId, onClose }: { runti
   const [leaving, setLeaving] = useState(false)
   const [draft, setDraft] = useState<ThreadDraft>(() => {
     const saved = runtime.libraryLocal.getDraft()
-    // Limited to a group unless the writer decides otherwise; with no group there is no safe default to pick.
+    // Approved members only, or the group whose shelf is open, unless the writer decides otherwise.
     return { title: '', text: '', kind: 'guide', projectId, ...saved,
-      groupId: saved?.groupId !== undefined ? saved.groupId : groupId ?? model.groups[0]?.record.groupId }
+      groupId: saved?.groupId !== undefined ? saved.groupId : groupId ?? MEMBERS_SCOPE }
   })
   const game = model.projects.some(entry => entry.projectId === draft.projectId) ? draft.projectId! : ''
-  const scope = draft.groupId === null ? PUBLIC : model.groups.some(entry => entry.record.groupId === draft.groupId) ? draft.groupId! : ''
+  // A draft for a group the writer has left asks again rather than going to more people.
+  const scope = draft.groupId === null ? PUBLIC : draft.groupId === MEMBERS_SCOPE || model.groups.some(entry => entry.record.groupId === draft.groupId) ? draft.groupId! : ''
   const ready = !!draft.title.trim() && !!draft.text.trim() && !!scope
 
   useLayoutEffect(() => {
@@ -111,7 +112,8 @@ export function ThreadComposer({ runtime, projectId, groupId, onClose }: { runti
         <PickMenu name={t.kind} value={draft.kind} disabled={action.busy} onChange={value => change({ kind: threadKinds.find(kind => kind === value)! })}
           options={threadKinds.map(kind => ({ value: kind, label: t.kinds[kind], mark: [...t.kinds[kind]][0], tone: kind }))} />
         <PickMenu name={c.scope} value={scope} disabled={action.busy} onChange={value => change({ groupId: value === PUBLIC ? null : value })}
-          options={[...model.groups.map(({ record }) => ({ value: record.groupId, label: t.groupOnly(record.name), mark: <Icon name="lock" />, tone: 'group' })),
+          options={[{ value: MEMBERS_SCOPE, label: c.members, mark: <Icon name="lock" />, tone: 'group' },
+            ...model.groups.map(({ record }) => ({ value: record.groupId, label: t.groupOnly(record.name), mark: <Icon name="lock" />, tone: 'group' })),
             { value: PUBLIC, label: c.everyone, mark: <Icon name="globe" />, tone: 'public' }]} />
       </div>
       <input class="library-composer-title" aria-label={c.heading} placeholder={c.heading} value={draft.title} maxLength={LIMITS.title} autoFocus

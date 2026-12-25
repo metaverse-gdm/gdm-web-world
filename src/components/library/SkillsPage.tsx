@@ -6,6 +6,8 @@ import { getProfile } from '../../lib/identity'
 import { skillCommand } from '../../lib/library/skillPackage'
 import type { SkillView } from '../../lib/library/view'
 import type { Runtime } from '../../lib/runtime'
+import { staysWithin } from '../../lib/scope'
+import { MEMBERS_SCOPE } from '../../lib/wires'
 import { Avatar } from '../Avatar'
 import { ConfirmDialog, EmptyState, ErrorText } from '../common'
 import { Icon } from '../Icon'
@@ -41,12 +43,13 @@ function AddSkill({ runtime, model, groupId, onClose }: { runtime: Runtime; mode
   const [file, setFile] = useState<File>()
   const [threadId, setThreadId] = useState('')
   const [projectId, setProjectId] = useState('')
-  const [chosen, setChosen] = useState(groupId ?? model.groups[0]?.record.groupId ?? '')
+  const [chosen, setChosen] = useState(groupId ?? MEMBERS_SCOPE)
   const [checked, setChecked] = useState(false)
   const article = model.threads.find(entry => entry.id === threadId)
   const game = article ? article.projectId ?? '' : projectId
-  // A skill made from a group's thread stays in that group.
-  const scope = article?.groupId ?? chosen
+  // A skill made from a limited thread never reaches more people than the thread.
+  const allowed = (value: string) => staysWithin(article?.groupId, value === PUBLIC ? undefined : value)
+  const scope = allowed(chosen) ? chosen : article!.groupId!
   const large = !!file && file.size > MAX_UPLOAD
   const ready = !!file && !large && !!scope && (scope !== PUBLIC || checked)
 
@@ -87,9 +90,9 @@ function AddSkill({ runtime, model, groupId, onClose }: { runtime: Runtime; mode
       <PickMenu name={t.game} value={game} disabled={action.busy || !!article} onChange={setProjectId}
         options={[{ value: '', label: messages.library.general, mark: <Icon name="book" /> },
           ...model.projects.map(entry => ({ value: entry.projectId, label: model.titleOf(entry.projectId)!, mark: <Icon name="gamepad" /> }))]} /></div>
-    <fieldset disabled={action.busy || article?.groupId !== undefined}><legend>{t.scope}</legend>
-      {[...model.groups.map(({ record }) => ({ value: record.groupId, label: record.name })), { value: PUBLIC, label: messages.library.composer.everyone }]
-        .map(({ value, label }) => <label key={value}><input type="radio" name="library-skill-scope" checked={scope === value} onChange={() => { setChosen(value); setChecked(false) }} />
+    <fieldset disabled={action.busy}><legend>{t.scope}</legend>
+      {[{ value: MEMBERS_SCOPE, label: messages.library.composer.members }, ...model.groups.map(({ record }) => ({ value: record.groupId, label: record.name })), { value: PUBLIC, label: messages.library.composer.everyone }]
+        .map(({ value, label }) => <label key={value}><input type="radio" name="library-skill-scope" checked={scope === value} disabled={!allowed(value)} onChange={() => { setChosen(value); setChecked(false) }} />
           <Icon name={value === PUBLIC ? 'globe' : 'lock'} />{label}</label>)}
     </fieldset>
     <label class="library-private" data-shown={scope === PUBLIC}><input type="checkbox" checked={checked} disabled={scope !== PUBLIC || action.busy}
@@ -158,14 +161,15 @@ export function SkillsPage({ runtime }: { runtime: Runtime }) {
   const put = t.put.split('{path}')
   const addButton = useRef<HTMLButtonElement>(null)
   const group = model.groups.find(entry => entry.record.groupId === picked)
-  const scope = group || picked === PUBLIC ? picked : ''
+  const members = model.member && picked === MEMBERS_SCOPE
+  const scope = group || members || picked === PUBLIC ? picked : ''
   const text = query.trim().toLocaleLowerCase()
   const skills = model.skills.filter(skill => (!scope || (scope === PUBLIC ? skill.groupId === undefined : skill.groupId === scope))
     && (!text || [skill.name, skill.description, model.titleOf(skill.projectId), model.threads.find(entry => entry.id === skill.threadId)?.title]
       .some(value => value?.toLocaleLowerCase().includes(text))))
   // Skills arrive newest first, so equal counts stay in that order.
   if (popular) skills.sort((a, b) => b.downloads - a.downloads)
-  const waiting = group ? model.waiting.get(scope) ?? 0 : 0
+  const waiting = group || members ? model.waiting.get(scope) ?? 0 : 0
   function closeAdding() {
     setAdding(false)
     addButton.current?.focus({ preventScroll: true })
@@ -191,6 +195,7 @@ export function SkillsPage({ runtime }: { runtime: Runtime }) {
       <div class="library-chips" data-tone="violet" role="group" aria-label={t.scope}>
         <button type="button" aria-pressed={!scope} onClick={() => setPicked('')}>{t.all}</button>
         <button type="button" aria-pressed={scope === PUBLIC} onClick={() => setPicked(PUBLIC)}>{t.open}</button>
+        {model.member && <button type="button" aria-pressed={members} onClick={() => setPicked(MEMBERS_SCOPE)}><Icon name="lock" />{messages.visibility.members}</button>}
         {model.groups.map(({ record }) => <button key={record.groupId} type="button" aria-pressed={scope === record.groupId} onClick={() => setPicked(record.groupId)}>
           <Icon name="lock" />{record.name}</button>)}
         <a class="library-new-group" href="#/g/new" aria-label={t.newGroup} title={t.newGroup}><Icon name="plus" /></a>

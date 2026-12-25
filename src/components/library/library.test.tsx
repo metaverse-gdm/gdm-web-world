@@ -5,6 +5,7 @@ import { useHashRoute } from '../../hooks/useHashRoute'
 import { LanguageContext, messages } from '../../i18n'
 import { writeZip } from '../../lib/library/zip'
 import type { Runtime } from '../../lib/runtime'
+import { MEMBERS_SCOPE } from '../../lib/wires'
 import { GROUP_ID, libraryWorld } from '../../test/library'
 import { ToastContext } from '../Toast'
 import { resetBoard } from './BoardPage'
@@ -90,7 +91,7 @@ it('filters the board and keeps the play button\'s place', async () => {
   await until(() => expect(rows()).toHaveLength(2))
   expect(one('.library-play').hasAttribute('data-hidden')).toBe(true)
 
-  click(all<HTMLButtonElement>('.library-tile')[2])
+  click(all<HTMLButtonElement>('.library-tile')[3])
   expect(rows()).toEqual(['Farm route'])
   expect(one<HTMLAnchorElement>('a.library-play').href).toBe('https://example.com/play')
   click(named(t.kinds.question))
@@ -113,7 +114,7 @@ it('shows the real reviews on the board and over the work in focus', async () =>
   show(alice.runtime)
   const tickers = () => all('.library-tile .review-ticker')
   expect(tickers()).toHaveLength(0)
-  act(() => all('.library-tile')[2].focus())
+  act(() => all('.library-tile')[3].focus())
   await until(() => expect(tickers().map(ticker => ticker.dataset.active)).toEqual(['true']))
   click(named(t.review))
   expect(one('.library-review-text').textContent).toBe('Lovely stars')
@@ -130,7 +131,7 @@ it('shows visitors neither group boards nor their threads', async () => {
   expect(one('.library-compose').getAttribute('href')).toBe('#/new')
 })
 
-it('starts a thread limited to a group, keeps the draft and opens the new thread', async () => {
+it('starts a thread limited to approved members, keeps the draft and opens the new thread', async () => {
   const { alice } = world
   show(alice.runtime)
   const opener = one<HTMLButtonElement>('.library-compose')
@@ -138,17 +139,17 @@ it('starts a thread limited to a group, keeps the draft and opens the new thread
   const dialog = () => one<HTMLDialogElement>('.library-composer')
   const scope = () => named(t.composer.scope, dialog())
   expect(dialog().open).toBe(true)
-  expect(scope().textContent).toBe('Moon only')
+  expect(scope().textContent).toBe(t.composer.members)
   type(one<HTMLInputElement>('.library-composer-title'), 'First plan')
 
   // Escape belongs to the open menu first.
   key(scope(), 'ArrowDown')
   expect(scope().getAttribute('aria-expanded')).toBe('true')
   key(scope(), 'ArrowDown')
-  expect(document.getElementById(scope().getAttribute('aria-activedescendant')!)?.textContent).toBe(t.composer.everyone)
+  expect(document.getElementById(scope().getAttribute('aria-activedescendant')!)?.textContent).toBe('Moon only')
   key(scope(), 'Escape')
   expect(scope().getAttribute('aria-expanded')).toBe('false')
-  expect(scope().textContent).toBe('Moon only')
+  expect(scope().textContent).toBe(t.composer.members)
 
   act(() => { dialog().dispatchEvent(new Event('cancel', { cancelable: true })) })
   await until(() => expect(host.querySelector('.library-composer')).toBeNull())
@@ -163,9 +164,42 @@ it('starts a thread limited to a group, keeps the draft and opens the new thread
   expect(one<HTMLTextAreaElement>('.library-editor textarea').value).toBe('Body')
   click(named(t.composer.post, dialog()))
   await until(() => expect(location.hash).toMatch(/^#\/library\/t\//))
-  expect(create).toHaveBeenLastCalledWith({ kind: 'guide', title: 'First plan', text: 'Body', groupId: GROUP_ID })
+  expect(create).toHaveBeenLastCalledWith({ kind: 'guide', title: 'First plan', text: 'Body', groupId: MEMBERS_SCOPE })
   expect(alice.runtime.libraryLocal.getDraft()).toBeUndefined()
   await until(() => expect(one('h1').textContent).toBe('First plan'))
+})
+
+it('offers the group whose shelf is open, and shows members-only threads to members alone', async () => {
+  const { alice, bob, outsider } = world
+  await bob.runtime.library.createThread({ kind: 'chat', title: 'Inside', text: 'x', groupId: MEMBERS_SCOPE })
+  await bob.runtime.library.createThread({ kind: 'chat', title: 'Open', text: 'x' })
+  show(alice.runtime)
+  await until(() => expect(rows().sort()).toEqual(['Inside', 'Open']))
+  const tile = (name: string) => all<HTMLButtonElement>('.library-tile').find(element => element.querySelector('bdi')?.textContent === name)
+  click(tile(messages.en.visibility.members)!)
+  expect(rows()).toEqual(['Inside'])
+  expect(one('.library-row .library-meta').textContent).toContain(messages.en.visibility.members)
+  click(tile('Moon')!)
+  click(one('.library-compose'))
+  expect(named(t.composer.scope, one('.library-composer')).textContent).toBe('Moon only')
+
+  resetBoard()
+  show(outsider.runtime)
+  expect(rows()).toEqual(['Open'])
+  expect(tile(messages.en.visibility.members)).toBeUndefined()
+})
+
+it('defaults to approved members for someone in no group, and asks again when a draft\'s group is gone', async () => {
+  const { alice } = world
+  vi.spyOn(alice.runtime, 'getCatalog').mockReturnValue({ ...alice.runtime.getCatalog(), groups: new Map() })
+  show(alice.runtime)
+  click(one('.library-compose'))
+  expect(named(t.composer.scope, one('.library-composer')).textContent).toBe(t.composer.members)
+  act(() => render(null, host))
+  alice.runtime.libraryLocal.saveDraft({ kind: 'guide', title: 'Old', text: 'Body', groupId: GROUP_ID })
+  show(alice.runtime)
+  click(one('.library-compose'))
+  expect(named(t.composer.post, one('.library-composer')).disabled).toBe(true)
 })
 
 it('formats the selected text', () => {
@@ -233,14 +267,14 @@ it('adds, filters and hands out skills', async () => {
   click(opener)
   const panel = one('.library-add-panel')
   const radios = () => [...panel.querySelectorAll<HTMLInputElement>('[type="radio"]')]
-  expect(radios().map(radio => radio.checked)).toEqual([true, false])
+  expect(radios().map(radio => radio.checked)).toEqual([true, false, false])
   const file = one<HTMLInputElement>('input[type="file"]')
   Object.defineProperty(file, 'files', { value: [new File([(await skillZip('team-skill')).slice()], 'team.zip')] })
   act(() => { file.dispatchEvent(new Event('change', { bubbles: true })) })
   const submit = () => panel.querySelector<HTMLButtonElement>('[type="submit"]')!
   expect(submit().disabled).toBe(false)
   // Everyone would see it, so the writer has to look at what is inside first.
-  click(radios()[1])
+  click(radios()[2])
   expect(submit().disabled).toBe(true)
   click(one('.library-private input'))
   expect(submit().disabled).toBe(false)
@@ -248,7 +282,7 @@ it('adds, filters and hands out skills', async () => {
   click(submit())
   await until(() => expect(host.querySelector('.library-add-panel')).toBeNull())
   expect(document.activeElement).toBe(opener)
-  expect(alice.runtime.library.view().skills.find(skill => skill.name === 'team-skill')?.groupId).toBe(GROUP_ID)
+  expect(alice.runtime.library.view().skills.find(skill => skill.name === 'team-skill')?.groupId).toBe(MEMBERS_SCOPE)
 
   const names = () => all('.library-skill h2').map(name => name.textContent)
   expect(names()).toHaveLength(2)
@@ -266,6 +300,24 @@ it('adds, filters and hands out skills', async () => {
   click(named(make.zipLabel('open-skill')))
   await until(() => expect(one('.library-downloads').textContent).toContain('1'))
   expect(saved).toBe('open-skill-1.0.0.zip')
+})
+
+it('never offers a skill to more people than its source thread', async () => {
+  const { alice } = world
+  await alice.runtime.library.createThread({ kind: 'guide', title: 'Inside', text: 'x', groupId: MEMBERS_SCOPE })
+  await alice.runtime.library.createThread({ kind: 'guide', title: 'Team', text: 'x', groupId: GROUP_ID })
+  show(alice.runtime, '#/library/skills')
+  click(named(make.add))
+  const radios = () => all<HTMLInputElement>('.library-add-panel [type="radio"]').map(radio => [radio.checked, radio.disabled])
+  const pick = (title: string) => {
+    click(named(make.article, one('.library-add-panel')))
+    click(all('[role="option"]').find(option => option.textContent === title)!)
+  }
+  click(all('.library-add-panel [type="radio"]')[2])
+  pick('Inside')
+  expect(radios()).toEqual([[true, false], [false, false], [false, true]])
+  pick('Team')
+  expect(radios()).toEqual([[false, true], [true, false], [false, true]])
 })
 
 it('closes the add panel with Escape', () => {
