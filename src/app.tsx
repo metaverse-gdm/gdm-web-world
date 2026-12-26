@@ -244,8 +244,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       break
     }
     case 'tag': pageTitle = t.tagProjects(route.id); break
-    case 'library':
-    case 'library-api': pageTitle = t.library.title; break
+    case 'library': pageTitle = t.library.title; break
     case 'library-skills': pageTitle = `Skills · ${t.library.title}`; break
     case 'library-agent': pageTitle = `Agent · ${t.library.title}`; break
     case 'library-thread': pageTitle = runtime?.library.view().threads.find(thread => thread.id === route.id)?.title || t.library.title; break
@@ -316,8 +315,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       case 'library':
       case 'library-thread':
       case 'library-skills':
-      case 'library-agent':
-      case 'library-api': content = <LibraryPage runtime={runtime} page={route.page} threadId={route.id} />; break
+      case 'library-agent': content = <LibraryPage runtime={runtime} page={route.page} threadId={route.id} />; break
       case 'plaza': content = <PlazaPage runtime={runtime} />; break
       case 'people':
       case 'groups': content = <PeopleDirectory runtime={runtime} groups={route.page === 'groups'} />; break

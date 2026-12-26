@@ -37,7 +37,8 @@ it('routes the feedback entrance apart from the work it belongs to', () => {
 it('routes the library', () => {
   const id = '7f1b1a3e-6f5b-4c0e-9d43-0f6f0a1f3a10'
   expect(readRoute(threadHref(id))).toEqual({ page: 'library-thread', id })
-  expect(['#/library', '#/library/skills', '#/library/agent', '#/library/api'].map(hash => readRoute(hash).page))
-    .toEqual(['library', 'library-skills', 'library-agent', 'library-api'])
+  expect(['#/library', '#/library/skills', '#/library/agent'].map(hash => readRoute(hash).page))
+    .toEqual(['library', 'library-skills', 'library-agent'])
+  expect(readRoute('#/library/api').page).toBe('library-skills')
   expect(readRoute('#/library/t/nope').page).toBe('missing')
 })

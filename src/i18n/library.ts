@@ -2,7 +2,7 @@ import type { Language } from '../lib/languages'
 
 /** Text of the reading side of the library: shell, board, threads and the composer. */
 const ja = {
-  title: '霧幻圖書館', read: '読む', make: 'つくる', apiPending: '準備中',
+  title: '霧幻圖書館', read: '読む', make: 'つくる',
   general: '総合', shelf: '庭園のアプリ', search: '検索', clearSearch: '検索を消す',
   threads: 'スレッド', threadCount: (n: number) => `スレッド ${n}`, reviewCount: (n: number) => `レビュー ${n}`,
   kind: '種類', all: 'すべて', review: 'レビュー',
@@ -24,7 +24,7 @@ const ja = {
   },
 }
 const en: typeof ja = {
-  title: 'Mugen Library', read: 'Read', make: 'Make', apiPending: 'Coming later',
+  title: 'Mugen Library', read: 'Read', make: 'Make',
   general: 'General', shelf: 'Garden apps', search: 'Search', clearSearch: 'Clear search',
   threads: 'Threads', threadCount: n => `Threads ${n}`, reviewCount: n => `Reviews ${n}`,
   kind: 'Type', all: 'All', review: 'Reviews',
@@ -46,7 +46,7 @@ const en: typeof ja = {
   },
 }
 const zh: typeof ja = {
-  title: '雾幻图书馆', read: '阅读', make: '制作', apiPending: '准备中',
+  title: '雾幻图书馆', read: '阅读', make: '制作',
   general: '综合', shelf: '庭园应用', search: '搜索', clearSearch: '清除搜索',
   threads: '帖子', threadCount: n => `帖子 ${n}`, reviewCount: n => `评价 ${n}`,
   kind: '类型', all: '全部', review: '评价',

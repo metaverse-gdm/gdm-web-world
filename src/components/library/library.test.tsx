@@ -259,6 +259,11 @@ it('says so when a thread cannot be read, and lets visitors ask for access', asy
   expect(named(t.needsApproval).getAttribute('href')).toBe('#/new')
 })
 
+it('shows only Skills and Agent in the Make tabs', () => {
+  show(world.alice.runtime, '#/library/skills')
+  expect(all('.library-tabs a').map(tab => tab.textContent)).toEqual(['Skills', 'Agent'])
+})
+
 it('adds, filters and hands out skills', async () => {
   const { alice, bob } = world
   await bob.runtime.library.addSkill(await skillZip('open-skill'), {})

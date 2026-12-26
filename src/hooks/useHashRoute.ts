@@ -21,9 +21,8 @@ export function readRoute(hash: string) {
   if (hash === '#/settings') return { page: 'settings' } as const
   if (hash === '#/developers' && developersPageEnabled()) return { page: 'developers' } as const
   if (hash === '#/library') return { page: 'library' } as const
-  if (hash === '#/library/skills') return { page: 'library-skills' } as const
+  if (hash === '#/library/skills' || hash === '#/library/api') return { page: 'library-skills' } as const
   if (hash === '#/library/agent') return { page: 'library-agent' } as const
-  if (hash === '#/library/api') return { page: 'library-api' } as const
   const thread = /^#\/library\/t\/([^/]+)$/.exec(hash)
   if (thread && validId(thread[1])) return { page: 'library-thread', id: thread[1] } as const
   if (hash === '#/groups') return { page: 'groups' } as const
