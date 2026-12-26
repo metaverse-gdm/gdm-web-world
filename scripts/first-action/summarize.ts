@@ -1,17 +1,19 @@
-// 承認までの時間と、承認後の初回行動を数える。定義は docs/first-action-baseline.md。
+// 感想到達率、承認までの時間、承認後の初回行動を数える。定義は docs/first-action-baseline.md。
 // 戻り値は件数と時間だけで、DID、名前、本文、作品 ID を含めない。
 import { computeAuthorizations } from '../../src/lib/authz'
-import { personId } from '../../src/lib/wires'
-import type { PolicyRecord, VerifiedRecord } from '../../src/lib/wires'
+import { deriveCatalog } from '../../src/lib/catalogStore'
+import { feedbackReach, rate, WINDOW_MS } from './metrics'
+import { isCatalog, personId, signedTime } from '../../src/lib/wires'
+import type { CatalogRecord, PolicyRecord, VerifiedRecord } from '../../src/lib/wires'
 
 const MINUTE = 60_000
-export const WINDOW_MS = 7 * 24 * 60 * MINUTE
+export { WINDOW_MS }
 
 export type Options = {
   roots: readonly string[]
   /** この時刻より後の記録は無かったものとして数える。 */
   asOf: number
-  /** 最初の承認がこの範囲（from 以上 until 未満）にある人だけを対象にする。 */
+  /** 初回承認・初回登録の対象期間（from 以上 until 未満）。 */
   from?: number
   until?: number
 }
@@ -38,13 +40,18 @@ function actionOf(record: VerifiedRecord): Action | undefined {
   if (record.type === 'gdmw:group-membership') return record.joined ? { kind: 'group', at: record.updatedAt } : undefined
 }
 
-export function summarize(records: readonly VerifiedRecord[], { roots, asOf, from = -Infinity, until = Infinity }: Options) {
+export function summarize(history: readonly VerifiedRecord[], options: Options) {
+  const { roots, asOf, from = -Infinity, until = Infinity } = options
+  const records = history.filter(record => (signedTime(record) ?? Infinity) <= asOf)
   const policy = records.filter((record): record is PolicyRecord & VerifiedRecord =>
-    (record.type === 'gdmw:approval' || record.type === 'gdmw:revocation')
-    && (record.type === 'gdmw:approval' ? record.issuedAt : record.revokedAt) <= asOf)
+    record.type === 'gdmw:approval' || record.type === 'gdmw:revocation')
   const requests = new Map(records.flatMap(record =>
     record.type === 'gdmw:approval-request' && record.requestedAt <= asOf ? [[record.signature, record] as const] : []))
-  const roleAt = (did: string, at: number) => computeAuthorizations(policy, roots, at).get(did)
+  const roles = new Map<number, ReturnType<typeof computeAuthorizations>>()
+  const roleAt = (did: string, at: number) => {
+    if (!roles.has(at)) roles.set(at, computeAuthorizations(policy, roots, at))
+    return roles.get(at)!.get(did)
+  }
 
   // 1 人につき、署名された時点で有効だった最初の承認だけを使う。役割の変更や再承認は数えない。
   const first = new Map<string, Extract<PolicyRecord, { type: 'gdmw:approval' }>>()
@@ -79,6 +86,21 @@ export function summarize(records: readonly VerifiedRecord[], { roots, asOf, fro
   const pending = [...requests.values()].filter(request =>
     !closed.has(request.signature) && !roleAt(personId(request), asOf)).length
 
+  const catalog = deriveCatalog(records.filter((r): r is CatalogRecord => isCatalog(r)), roots, asOf)
+  const works = new Map([...catalog.owners].map(([id, record]) => [id, {
+    author: personId(record), createdAt: record.createdAt,
+    live: catalog.projects.has(id) || !!catalog.sealed?.projects.has(id),
+    deleted: catalog.tombstones.has(id),
+  }] as const))
+  // 到達は現在の表示件数ではなく、送った時点の履歴で判定する。
+  const responses = records.flatMap(record => {
+    if (record.type !== 'gdmw:review' && record.type !== 'gdmw:review-sealed'
+      && !(record.type === 'gdmw:reaction' && record.active)) return []
+    const at = record.type === 'gdmw:reaction' ? record.updatedAt : record.createdAt
+    const actor = personId(record)
+    const role = roleAt(actor, at)
+    return [{ projectId: record.projectId, actor, at, admin: role === 'admin', authorized: !!role }]
+  })
   const actions = new Map<string, Action[]>()
   for (const record of records) {
     const action = actionOf(record)
@@ -94,11 +116,13 @@ export function summarize(records: readonly VerifiedRecord[], { roots, asOf, fro
         .map(({ at }) => at - issuedAt)
       return times.length ? [Math.min(...times)] : []
     })
-    return { people: delays.length, of: mature.length, delay: spread(delays) }
+    return { people: delays.length, of: mature.length, rate: rate(delays.length, mature.length), delay: spread(delays) }
   }
 
   return {
+    feedbackReach: feedbackReach(works, responses, [...catalog.groups.values()].map(group => group.members), options),
     approved: cohort.length,
+    outsidePeriod: first.size - cohort.length,
     approvalWait: { ...spread(waits), withoutRequest, requestMissing },
     rejectionWait: spread([...rejections.values()]),
     pendingRequests: pending,

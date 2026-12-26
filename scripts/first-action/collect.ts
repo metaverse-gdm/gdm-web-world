@@ -6,6 +6,7 @@ import { acquireRoom, DELIVERY_RELIABLE, EVENT_RAW, localNodeId, subscribeEvent 
 import { createHistorySync, decodeFrame, encodeFrame } from '../../src/lib/sync'
 import { isRecord, readWire } from '../../src/lib/wires'
 import type { VerifiedRecord } from '../../src/lib/wires'
+import { checkSync } from './metrics'
 import { summarize } from './summarize'
 
 const output = document.querySelector('output')!
@@ -32,6 +33,7 @@ async function run() {
   const announced = new Set<string>()
   const peers = new Set<string>()
   let blocked = 0
+  let errors = 0
   // このページだけの使い捨ての ID。保存せず、本人の ID も読まない。
   const identity = await createDidIdentity()
   const lease = acquireRoom(GLOBAL_ROOM_ID)
@@ -48,7 +50,7 @@ async function run() {
       // 相手の一覧にある記録を求める要求だけを送る。
       if (wire.type !== 'gdmw:sync-want' || to === null) { blocked++; return }
       void lease.ready.then(node => node.sendMessage(to, encodeFrame(wire), DELIVERY_RELIABLE, GLOBAL_ROOM_ID))
-        .catch(error => console.warn('first-action want', error))
+        .catch(() => { errors++ })
     },
   })
   const off = subscribeEvent((type, from, payload, room) => {
@@ -62,7 +64,7 @@ async function run() {
       for (const key of wire.keys) announced.add(key)
     }
     peers.add(from)
-    void sync.handle(from, wire).catch(error => console.warn('first-action sync', error))
+    void sync.handle(from, wire).catch(() => { errors++ })
   })
   try {
     await lease.ready
@@ -74,20 +76,25 @@ async function run() {
     off()
     lease.release()
   }
-  const missing = [...announced].filter(key => !records.has(key)).length
+  const syncCheck = checkSync(announced, records)
   output.textContent = JSON.stringify({
+    retrievedAt: new Date().toISOString(),
     asOf: new Date(asOf).toISOString(),
     from: from === undefined ? null : new Date(from).toISOString(),
     until: until === undefined ? null : new Date(until).toISOString(),
     // complete が false の結果は使わない。
-    complete: announced.size > 0 && missing === 0,
-    peers: peers.size, announced: announced.size, received: records.size, missing, blockedSends: blocked,
+    ...syncCheck,
+    complete: syncCheck.complete && errors === 0 && blocked === 0,
+    peers: peers.size, syncErrors: errors, blockedSends: blocked,
     result: summarize([...records.values()], { roots: ROOT_ADMIN_DIDS, asOf, from, until }),
   }, null, 2)
 }
 
-button.addEventListener('click', () => {
+function start() {
   button.disabled = true
-  run().catch((error: unknown) => { output.textContent = `失敗: ${error instanceof Error ? error.message : String(error)}` })
+  run().catch(() => { output.textContent = '集計できませんでした。日時・待ち時間の指定と接続を確認してください。' })
     .finally(() => { output.dataset.done = 'true' })
-})
+}
+
+button.addEventListener('click', start)
+if (params.has('run')) start()

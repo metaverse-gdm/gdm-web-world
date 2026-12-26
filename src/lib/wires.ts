@@ -560,7 +560,7 @@ function validate(value: unknown, recordsOnly = false): value is Wire {
   }
 }
 
-function signedTime(wire: Wire): number | undefined {
+export function signedTime(wire: Wire): number | undefined {
   switch (wire.type) {
     case 'gdmw:project-upsert':
     case 'gdmw:project-sealed':
