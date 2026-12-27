@@ -1054,6 +1054,13 @@ time { font-variant-numeric: tabular-nums; }
 .project-dialog .detail-panel { border: 0; box-shadow: none; }
 .project-dialog .detail-heading { min-height: 44px; padding-inline-end: 100px; }
 .project-dialog[data-has-sound="true"] .detail-heading { padding-inline-end: 144px; }
+.feedback-invite {
+  display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-m);
+  background-color: color-mix(in srgb, var(--surface) 92%, var(--primary)); font-size: 14px;
+}
+.feedback-invite p { margin: 0; }
+.feedback-invite p + p { margin-top: 4px; color: var(--text-muted); font-size: 13px; }
+.feedback-invite svg { width: 16px; height: 16px; flex: none; }
 .project-dialog-message {
   min-height: calc(44px + 2 * var(--panel-padding)); padding: var(--panel-padding);
   padding-inline-end: calc(var(--panel-padding) + 56px); align-content: center; color: var(--text-muted);

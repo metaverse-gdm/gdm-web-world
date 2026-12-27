@@ -3,6 +3,7 @@ import { closeProjectRoute, readRoute } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
+import { personId } from '../lib/wires'
 import { Icon } from './Icon'
 import { ProjectDetail } from './ProjectDetail'
 import { ProjectPending } from './ProjectPending'
@@ -10,14 +11,19 @@ import { SoundToggle } from './SoundToggle'
 import type { SoundControl } from './SoundToggle'
 import { ToastContext } from './Toast'
 
-export function ProjectDialog({ projectId, project, active, runtime, failed, onExit, sound, personal = false }: {
+export function ProjectDialog({ projectId, project, active, runtime, failed, onExit, sound, personal = false,
+  invitesFeedback = false, onInviteClose }: {
   projectId: string; project?: ProjectRecord; active: boolean; runtime?: Runtime; failed: boolean;
   onExit(): void; sound?: SoundControl; personal?: boolean
+  /** The viewer has just posted this work. */
+  invitesFeedback?: boolean; onInviteClose?(): void
 }) {
   const t = useMessages()
   const showToast = useContext(ToastContext)
   const titleId = useId()
+  const inviteTitleId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
+  const shareButton = useRef<HTMLButtonElement>(null)
   const backdropPressed = useRef(false)
   const navigationPending = useRef(false)
 
@@ -76,6 +82,21 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     }
   }
 
+  const invite = invitesFeedback && project && personId(project) === runtime?.getSelf().id
+    && <aside class="feedback-invite" aria-labelledby={inviteTitleId}>
+      <div>
+        <p id={inviteTitleId}><strong>{t.feedbackInvite.title}</strong></p>
+        <p>{project.visibility ? t.visibility.readers[project.visibility] : t.feedbackInvite.hint}</p>
+      </div>
+      <div class="actions">
+        <button type="button" class="primary" onClick={() => void shareProject(project.title)}><Icon name="share" />{t.feedbackInvite.share}</button>
+        <button type="button" onClick={() => {
+          shareButton.current?.focus({ preventScroll: true })
+          onInviteClose?.()
+        }}>{t.feedbackInvite.dismiss}</button>
+      </div>
+    </aside>
+
   return <dialog ref={dialog} class="project-dialog" aria-labelledby={titleId} data-leaving={!active} data-has-sound={!!sound}
     onPointerDownCapture={event => { backdropPressed.current = event.target === event.currentTarget }}
     onPointerCancel={() => { backdropPressed.current = false }}
@@ -92,12 +113,12 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     <div class="project-dialog-panel">
       <div class="project-dialog-controls">
         {sound && <SoundToggle {...sound} />}
-        {project && <button type="button" class="icon-button" aria-label={t.share} title={t.share}
+        {project && <button ref={shareButton} type="button" class="icon-button" aria-label={t.share} title={t.share}
           onClick={() => void shareProject(project.title)}><Icon name="share" /></button>}
         <button type="button" class="icon-button" aria-label={t.close} autoFocus onClick={dismiss}><Icon name="close" /></button>
       </div>
       {runtime && project
-        ? <ProjectDetail project={project} runtime={runtime} personal={personal} variant="modal" titleId={titleId} onDeleted={dismiss} />
+        ? <ProjectDetail project={project} runtime={runtime} personal={personal} variant="modal" titleId={titleId} notice={invite} onDeleted={dismiss} />
         : <div class="project-dialog-message">
             <ProjectPending projectId={projectId} runtime={runtime} active={active} failed={failed} titleId={titleId} />
           </div>}

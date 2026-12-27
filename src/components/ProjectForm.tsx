@@ -109,7 +109,11 @@ function textIssues(fields: ProjectFields, primary: Language): TextIssue[] {
     .filter(field => !text[field]).map(field => ({ language, field })))
 }
 
-export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: ProjectRecord }) {
+export function ProjectForm({ runtime, project, onCreated }: {
+  runtime: Runtime; project?: ProjectRecord
+  /** Called for a newly posted work only, just before its page opens. */
+  onCreated?(projectId: string): void
+}) {
   const t = useMessages()
   const uiLanguage = useContext(LanguageContext)
   const ids = useId()
@@ -321,6 +325,7 @@ export function ProjectForm({ runtime, project }: { runtime: Runtime; project?: 
       void form.run(async () => {
         const id = await runtime.saveProject(fields, project?.projectId)
         runtime.preferences.setDraft(slot, null)
+        if (!project) onCreated?.(id)
         location.hash = `#/p/${id}`
       })
     }}>

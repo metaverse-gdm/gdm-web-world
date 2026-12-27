@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Scene } from 'three'
 import { App } from './app'
 import { createDidIdentity } from './crypto/didIdentity'
-import { createLocalPreferences } from './lib/localPreferences'
+import { messages } from './i18n'
+import { createLocalPreferences, emptyDraft } from './lib/localPreferences'
 import { createRuntime } from './lib/runtime'
 import type { Runtime } from './lib/runtime'
 import type { NetworkView } from './lib/network'
@@ -124,6 +125,11 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   const roles = new Map<string, Role>(viewer === 'public' ? [] : [[id, viewer === 'admin' ? 'admin' : 'member']])
   const sharedAvatars = vrmRef ? new Map([[id, { vrmRef }]]) : undefined
   const avatarBlocks = new Set<string>()
+  const saveProject = vi.fn(async () => {
+    projects = new Map([[PROJECT_ID, project]])
+    refresh()
+    return PROJECT_ID
+  })
   const trackProject = vi.fn()
   const setPlaying = vi.fn()
   const getProjectStats = vi.fn(() => createStatsStore().summary(PROJECT_ID, project.fromId))
@@ -201,6 +207,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     preferences,
     mcp: { get: () => ({ state: 'disabled', ready: false, busy: false, operationError: false }), getApproval: () => undefined, decide: vi.fn(), pair: vi.fn(), unpair: vi.fn() },
     deleteProject,
+    saveProject,
     trackProject,
     getProjectStats,
   } as unknown as Runtime
@@ -210,6 +217,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   return {
     roles,
     deleteProject,
+    saveProject,
     preferences,
     saveProfile,
     saveGroup,
@@ -1522,6 +1530,112 @@ it('copies the absolute work link and shows a toast when native sharing is unava
 
   expect(writeText).toHaveBeenCalledExactlyOnceWith(new URL(detailHash, location.href).href)
   expect(dialog().querySelector('.toast-region[role="status"]')?.textContent).toBe('Copied')
+})
+
+const invite = () => host.querySelector<HTMLElement>('.feedback-invite')
+const inviteButton = (label: string) => [...invite()!.querySelectorAll('button')].find(button => button.textContent === label)!
+async function visit(hash: string) {
+  await act(async () => {
+    history.pushState(null, '', hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+}
+async function submitProject() {
+  await act(async () => {
+    host.querySelector('.project-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  await vi.waitFor(() => expect(dialog()?.querySelector('h1')?.textContent).toBe(project.title))
+}
+async function postProject(viewer: 'author' | 'member' = 'author') {
+  projects = new Map()
+  history.replaceState(null, '', '#/new')
+  const runtime = await setup(viewer)
+  act(() => { runtime.preferences.setDraft('new', { ...emptyDraft(), title: project.title, summary: project.summary }) })
+  await submitProject()
+  expect(runtime.saveProject).toHaveBeenCalledOnce()
+  return runtime
+}
+
+it.each(['ja', 'en', 'zh'] as const)('invites the author to share a newly posted work in %s, without sending anything itself', async language => {
+  localStorage.setItem('gdm-world:language', language)
+  const share = vi.fn()
+  const writeText = vi.fn()
+  vi.stubGlobal('navigator', { ...navigator, share, clipboard: { writeText } })
+  await postProject()
+  const t = messages[language].feedbackInvite
+  expect(invite()?.textContent).toContain(t.title)
+  expect(invite()?.textContent).toContain(t.hint)
+  expect(inviteButton(t.share)).toBeDefined()
+  expect(share).not.toHaveBeenCalled()
+  expect(writeText).not.toHaveBeenCalled()
+
+  act(() => inviteButton(t.dismiss).click())
+  expect(invite()).toBeNull()
+  expect(dialog().open).toBe(true)
+  expect(document.activeElement?.getAttribute('aria-label')).toBe(messages[language].share)
+})
+
+it.each([
+  ['the work is reopened', async () => { await visit('#/works'); await vi.waitFor(() => expect(dialog()).toBeNull()) }],
+  ['an edit is saved', async () => { await visit(`#/edit/${PROJECT_ID}`); await submitProject() }],
+])('does not repeat the invitation after %s', async (_, leave) => {
+  await postProject()
+  expect(invite()).not.toBeNull()
+  await leave()
+  await visit(detailHash)
+  expect(dialog().querySelector('h1')?.textContent).toBe(project.title)
+  expect(invite()).toBeNull()
+})
+
+it('does not invite on a direct visit, on saving an edit, or to anyone but the author', async () => {
+  history.replaceState(null, '', detailHash)
+  const { saveProject } = await setup('author')
+  expect(dialog().open).toBe(true)
+  expect(invite()).toBeNull()
+  await visit(`#/edit/${PROJECT_ID}`)
+  await submitProject()
+  expect(saveProject).toHaveBeenCalledOnce()
+  expect(invite()).toBeNull()
+
+  act(() => render(null, host))
+  await postProject('member')
+  expect(invite()).toBeNull()
+})
+
+it('says who can open the link of a work with limited visibility', async () => {
+  project = { ...project, visibility: 'members' }
+  await postProject()
+  expect(invite()?.textContent).toContain(messages.en.visibility.readers.members)
+  expect(invite()?.textContent).not.toContain(messages.en.feedbackInvite.hint)
+})
+
+it.each([
+  ['shared', () => Promise.resolve(), undefined],
+  ['canceled', () => Promise.reject(new DOMException('', 'AbortError')), undefined],
+  ['failed', () => Promise.reject(new DOMException('', 'NotAllowedError')), 'Sharing failed'],
+])('keeps the invitation when native sharing is %s', async (_, result, alert) => {
+  const share = vi.fn(result)
+  const writeText = vi.fn()
+  vi.stubGlobal('navigator', { ...navigator, share, clipboard: { writeText } })
+  await postProject()
+  await act(async () => inviteButton('Share link').click())
+  expect(share).toHaveBeenCalledExactlyOnceWith({ title: project.title, url: new URL(detailHash, location.href).href })
+  expect(writeText).not.toHaveBeenCalled()
+  expect(dialog().querySelector('.toast-region')?.textContent).toBe(alert)
+  expect(invite()).not.toBeNull()
+})
+
+it.each([
+  ['copied', () => Promise.resolve(), 'status', 'Copied'],
+  ['not copied', () => Promise.reject(new Error('denied')), 'alert', 'Copy failed'],
+])('reports when the invitation link is %s', async (_, result, role, message) => {
+  const writeText = vi.fn(result)
+  vi.stubGlobal('navigator', { ...navigator, share: undefined, clipboard: { writeText } })
+  await postProject()
+  await act(async () => inviteButton('Share link').click())
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(new URL(detailHash, location.href).href)
+  expect(dialog().querySelector(`.toast-region[role="${role}"]`)?.textContent).toBe(message)
+  expect(invite()).not.toBeNull()
 })
 
 it('ignores panel clicks and drags from the panel onto the backdrop', async () => {

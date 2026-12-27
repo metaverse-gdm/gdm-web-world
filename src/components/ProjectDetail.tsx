@@ -31,13 +31,13 @@ type Props = {
   /** Opened over HOME:nothing done here reaches public stats or presence. */
   personal?: boolean
 } & (
-  { variant?: 'page' } | { variant: 'modal'; titleId: string; onDeleted(): void }
+  { variant?: 'page' } | { variant: 'modal'; titleId: string; notice?: ComponentChildren; onDeleted(): void }
 )
 
 export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, titleId,
-  headingActions, afterActions, afterDescription, onOpenProject, onPlay, preview = false }: {
+  headingActions, notice, afterActions, afterDescription, onOpenProject, onPlay, preview = false }: {
   fields: ProjectFields; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; authorLegacyImage?: boolean; group?: GroupView
-  titleId?: string; headingActions?: ComponentChildren; afterActions?: ComponentChildren; afterDescription?: ComponentChildren; onOpenProject?(): void; onPlay?(): void; preview?: boolean
+  titleId?: string; headingActions?: ComponentChildren; notice?: ComponentChildren; afterActions?: ComponentChildren; afterDescription?: ComponentChildren; onOpenProject?(): void; onPlay?(): void; preview?: boolean
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
@@ -57,6 +57,7 @@ export function ProjectDetailBody({ fields, updatedAt, authorDid, authorName, au
       <h1 id={titleId} lang={untitled ? documentLanguages[language] : locale}>{displayTitle}</h1>
       {headingActions}
     </div>
+    {notice}
     {(adult || fields.visibility) && <p class="detail-badges"><VisibilityBadge visibility={fields.visibility} />{adult && <AdultBadge />}</p>}
     <p class="lead" lang={locale}>{summary}</p>
     <Tags tags={fields.tags} link={!preview} />
@@ -105,6 +106,7 @@ export function ProjectDetail(props: Props) {
     {variant !== 'modal' && <BackLink />}
     <ProjectDetailBody key={project.projectId} fields={project} updatedAt={project.updatedAt} authorDid={author}
     authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} authorLegacyImage={getProfile(author, runtime)?.legacyImage} group={group} titleId={variant === 'modal' ? props.titleId : undefined}
+      notice={variant === 'modal' && props.notice}
       onOpenProject={personal ? undefined : () => runtime.trackProject(project.projectId, 'click')}
       onPlay={personal ? undefined : () => runtime.presence.setPlaying(project.projectId)}
       headingActions={(edit || remove) && <div class="actions">

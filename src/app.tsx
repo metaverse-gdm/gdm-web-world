@@ -228,6 +228,12 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   const previousRoute = useRef(routeKey)
   const nextModalId = dialogRoute ? detailId ?? (previousRoute.current === routeKey ? modalId : undefined) : undefined
   if (modalId !== nextModalId) setModalId(nextModalId)
+  // Kept in memory only, so a reload or a later visit never repeats the invitation.
+  const [createdId, setCreatedId] = useState<string>()
+  const invitesFeedback = !!createdId && nextModalId === createdId
+  useLayoutEffect(() => {
+    if (invitesFeedback) return () => setCreatedId(undefined)
+  }, [invitesFeedback])
   const removeModal = useCallback(() => setModalId(undefined), [])
   const main = useRef<HTMLElement>(null)
   let pageTitle: string | undefined
@@ -328,7 +334,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
         content = role && group?.owner === self.id ? <GroupForm key={route.id} runtime={runtime} group={group} /> : denied
         break
       }
-      case 'new': content = role ? <ProjectForm runtime={runtime} /> : <ApprovalPrompt runtime={runtime} />; break
+      case 'new': content = role ? <ProjectForm runtime={runtime} onCreated={setCreatedId} /> : <ApprovalPrompt runtime={runtime} />; break
       case 'edit': content = role && project && personId(project) === self.id
         ? <ProjectForm runtime={runtime} project={project} /> : denied; break
       case 'feedback': content = <FeedbackPage projectId={route.id} project={project} runtime={runtime} />; break
@@ -366,6 +372,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
       project={project} runtime={runtime} failed={startupFailure} personal={personal}
+      invitesFeedback={invitesFeedback} onInviteClose={() => setCreatedId(undefined)}
       onExit={removeModal} sound={project?.bgmUrl ? sound : undefined} />}
     {mcpApproval && <McpWriteDialog key={mcpApproval.approvalId} approval={mcpApproval}
       onClose={accepted => runtime?.mcp.decide(mcpApproval, accepted)} />}
