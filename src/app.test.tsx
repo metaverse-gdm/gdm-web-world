@@ -208,6 +208,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   else vi.mocked(createRuntime).mockResolvedValue(runtime)
   await act(async () => render(<App />, host))
   return {
+    roles,
     deleteProject,
     preferences,
     saveProfile,
@@ -595,6 +596,21 @@ it('shows saved works and a syncing status before peers connect', async () => {
   setNetwork({ status: 'joined', peers: 1 })
   expect(host.querySelector('main .muted [role="status"]')).toBeNull()
   expect(card().textContent).toBe('Train timetable')
+})
+
+it('marks unconfirmed feedback in the navigation of every page until it is confirmed in the garden', async () => {
+  const { roles, setReviews } = await setup('author')
+  const marks = () => [...host.querySelectorAll('.primary-nav a[href="#/"]')].map(link => [!!link.querySelector('.nav-dot'), link.textContent])
+  expect(marks()).toEqual([[false, 'Garden'], [false, 'Garden']])
+  const reviewer = await createDidIdentity()
+  roles.set(reviewer.did, 'member')
+  setReviews([await makeWire(reviewer, { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Loved it', createdAt: 30, updatedAt: 30 })])
+  expect(marks()).toEqual([[true, 'Garden · 1 unread review or reaction'], [true, 'Garden · 1 unread review or reaction']])
+  act(() => host.querySelector<HTMLAnchorElement>('.site-header .primary-nav a[href="#/"]')!.click())
+  await vi.waitFor(() => expect(host.querySelector('.garden-unread')?.textContent).toContain('Loved it'))
+  act(() => host.querySelector<HTMLButtonElement>('.garden-unread button')!.click())
+  expect(host.querySelector('.garden-unread')).toBeNull()
+  expect(marks()).toEqual([[false, 'Garden'], [false, 'Garden']])
 })
 
 it('navigates between the garden, works, people and the existing groups directory', async () => {

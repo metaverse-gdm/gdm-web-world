@@ -1,9 +1,11 @@
 import { useContext, useEffect, useId, useState } from 'preact/hooks'
 import { openProjectFromCatalog, personHref, plazaLink } from '../hooks/useHashRoute'
 import { useGardenFeed } from '../hooks/useGardenFeed'
+import { useUnreadFeedback } from '../hooks/useUnreadFeedback'
 import { useAdultSettings } from '../hooks/useAdultSettings'
 import { listedProjects } from '../lib/adultContent'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
+import { gardenEventKey } from '../lib/gardenFeed'
 import type { GardenEvent } from '../lib/gardenFeed'
 import { narrate } from '../lib/gardenNarration'
 import { SealedWaiting } from './Sealed'
@@ -14,6 +16,8 @@ import { getPreviousVisit } from '../lib/lastVisit'
 import { localizedProject } from '../lib/localizedProject'
 import { searchProjects } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
+import { confirmFeedback } from '../lib/unreadFeedback'
+import { personId } from '../lib/wires'
 import { omitDids } from '../lib/standin/context'
 import { Avatar } from './Avatar'
 import { CatalogSyncStatus, EmptyCatalog, useCatalogWaiting } from './EmptyCatalog'
@@ -106,7 +110,7 @@ function relativeTime(at: number, locale: string) {
   return format.format(Math.trunc(seconds), 'second')
 }
 
-function FeedItem({ event, runtime }: { event: GardenEvent; runtime: Runtime }) {
+function FeedItem({ event, runtime, reviewText }: { event: GardenEvent; runtime: Runtime; reviewText?: string }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
   const name = omitDids(getDisplayName(event.actor, runtime) ?? t.unnamedPerson)
@@ -134,8 +138,38 @@ function FeedItem({ event, runtime }: { event: GardenEvent; runtime: Runtime }) 
         }}>{title}</a> : part)}</p>
       <time dateTime={new Date(event.at).toISOString()}>{relativeTime(event.at, documentLanguages[language])}</time>
       {event.type === 'standin.note' && <p class="garden-note-text">{omitDids(event.text)}</p>}
+      {reviewText && <p class="garden-note-text">{reviewText}</p>}
     </div>
   </li>
+}
+
+const UNREAD_STEP = 5
+
+/** Everything unconfirmed can be reached from here, however old its signed time is. */
+function UnreadFeedback({ events, runtime }: { events: ReturnType<typeof useUnreadFeedback>; runtime: Runtime }) {
+  const t = useMessages()
+  const id = useId()
+  const [limit, setLimit] = useState(UNREAD_STEP)
+  if (!events.length) return null
+  const visible = events.slice(0, limit)
+  return <section class="garden-unread" aria-labelledby={id}>
+    <h3 id={id}>{t.garden.unread.count(events.length)}</h3>
+    <ul class="garden-feed">
+      {visible.map(event => <FeedItem key={gardenEventKey(event)} event={event} runtime={runtime}
+        reviewText={event.type === 'review.added' ? runtime.getCatalog().reviews.get(event.projectId)
+          ?.find(review => review.reviewId === event.reviewId && personId(review) === event.actor)?.text : undefined} />)}
+    </ul>
+    <div class="actions">
+      <button type="button" onClick={event => {
+        // The confirmed items leave the list; keep keyboard users in this panel.
+        event.currentTarget.closest<HTMLElement>('.garden-news')?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
+        setLimit(UNREAD_STEP)
+        confirmFeedback(runtime.getSelf().id, visible)
+      }}><Icon name="check" />{t.garden.unread.confirm(visible.length)}</button>
+      {events.length > limit && <button class="garden-feed-toggle" type="button"
+        onClick={() => setLimit(events.length)}>{t.garden.unread.showAll}<Icon name="arrowDown" /></button>}
+    </div>
+  </section>
 }
 
 const compactFeedQuery = '(max-width: 900px)'
@@ -144,9 +178,15 @@ function GardenNews({ runtime }: { runtime: Runtime }) {
   const t = useMessages()
   const lang = useContext(LanguageContext)
   const events = useGardenFeed(runtime)
+  const unread = useUnreadFeedback(runtime)
+  const unreadKeys = new Set(unread.map(gardenEventKey))
+  const feed = events.filter(event => !unreadKeys.has(gardenEventKey(event)))
+  // Synced late: signed before the previous visit, so the greeting made from the feed would miss it.
+  const eventKeys = new Set(events.map(gardenEventKey))
+  const late = unread.filter(event => !eventKeys.has(gardenEventKey(event)))
   const profile = useProfile(runtime.getSelf().id, runtime)
   const since = getPreviousVisit()
-  const fallback = narrate(events, t, { firstVisit: since === undefined })
+  const fallback = narrate([...events, ...late], t, { firstVisit: since === undefined })
   const configured = aiConfigured()
   const input = narrationInput(events, actor => getDisplayName(actor, runtime) ?? t.unnamedPerson, projectId => {
     const project = runtime.getCatalog().projects.get(projectId)
@@ -177,18 +217,18 @@ function GardenNews({ runtime }: { runtime: Runtime }) {
     return () => media.removeEventListener('change', update)
   }, [])
   const limit = compact ? 3 : 5
-  const visible = events.slice(0, expanded ? 30 : limit)
+  const visible = feed.slice(0, expanded ? 30 : limit)
   return <aside class="garden-news" aria-labelledby="garden-news-title">
-    <h2 id="garden-news-title"><Icon name="mail" />{t.garden.news}</h2>
+    <h2 id="garden-news-title" tabIndex={-1}><Icon name="mail" />{t.garden.news}</h2>
     <div class="garden-narration">
       <Avatar cid={profile?.imageCid} legacyImage={profile?.legacyImage} name={profile?.displayName} large />
-      <p>{configured && generated?.key === narrationKey ? generated.text : fallback}</p>
+      <p>{configured && !late.length && generated?.key === narrationKey ? generated.text : fallback}</p>
     </div>
+    <UnreadFeedback events={unread} runtime={runtime} />
     {visible.length > 0 && <ul class="garden-feed" id={feedId}>
-      {visible.map(event => <FeedItem key={`${event.type}:${event.actor}:${'projectId' in event ? event.projectId : ''}:${'reviewId' in event ? event.reviewId : 'emoji' in event ? event.emoji : 'noteSignature' in event ? event.noteSignature : ''}`}
-        event={event} runtime={runtime} />)}
+      {visible.map(event => <FeedItem key={gardenEventKey(event)} event={event} runtime={runtime} />)}
     </ul>}
-    {events.length > limit && <button class="garden-feed-toggle" type="button" aria-controls={feedId} aria-expanded={expanded}
+    {feed.length > limit && <button class="garden-feed-toggle" type="button" aria-controls={feedId} aria-expanded={expanded}
       onClick={() => setExpanded(!expanded)}>{expanded ? t.garden.lessNews : t.garden.seeNews}<Icon name={expanded ? 'arrowUp' : 'arrowDown'} /></button>}
   </aside>
 }

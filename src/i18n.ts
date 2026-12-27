@@ -139,6 +139,10 @@ const ja = {
     continueWorks: '前回の続き',
     members: '庭園の仲間', works: '仲間の作品', seeAll: 'すべて見る', seeWorks: 'すべての作品を見る',
     news: '庭園からのお便り', seeNews: 'すべてのお知らせを見る', lessNews: '閉じる',
+    unread: {
+      count: (count: number) => `未確認の感想・リアクション ${count}件`,
+      confirm: (count: number) => `表示中の${count}件を確認済みにする`, showAll: '残りも表示',
+    },
     noMembers: 'これから仲間が集まります。',
     activityHint: '緑の点はオンライン。活動は手動ステータス、現在の活動、最近の作品や感想の順で表示します。',
     all: 'すべて', art: 'アート', newest: '新着順', updated: '更新順',
@@ -755,6 +759,10 @@ const en: typeof ja = {
     continueWorks: 'Continue where you left off',
     members: 'Garden friends', works: 'Works by friends', seeAll: 'See all', seeWorks: 'See all works',
     news: 'Letters from the garden', seeNews: 'See all notices', lessNews: 'Show less',
+    unread: {
+      count: (count: number) => `${count} unread review${count === 1 ? '' : 's'} or reaction${count === 1 ? '' : 's'}`,
+      confirm: (count: number) => `Mark ${count} shown as read`, showAll: 'Show the rest',
+    },
     noMembers: 'Friends will gather here soon.',
     activityHint: 'A green dot means online. Labels show manual status, current activity, or recent works and reviews, in that order.',
     all: 'All', art: 'Art', newest: 'Newest', updated: 'Updated',
@@ -1372,6 +1380,10 @@ const zh: typeof ja = {
     continueWorks: '继续上次的体验',
     members: '庭园的伙伴', works: '伙伴的作品', seeAll: '查看全部', seeWorks: '查看全部作品',
     news: '来自庭园的来信', seeNews: '查看全部动态', lessNews: '收起',
+    unread: {
+      count: (count: number) => `未确认的感想与回应 ${count} 条`,
+      confirm: (count: number) => `将显示的 ${count} 条标为已确认`, showAll: '显示其余内容',
+    },
     noMembers: '伙伴们将在这里相聚。',
     activityHint: '绿点表示在线。优先显示手动状态，其次是当前活动或近期作品与感想。',
     all: '全部', art: '艺术', newest: '最新发布', updated: '最近更新',

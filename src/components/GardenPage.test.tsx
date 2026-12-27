@@ -76,18 +76,19 @@ it('renders the garden, activity-ordered members, six works and linked notices; 
   expect(host.querySelector('.garden-works a[href="#/works"]')).toBeNull()
   expect(host.querySelector('.garden-news h2')?.textContent).toBe('庭園からのお便り')
   expect(host.querySelector('.garden-narration p')?.textContent).toBe('ようこそ！庭園をのぞいてみよう')
-  expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)
+  const feedItems = () => host.querySelectorAll('.garden-news > .garden-feed .garden-feed-item')
+  expect(feedItems()).toHaveLength(5)
   const mine = host.querySelector('.garden-feed-item[data-mine="true"]')!
   expect(mine.textContent).toContain('楓さんから「My project」に感想が届きました')
   expect(mine.querySelector(`a[href="#/u/${reviewer.did}"]`)).not.toBeNull()
   expect(mine.querySelector(`a[href="#/p/${PROJECT_ID}"]`)?.textContent).toBe('My project')
   expect(mine.querySelector('time')?.textContent).toContain('秒前')
-  const toggle = host.querySelector<HTMLButtonElement>('.garden-feed-toggle')!
+  const toggle = host.querySelector<HTMLButtonElement>('.garden-news > .garden-feed-toggle')!
   act(() => toggle.click())
   expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(12)
+  expect(feedItems()).toHaveLength(11)
   act(() => toggle.click())
-  expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(5)
+  expect(feedItems()).toHaveLength(5)
 })
 
 it('keeps the Garden and Works free of app launch cards while the catalog syncs', async () => {
@@ -121,7 +122,7 @@ it('shares category filters between garden and catalog and keeps unclassified wo
   const titles = () => [...host.querySelectorAll('.card-title')].map(card => card.textContent)
   const selectKind = (label: string) => act(() => [...host.querySelectorAll<HTMLButtonElement>('.kind-tabs button')].find(button => button.textContent === label)!.click())
   act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
-  expect(host.querySelectorAll('.garden-feed-item')).toHaveLength(3)
+  expect(host.querySelectorAll('.garden-news > .garden-feed .garden-feed-item')).toHaveLength(3)
   selectKind('Game')
   expect(titles()).toEqual(['game 4', 'game 0'])
   const sort = host.querySelector<HTMLButtonElement>('.garden-works-toolbar [role="combobox"]')!
@@ -209,4 +210,37 @@ it('links to all friends when the catalog has members', async () => {
   const { host, runtime } = await setup()
   act(() => render(<LanguageContext.Provider value="en"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
   expect(host.querySelector('.garden-section-link')?.getAttribute('href')).toBe('#/people')
+})
+
+it('shows feedback signed before the previous visit beyond the feed limits until it is confirmed', async () => {
+  const { host, runtime, catalog, reviewer } = await setup()
+  const now = Date.now()
+  // Signed long before the previous visit, but only now in the catalog.
+  const reviews = await Promise.all(Array.from({ length: 34 }, (_, index) => makeWire(reviewer, {
+    type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: `Late ${index}`,
+    createdAt: now - 60000 - index, updatedAt: now - 60000 - index,
+  })))
+  catalog.reviews.set(PROJECT_ID, reviews)
+  stopVisit?.()
+  localStorage.setItem('gdm-world:last-visit:v1', String(now - 500))
+  stopVisit = initLastVisit()
+  act(() => render(<LanguageContext.Provider value="ja"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  const panel = () => host.querySelector('.garden-unread')
+  const items = () => [...host.querySelectorAll('.garden-unread .garden-feed-item')]
+  const button = (label: string) => [...panel()!.querySelectorAll('button')].find(element => element.textContent === label)!
+  expect(host.querySelector('.garden-narration p')?.textContent).toBe('あなたの作品に感想が届いてるよ')
+  expect(panel()?.querySelector('h3')?.textContent).toBe('未確認の感想・リアクション 34件')
+  expect(items()).toHaveLength(5)
+  expect(items()[0].textContent).toContain('Late 0')
+  // Only what was on screen is confirmed.
+  act(() => button('表示中の5件を確認済みにする').click())
+  expect(panel()?.querySelector('h3')?.textContent).toBe('未確認の感想・リアクション 29件')
+  expect(items()[0].textContent).toContain('Late 5')
+  expect(document.activeElement?.id).toBe('garden-news-title')
+  act(() => button('残りも表示').click())
+  expect(items()).toHaveLength(29)
+  expect(items().at(-1)?.textContent).toContain('Late 33')
+  act(() => button('表示中の29件を確認済みにする').click())
+  expect(panel()).toBeNull()
+  expect(host.querySelector('.garden-narration p')?.textContent).toBe('おかえり！庭園は今日も穏やかだよ')
 })

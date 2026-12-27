@@ -16,7 +16,8 @@ export type GardenEvent = EventBase & (
 export type GardenFeedOptions = { since?: number; viewerDid?: string; limit?: number; adult?: AdultSettings }
 const defaultAdult: AdultSettings = { confirmed: false, mode: 'hide' }
 
-const eventKey = (event: GardenEvent) => [
+/** Identifies an action regardless of its signed time, so edits and repeated reactions keep their key. */
+export const gardenEventKey = (event: GardenEvent) => [
   event.type, event.actor, 'projectId' in event ? event.projectId : '',
   'reviewId' in event ? event.reviewId : 'emoji' in event ? event.emoji : 'noteSignature' in event ? event.noteSignature : '',
 ].join(' ')
@@ -56,6 +57,6 @@ export function gardenEvents(catalog: Catalog, { since, viewerDid, limit, adult 
         ...(note.projectId && listedWork(note.projectId) && { projectId: note.projectId }) })
     }
   }
-  events.sort((a, b) => b.at - a.at || compareStrings(eventKey(a), eventKey(b)))
+  events.sort((a, b) => b.at - a.at || compareStrings(gardenEventKey(a), gardenEventKey(b)))
   return limit === undefined ? events : events.slice(0, Math.max(0, limit))
 }

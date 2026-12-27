@@ -11,6 +11,7 @@ import { localizedProject } from './lib/localizedProject'
 import type { ProjectRecord } from './lib/wires'
 import { isHttpUrl, personId } from './lib/wires'
 import { isCatalogRoute, personHref, useHashRoute } from './hooks/useHashRoute'
+import { useUnreadFeedback } from './hooks/useUnreadFeedback'
 import { BackLink, CopyDid, EmptyState, ErrorText } from './components/common'
 import { Avatar } from './components/Avatar'
 import { InfoHint } from './components/InfoHint'
@@ -44,12 +45,13 @@ import { getInitialLanguage, LanguageContext, persistLanguage, useMessages } fro
 import type { Language } from './i18n'
 import { getTheme, setTheme, subscribeTheme } from './theme'
 
-function PrimaryNav({ page, mobile = false }: { page: string; mobile?: boolean }) {
+function PrimaryNav({ page, unread, mobile = false }: { page: string; unread: number; mobile?: boolean }) {
   const t = useMessages()
   const people = page === 'people' || page === 'person' || page.startsWith('group')
   const works = page === 'catalog' || page === 'tag' || page === 'detail' || page === 'new' || page === 'edit' || page === 'feedback'
   return <nav class={`primary-nav${mobile ? ' primary-nav--mobile' : ''}`} aria-label={t.navigation}>
-    <a href="#/" aria-current={page === 'garden' || page === 'plaza' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}</a>
+    <a href="#/" aria-current={page === 'garden' || page === 'plaza' ? 'page' : undefined}><Icon name="garden" />{t.garden.nav.garden}
+      {unread > 0 && <><span class="nav-dot" aria-hidden="true" /><span class="sr-only"> · {t.garden.unread.count(unread)}</span></>}</a>
     <a href="#/works" aria-current={works ? 'page' : undefined}><Icon name="gamepad" />{t.garden.nav.works}</a>
     <a href="#/people" aria-current={people ? 'page' : undefined}><Icon name="users" />{t.garden.nav.people}</a>
     <a href="#/library" aria-current={page.startsWith('library') ? 'page' : undefined}><Icon name="book" />{t.library.title}</a>
@@ -57,8 +59,8 @@ function PrimaryNav({ page, mobile = false }: { page: string; mobile?: boolean }
   </nav>
 }
 
-function Header({ runtime, page, lang, setLang, sound }: {
-  runtime?: Runtime; page: string; lang: Language; setLang(language: Language): void; sound: SoundControl
+function Header({ runtime, page, unread, lang, setLang, sound }: {
+  runtime?: Runtime; page: string; unread: number; lang: Language; setLang(language: Language): void; sound: SoundControl
 }) {
   const t = useMessages()
   const [theme, updateTheme] = useState(getTheme)
@@ -122,7 +124,7 @@ function Header({ runtime, page, lang, setLang, sound }: {
       <a class="site-brand" href="#/" aria-current={page === 'garden' ? 'page' : undefined}>
         <img src={`${import.meta.env.BASE_URL}brand-icon-32.png`} width="32" height="32" alt="" />GDM World
       </a>
-      <PrimaryNav page={page} />
+      <PrimaryNav page={page} unread={unread} />
       <div class="app-controls">
         {role && <a class="icon-button" href="#/new" aria-current={page === 'new' ? 'page' : undefined}
           aria-label={t.newProject} data-tooltip={t.newProject}><Icon name="plus" /></a>}
@@ -350,6 +352,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     bgm.current?.set(bgmUrl, enabled)
   } }
   const connection = runtime?.getNetwork()
+  const unread = useUnreadFeedback(runtime).length
   return <ToastProvider connectionNotice={!personal && <ConnectionNotice status={connection?.status} failed={startupFailure}
     retryExhausted={connection?.retryExhausted} retry={runtime?.retryConnection} />}>
     <a class="skip-link" href="#main-content" onClick={event => {
@@ -357,7 +360,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       main.current?.focus({ preventScroll: true })
       main.current?.scrollIntoView({ block: 'start' })
     }}>{t.skip}</a>
-    {!personal && <Header runtime={runtime} page={navPage} lang={lang} setLang={setLang} sound={sound} />}
+    {!personal && <Header runtime={runtime} page={navPage} unread={unread} lang={lang} setLang={setLang} sound={sound} />}
     <main id="main-content" tabIndex={-1} class="site-shell" ref={main}>
       <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={directoryRoute ? 'directory' : routeKey}>{content}</div>
     </main>
@@ -374,7 +377,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
         <li><a href="https://github.com/metaverse-gdm/gdm-web-world" target="_blank" rel="noopener noreferrer">GitHub<span class="sr-only">{t.opensInNewTab}</span></a></li>
       </ul>
     </footer>}
-    {!personal && <PrimaryNav page={navPage} mobile />}
+    {!personal && <PrimaryNav page={navPage} unread={unread} mobile />}
   </ToastProvider>
 }
 

@@ -1147,12 +1147,13 @@ time { font-variant-numeric: tabular-nums; }
 .header-inner { width: min(100% - 32px, 1360px); }
 .primary-nav { display: flex; align-items: stretch; gap: 6px; }
 .primary-nav a {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px;
   border-bottom: 2px solid transparent; color: var(--text-muted); font-weight: 650; text-decoration: none; white-space: nowrap;
 }
 .primary-nav a svg { width: 19px; height: 19px; flex: none; }
 .primary-nav a[aria-current="page"] { border-color: var(--rose); color: var(--rose); }
 .primary-nav a:hover { color: var(--rose); }
+.primary-nav .nav-dot { top: 6px; left: 24px; right: auto; }
 .primary-nav--mobile { display: none; }
 .catalog-toolbar { flex-wrap: wrap; }
 .catalog-toolbar .kind-tabs { margin-inline-end: auto; }
@@ -1366,6 +1367,10 @@ main:has(.garden-page) { width: min(100% - 32px, 1360px); }
 .garden-feed-item a:hover { color: var(--text); }
 .garden-feed-item time { color: var(--text-muted); font-size: 11px; }
 .garden-feed-toggle { border: 0; background: transparent; color: var(--rose); justify-self: center; }
+.garden-unread { display: grid; gap: 8px; }
+.garden-unread h3 { font-size: 14px; }
+.garden-unread .garden-note-text { overflow-wrap: anywhere; }
+.garden-unread .actions svg { width: 16px; height: 16px; flex: none; }
 
 @media (max-width: 900px) {
   .garden-columns { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -1391,6 +1396,7 @@ main:has(.garden-page) { width: min(100% - 32px, 1360px); }
   }
   .primary-nav--mobile a { flex-direction: column; gap: 3px; min-height: 60px; padding: 7px 4px; font-size: 12px; }
   .primary-nav--mobile a svg { width: 22px; height: 22px; }
+  .primary-nav--mobile .nav-dot { left: calc(50% + 8px); }
   #app { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
   html { scroll-padding-top: 72px; scroll-padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
   .toast-region { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
