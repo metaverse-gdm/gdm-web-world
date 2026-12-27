@@ -300,6 +300,15 @@ const ja = {
   reviews: 'メッセージ',
   reviewText: 'ひとことメッセージ',
   reviewQuestionFromAuthor: '作者からの質問',
+  reviewAnswer: {
+    member: '下の入力欄からメッセージを送ると回答になります。',
+    visitor: '回答を送れるのは、管理者に承認されたメンバーだけです。',
+    readers: {
+      public: '回答は名前付きで表示され、未承認の人も含めて誰でも見られます。',
+      members: '回答は名前付きで表示され、承認済みメンバー全員が見られます。',
+      group: '回答は名前付きで表示され、この作品の公開先グループのメンバー全員が見られます。',
+    },
+  },
   postReview: '送信',
   editReview: 'メッセージを編集',
   deleteReview: 'メッセージを削除',
@@ -925,6 +934,15 @@ const en: typeof ja = {
   reviews: 'Messages',
   reviewText: 'Leave a message',
   reviewQuestionFromAuthor: 'Question from the author',
+  reviewAnswer: {
+    member: 'To answer, send a message from the box below.',
+    visitor: 'Only members approved by an administrator can answer.',
+    readers: {
+      public: 'Answers appear with the sender’s name, and anyone can see them, including people who are not approved.',
+      members: 'Answers appear with the sender’s name, and all approved members can see them.',
+      group: 'Answers appear with the sender’s name, and everyone in the group this work is shared with can see them.',
+    },
+  },
   postReview: 'Send',
   editReview: 'Edit message',
   deleteReview: 'Delete message',
@@ -1551,6 +1569,15 @@ const zh: typeof ja = {
   reviews: '留言',
   reviewText: '留个言',
   reviewQuestionFromAuthor: '作者的提问',
+  reviewAnswer: {
+    member: '在下方输入框发送留言，即可回答。',
+    visitor: '只有经管理员批准的成员才能回答。',
+    readers: {
+      public: '回答会连同发送者的名字一起显示，任何人都可以查看，包括未获批准的人。',
+      members: '回答会连同发送者的名字一起显示，所有已获批准的成员都可以查看。',
+      group: '回答会连同发送者的名字一起显示，此作品所公开小组的全体成员都可以查看。',
+    },
+  },
   postReview: '发送',
   editReview: '编辑留言',
   deleteReview: '删除留言',

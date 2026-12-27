@@ -1021,6 +1021,47 @@ it('shows the author question to public visitors only when there are existing me
   expect(section.querySelector('.review-composer, .review-controls, .info-hint, h2:not(.sr-only)')).toBeNull()
 })
 
+it.each(['detail', 'feedback'] as const)('says how to answer the author question and who can see it on the %s entrance', async entrance => {
+  const asked = { ...project, reviewQuestion: 'What worked?' }
+  projects = new Map([[PROJECT_ID, asked]])
+  history.replaceState(null, '', entrance === 'detail' ? detailHash : feedbackHref(PROJECT_ID))
+  const { roles, setProjects, setReviews, saveReview } = await setup('member')
+  const hint = () => host.querySelector('.project-reviews .review-answer-hint')?.textContent
+  const input = () => host.querySelector<HTMLTextAreaElement>('.review-composer textarea')
+  const show = (fields: Partial<ProjectRecord>) => setProjects(new Map([[PROJECT_ID, { ...asked, ...fields }]]))
+  const howTo = 'send a message from the box below'
+  const everyone = 'anyone can see them, including people who are not approved'
+
+  expect(hint()).toContain(howTo)
+  expect(hint()).toContain(everyone)
+  expect(document.getElementById(input()!.getAttribute('aria-describedby')!)?.textContent).toContain(hint())
+  show({ visibility: 'members' })
+  expect(hint()).toContain('all approved members can see them')
+  expect(hint()).not.toContain('anyone')
+  show({ visibility: 'group', groupId: GROUP_ID })
+  expect(hint()).toContain('everyone in the group this work is shared with can see them')
+  expect(hint()).not.toContain('anyone')
+
+  show({ reviewQuestion: undefined })
+  expect(hint()).toBeUndefined()
+  expect(input()).not.toBeNull()
+  show({})
+  setReviews([await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Nice', createdAt: 1, updatedAt: 1 })])
+  expect(hint()).toContain(howTo)
+  expect(host.querySelector('.review-text')?.textContent).toBe('Nice')
+
+  roles.clear()
+  show({})
+  expect(input()).toBeNull()
+  expect(hint()).toContain('Only members approved by an administrator can answer')
+  expect(hint()).toContain(everyone)
+  expect(hint()).not.toContain(howTo)
+  setReviews([])
+  // Without a message the detail keeps the whole section away from people who cannot write.
+  expect(hint() === undefined).toBe(entrance === 'detail')
+  expect(saveReview).not.toHaveBeenCalled()
+})
+
 it('shows one caption inside the hovered thumbnail after intent and clears it on leave', async () => {
   history.replaceState(null, '', '#/')
   const other = { ...project, projectId: crypto.randomUUID(), title: 'Other game' }

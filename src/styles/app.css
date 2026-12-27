@@ -705,6 +705,7 @@ time { font-variant-numeric: tabular-nums; }
 .project-reviews, .review-composer { display: grid; gap: 10px; min-width: 0; }
 .review-question { overflow-wrap: anywhere; font-size: 14px; }
 .review-question small { display: block; color: var(--text-muted); font-size: 12px; }
+.review-question .review-answer-hint { margin-top: 4px; }
 .review-composer { gap: 4px; }
 .feedback-notice { display: grid; gap: 8px; }
 .feedback-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

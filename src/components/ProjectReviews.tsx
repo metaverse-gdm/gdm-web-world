@@ -131,10 +131,13 @@ export function ProjectReviews({ projectId, runtime, reviewQuestion, memberOnlyN
   const member = !!catalog.roles.get(runtime.getSelf().id)
   const reviews = catalog.reviews.get(projectId) ?? []
   if (!member && !reviews.length && !memberOnlyNotice) return null
+  // The same record decides who can read a message when it is sent.
+  const visibility = catalog.projects.get(projectId)?.visibility ?? 'public'
   const questionId = reviewQuestion ? `${id}-question` : undefined
   return <section class="project-reviews section-divider" aria-labelledby={id}>
     <h2 id={id} class="sr-only">{t.reviews}</h2>
-    {reviewQuestion && <p id={questionId} class="review-question"><small>{t.reviewQuestionFromAuthor}</small>{reviewQuestion}</p>}
+    {reviewQuestion && <p id={questionId} class="review-question"><small>{t.reviewQuestionFromAuthor}</small>{reviewQuestion}
+      <small class="review-answer-hint">{member ? t.reviewAnswer.member : t.reviewAnswer.visitor} {t.reviewAnswer.readers[visibility]}</small></p>}
     {member ? <ReviewComposer projectId={projectId} runtime={runtime} questionId={questionId} /> : memberOnlyNotice}
     {reviews.length ? <ul class="review-list">{reviews.map(review =>
       <ReviewItem key={`${personId(review)}:${review.reviewId}`} runtime={runtime} review={review} />)}</ul>
