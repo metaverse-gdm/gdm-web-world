@@ -479,6 +479,36 @@ it.each([
   expect(host.querySelector('.loading')).toBeNull()
 })
 
+it.each([
+  ['ja', '参加・見学の方法', 'ゲーム開発集会（VRChat）'],
+  ['en', 'How to join or watch', 'Game Development Meetup (VRChat)'],
+  ['zh', '参加或旁听的方法', '游戏开发集会（VRChat）'],
+] as const)('links to the VRChat meetup steps from Garden, Works and the footer in %s, but not HOME', async (language, label, footer) => {
+  localStorage.setItem('gdm-world:language', language)
+  history.replaceState(null, '', '#/')
+  await setup()
+  const navigate = (hash: string) => act(() => {
+    history.replaceState(null, '', hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  const joinUrl = 'https://gdm.tik-choco.com/#join'
+
+  for (const hash of ['#/', '#/works']) {
+    navigate(hash)
+    for (const [area, text] of [['main', label], ['footer', footer]]) {
+      const links = host.querySelectorAll<HTMLAnchorElement>(`${area} a[href="${joinUrl}"]`)
+      expect(links).toHaveLength(1)
+      expect(links[0].textContent).toBe(text + messages[language].opensInNewTab)
+      expect(links[0].target).toBe('_blank')
+      expect(links[0].rel).toBe('noopener noreferrer')
+    }
+  }
+  navigate('#/people')
+  expect(host.querySelectorAll(`a[href="${joinUrl}"]`)).toHaveLength(1)
+  navigate('#/home')
+  expect(host.querySelector(`a[href="${joinUrl}"]`)).toBeNull()
+})
+
 it('hides the developers page unless VITE_DEVELOPERS_PAGE is on', async () => {
   history.replaceState(null, '', '#/developers')
   await setup()

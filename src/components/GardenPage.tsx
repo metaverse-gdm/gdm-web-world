@@ -8,6 +8,7 @@ import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { gardenEventKey } from '../lib/gardenFeed'
 import type { GardenEvent } from '../lib/gardenFeed'
 import { narrate } from '../lib/gardenNarration'
+import { MeetupNote } from './MeetupNote'
 import { SealedWaiting } from './Sealed'
 import { aiGardenNarration, narrationInput } from '../lib/gardenNarrationAi'
 import { aiConfigured } from '../lib/ai/settings'
@@ -239,6 +240,7 @@ export function GardenPage({ runtime, impressionsActive = true }: { runtime: Run
   const { waitingForPeers, waitingForVault } = useCatalogWaiting(runtime)
   return <div class="garden-page">
     <GardenHero members={members} />
+    <MeetupNote />
     <RecentWorks runtime={runtime} />
     <div class="garden-columns">
       <GardenNews runtime={runtime} />

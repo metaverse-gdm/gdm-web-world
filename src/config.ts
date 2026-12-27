@@ -1,6 +1,8 @@
 import { isEd25519DidKey } from './crypto/didIdentity'
 
 export const APP_ID = 'gdm-world'
+// First-time, watch-only and presenter steps on the official site of the VRChat meetup.
+export const MEETUP_JOIN_URL = 'https://gdm.tik-choco.com/#join'
 // The developers page (#/developers) stays hidden until escrow save/restore is confirmed against a real mistl daemon.
 // Set VITE_DEVELOPERS_PAGE=on to show it. See docs/developers-page.md.
 export const developersPageEnabled = () => import.meta.env.VITE_DEVELOPERS_PAGE === 'on'

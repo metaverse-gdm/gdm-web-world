@@ -263,6 +263,10 @@ const ja = {
   loading: 'カタログを読み込んでいます…',
   loadingIntro: 'GDM Worldでは、ゲームやツール、アプリを見つけられます。',
   exploreWorks: '作品を探す',
+  meetup: {
+    intro: '隔週日曜の夜、VRChatで「ゲーム開発集会」を開催',
+    howToJoin: '参加・見学の方法', footer: 'ゲーム開発集会（VRChat）',
+  },
   startupError: '起動できませんでした。HTTPS または localhost で開き、再読み込みしてください。',
   denied: 'このページは利用できません。',
   findingProject: '作品を探しています…',
@@ -906,6 +910,10 @@ const en: typeof ja = {
   loading: 'Loading catalog…',
   loadingIntro: 'Discover games, tools, and apps on GDM World.',
   exploreWorks: 'Explore works',
+  meetup: {
+    intro: 'Game Development Meetup in VRChat, every other Sunday night (Japan time)',
+    howToJoin: 'How to join or watch', footer: 'Game Development Meetup (VRChat)',
+  },
   startupError: 'GDM World could not start. Open it over HTTPS or on localhost and reload.',
   denied: 'This page is unavailable.',
   findingProject: 'Finding this work…',
@@ -1550,6 +1558,10 @@ const zh: typeof ja = {
   loading: '正在加载目录…',
   loadingIntro: '在 GDM World 发现游戏、工具和应用。',
   exploreWorks: '探索作品',
+  meetup: {
+    intro: '隔周周日晚（日本时间）在 VRChat 举办游戏开发集会',
+    howToJoin: '参加或旁听的方法', footer: '游戏开发集会（VRChat）',
+  },
   startupError: '无法启动。请通过 HTTPS 或 localhost 打开此页面，然后刷新。',
   denied: '此页面不可用。',
   findingProject: '正在查找此作品…',

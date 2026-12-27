@@ -12,6 +12,7 @@ import { searchProjects } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
 import { isWaitingForPeers, RecentSyncStatus } from './EmptyCatalog'
 import { Icon } from './Icon'
+import { MeetupNote } from './MeetupNote'
 import { SealedWaiting } from './Sealed'
 import { ProjectKindTabs } from './ProjectKindTabs'
 import type { KindFilter } from './ProjectKindTabs'
@@ -97,6 +98,7 @@ export function WorksPage({ runtime, failed = false, initialSearch, impressionsA
           onClick={() => setPurpose(purpose === value ? undefined : value)}>{t.home.purposes[value]}</button>)}
       </div>
     </div>
+    <MeetupNote />
     {withoutAi && <p class="works-hint">{t.home.withoutAiHint}</p>}
     <SealedWaiting runtime={runtime} />
     {recent && (runtime ? <RecentSyncStatus runtime={runtime}>{!shown.length && noMatches}</RecentSyncStatus>
