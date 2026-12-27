@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
 import type { Runtime } from '../lib/runtime'
@@ -46,13 +47,15 @@ export function isWaitingForPeers(runtime: Runtime) {
   return status !== 'joined' || peers === 0
 }
 
-export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
+function CatalogSyncing() {
   const t = useMessages()
-  return isWaitingForPeers(runtime)
-    ? <p class="muted field-label">
-      <span role="status">{t.catalogSyncing}</span><InfoHint label={t.catalogSyncHelp}>{t.catalogSyncHint}</InfoHint>
-    </p>
-    : null
+  return <p class="muted field-label">
+    <span role="status">{t.catalogSyncing}</span><InfoHint label={t.catalogSyncHelp}>{t.catalogSyncHint}</InfoHint>
+  </p>
+}
+
+export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
+  return isWaitingForPeers(runtime) ? <CatalogSyncing /> : null
 }
 
 /** Whether the catalog may still be arriving from peers or from the vault restore. */
@@ -69,7 +72,14 @@ export function useCatalogWaiting(runtime: Runtime) {
     return unsubscribe
   }, [vault])
 
-  return { waitingForPeers, waitingForVault }
+  return { waitingForPeers, waitingForVault, restoring: restoreStatus === 'searching' || restoreStatus === 'restoring' }
+}
+
+/** For a list narrowed to recent works: says when more may still arrive, so that an empty list is not taken as final. */
+export function RecentSyncStatus({ runtime, children }: { runtime: Runtime; children?: ComponentChildren }) {
+  const { waitingForPeers, waitingForVault, restoring } = useCatalogWaiting(runtime)
+  const nothingYet = runtime.getCatalog().projects.size === 0
+  return waitingForPeers || restoring || nothingYet && waitingForVault ? <CatalogSyncing /> : <>{children}</>
 }
 
 export function EmptyCatalog({ runtime }: { runtime: Runtime }) {

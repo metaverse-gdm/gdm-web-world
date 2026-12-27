@@ -281,7 +281,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   }
   // HOME lives in this browser, so it never waits for the runtime.
   if (backgroundPage === 'home') content = <HomePage runtime={runtime} failed={startupFailure} />
-  else if (backgroundPage === 'catalog') content = <WorksPage runtime={runtime} initialSearch={backgroundId} impressionsActive={!nextModalId} />
+  else if (backgroundPage === 'catalog') content = <WorksPage runtime={runtime} failed={startupFailure} initialSearch={backgroundId} impressionsActive={!nextModalId} />
   else if (!runtime && route.page === 'developers') content = <DevelopersPage />
   else if (startupFailure) content = <ErrorText message={t.startupError} />
   else if (!runtime) content = <div class="loading">

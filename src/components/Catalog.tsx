@@ -2,12 +2,14 @@ import type { ComponentChildren } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { useAdultSettings } from '../hooks/useAdultSettings'
+import { useRecentFilter } from '../hooks/useRecentFilter'
 import { listedProjects } from '../lib/adultContent'
 import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
 import { EmptyState } from './common'
+import { RecentSyncStatus } from './EmptyCatalog'
 import { Icon } from './Icon'
 import { Select } from './Select'
 import { matchesKind, ProjectKindTabs } from './ProjectKindTabs'
@@ -34,15 +36,16 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const [kind, setKind] = useState<KindFilter>('all')
   const adult = useAdultSettings()
   const entries = useMemo(() => listedProjects(projects.values(), adult), [projects, adult])
+  const { recent, recentAt, setRecent } = useRecentFilter(entries)
   const tags = useMemo(() => [...new Set(entries.flatMap(project => project.tags))].sort((a, b) => a.localeCompare(b, locale)), [entries, locale])
   const tagOptions = useMemo(() => [{ value: '', label: t.allTags }, ...tags.map(value => ({ value, label: value }))], [tags, t.allTags])
   const activeTag = tags.includes(tag) ? tag : ''
-  const shown = useMemo(() => searchProjects(entries.filter(project => matchesKind(project, kind)), { query, tag: activeTag, sort, locale, recruitingOnly }),
-    [entries, activeTag, query, sort, locale, recruitingOnly, kind])
+  const shown = useMemo(() => searchProjects(entries.filter(project => matchesKind(project, kind)), { query, tag: activeTag, sort, locale, recruitingOnly, recentAt }),
+    [entries, activeTag, query, sort, locale, recruitingOnly, recentAt, kind])
   const [expanded, setExpanded] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
   const filterId = useId()
-  const active = !!(query.trim() || activeTag || recruitingOnly || sort !== 'updatedAt' || kind !== 'all')
+  const active = !!(query.trim() || activeTag || recruitingOnly || recent || sort !== 'updatedAt' || kind !== 'all')
   const open = expanded
   useLayoutEffect(() => { if (open) search.current?.focus({ preventScroll: true }) }, [open])
   useEffect(() => {
@@ -91,17 +94,21 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
           <label class="check-row recruitment-filter">
             <input type="checkbox" checked={recruitingOnly} onChange={event => setRecruitingOnly(event.currentTarget.checked)} />{t.recruitment.only}
           </label>
+          <label class="check-row recruitment-filter recent-filter">
+            <input type="checkbox" checked={recent} onChange={event => setRecent(event.currentTarget.checked)} />{t.recentOnly}
+          </label>
         </div>
       </div>
     </div>
     <span class="sr-only" role="status">{t.results(shown.length)}</span>
-    <WorkList projects={shown} view={JSON.stringify([query, activeTag, recruitingOnly, sort, kind])} label={label ?? t.catalog} groupFor={groupFor}
+    {recent && entries.length > 0 && <RecentSyncStatus runtime={runtime} />}
+    <WorkList projects={shown} view={JSON.stringify([query, activeTag, recruitingOnly, recent, sort, kind])} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject || noTracking}
       impressionsActive={impressionsActive} runtime={runtime} />
     {shown.length === 0 && (entries.length === 0
       ? <EmptyState message={emptyMessage ?? t.noProjects}>{emptyActions}</EmptyState>
       : <EmptyState message={t.catalogNoMatches}>
-          <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false); setSort('updatedAt'); setKind('all') }}>{t.clearFilters}</button>
+          <button type="button" onClick={() => { setTag(''); setQuery(''); setRecruitingOnly(false); setRecent(false); setSort('updatedAt'); setKind('all') }}>{t.clearFilters}</button>
         </EmptyState>)}
   </>
 }

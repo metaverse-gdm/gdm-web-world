@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useAdultSettings } from '../hooks/useAdultSettings'
+import { useRecentFilter } from '../hooks/useRecentFilter'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { listedProjects } from '../lib/adultContent'
 import { createImpressionObserver } from '../lib/impressions'
@@ -9,15 +10,15 @@ import type { Purpose } from '../lib/launcher/appGuide'
 import { catalogEntries, filterEntries, sortByTitle, tcEntries } from '../lib/launcher/discover'
 import { searchProjects } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
-import { isWaitingForPeers } from './EmptyCatalog'
+import { isWaitingForPeers, RecentSyncStatus } from './EmptyCatalog'
 import { Icon } from './Icon'
 import { SealedWaiting } from './Sealed'
 import { ProjectKindTabs } from './ProjectKindTabs'
 import type { KindFilter } from './ProjectKindTabs'
 import { WorkEntryCard } from './WorkEntryCard'
 
-export function WorksPage({ runtime, initialSearch, impressionsActive }: {
-  runtime?: Runtime; initialSearch?: string; impressionsActive: boolean
+export function WorksPage({ runtime, failed = false, initialSearch, impressionsActive }: {
+  runtime?: Runtime; failed?: boolean; initialSearch?: string; impressionsActive: boolean
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
@@ -34,18 +35,20 @@ export function WorksPage({ runtime, initialSearch, impressionsActive }: {
   const adult = useAdultSettings()
   const projects = runtime?.getCatalog().projects
   const visible = useMemo(() => projects ? listedProjects(projects.values(), adult) : [], [projects, adult])
+  const { recent, recentAt, setRecent } = useRecentFilter(visible)
   const lastVisit = getPreviousVisit()
   const newProjects = useMemo(() => new Set(visible.filter(project => isNewSinceVisit(project.createdAt, lastVisit))
     .map(project => project.projectId)), [visible, lastVisit])
   const showNewCount = lastVisit !== undefined && visible.length > 0 && (newProjects.size > 0 || runtime && !isWaitingForPeers(runtime))
   const shown = useMemo(() => {
     const text = query.trim().toLocaleLowerCase(locale)
-    const apps = tcEntries(language, t.home.tcApp).filter(entry =>
+    // Registry apps have no registration time, so only catalog works can be recent.
+    const apps = recentAt !== undefined ? [] : tcEntries(language, t.home.tcApp).filter(entry =>
       !text || [entry.title, entry.description ?? entry.firstRun, entry.aiSplit?.without, entry.aiSplit?.with].some(value => value?.toLocaleLowerCase(locale).includes(text)))
-    const works = searchProjects(visible, { query, locale })
+    const works = searchProjects(visible, { query, locale, recentAt })
     const entries = [...apps, ...catalogEntries(works, language)]
     return sortByTitle(filterEntries(entries, kind, purpose, withoutAi), language)
-  }, [query, locale, language, t.home.tcApp, visible, kind, purpose, withoutAi])
+  }, [query, locale, language, t.home.tcApp, visible, kind, purpose, withoutAi, recentAt])
 
   const observer = useRef<ReturnType<typeof createImpressionObserver>>()
   useLayoutEffect(() => {
@@ -72,6 +75,8 @@ export function WorksPage({ runtime, initialSearch, impressionsActive }: {
     return () => document.removeEventListener('keydown', onKey)
   }, [impressionsActive])
 
+  const noMatches = <p role="status" class="works-empty">{t.home.noMatches}</p>
+
   return <section class="works-page">
     <h1 class="sr-only">{t.garden.nav.works}</h1>
     <div class="works-search search-field" role="search">
@@ -84,6 +89,7 @@ export function WorksPage({ runtime, initialSearch, impressionsActive }: {
     <div class="works-filters">
       <ProjectKindTabs value={kind} onChange={setKind} />
       <span class="works-divider" aria-hidden="true" />
+      <button type="button" class="works-recent" aria-pressed={recent} onClick={() => setRecent(!recent)}>{t.recentOnly}</button>
       <button type="button" class="works-no-ai" aria-pressed={withoutAi} onClick={() => setWithoutAi(!withoutAi)}>{t.home.withoutAi}</button>
       <span class="works-divider" aria-hidden="true" />
       <div class="works-purposes" role="group" aria-label={t.home.purposeFilter}>
@@ -93,11 +99,13 @@ export function WorksPage({ runtime, initialSearch, impressionsActive }: {
     </div>
     {withoutAi && <p class="works-hint">{t.home.withoutAiHint}</p>}
     <SealedWaiting runtime={runtime} />
+    {recent && (runtime ? <RecentSyncStatus runtime={runtime}>{!shown.length && noMatches}</RecentSyncStatus>
+      : <p role="status" class="works-empty">{failed ? t.startupError : t.catalogSyncing}</p>)}
     {shown.length ? <>
       <span role="status" class="sr-only">{t.results(shown.length)} {showNewCount && t.newWorkCount(newProjects.size)}</span>
       <ul class="works-list" ref={list} aria-label={t.garden.nav.works}>
         {shown.map(entry => <WorkEntryCard key={entry.workId} entry={entry} isNew={newProjects.has(entry.workId)} />)}
       </ul>
-    </> : <p role="status" class="works-empty">{t.home.noMatches}</p>}
+    </> : !recent && noMatches}
   </section>
 }
