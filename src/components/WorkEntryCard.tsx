@@ -23,7 +23,7 @@ export function DetailLink({ projectId, title, className = 'home-detail-link', d
 
 export function WorkEntryCard({ entry, isNew }: { entry: WorkEntry; isNew: boolean }) {
   const t = useMessages()
-  const { title, url, projectId, project, ai, aiSplit } = entry
+  const { title, url, projectId, project, device, ai, aiSplit } = entry
   const description = entry.description || entry.firstRun || entry.source
   return <li class="works-card" data-work={entry.workId} data-project={projectId} title={isNew ? `${t.newWork} · ${description}` : description}>
     <LauncherIcon title={title} url={url} projectId={projectId} project={project} />
@@ -35,6 +35,7 @@ export function WorkEntryCard({ entry, isNew }: { entry: WorkEntry; isNew: boole
       </h2>
       {isNew && <span class="sr-only">{t.newWork}</span>}
       <p><VisibilityBadge visibility={project?.visibility} />{project && isAdultWork(project) && <AdultBadge />}{description}</p>
+      {device && <p class="works-device">{device}</p>}
       {aiSplit ? <dl class="works-ai" data-ai="optional">
         <div><dt>{t.home.aiWithout}</dt><dd>{aiSplit.url ?
           <a href={aiSplit.url} target="_blank" rel="noopener noreferrer">{aiSplit.without}<span class="sr-only"> {t.opensInNewTab}</span></a> : aiSplit.without}</dd></div>

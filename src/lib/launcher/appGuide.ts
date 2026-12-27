@@ -1,6 +1,7 @@
 // Copied from tik-choco/tc-home src/utils/appGuide.ts @ aae306f (12/11 Discover guides).
 // Keep in sync with tc-home until the guides move into tc-registry.
-// Changed here since: the AI split (withoutAi / withAi) and the TC Meeting, TC Translate, TC Presenter and TC Lingo levels.
+// Changed here since: the AI split (withoutAi / withAi) and the TC Meeting, TC Translate, TC Presenter and TC Lingo levels,
+// and the device note for the BOOTH game.
 import { normalizeUrlKey } from './homeUrl';
 
 // Goals a visitor can pick from in Discover, in display order.
@@ -23,6 +24,8 @@ export type AppGuide = {
   // Omitted when the app already carries its own built-in description.
   description?: Localized;
   firstRun: Localized;
+  // Which devices it runs on, for apps that do not simply open in a browser.
+  device?: Localized;
   purposes: Purpose[];
 } & AiGuide;
 
@@ -290,14 +293,20 @@ const GUIDES: Record<string, AppGuide> = {
     purposes: ['play'],
     ai: 'none',
     description: {
-      en: 'A free role-playing game for PC (Japanese), distributed on BOOTH.',
-      ja: 'BOOTH で配布している無料の PC 向け RPG。',
-      zh: '在 BOOTH 发布的免费 PC 角色扮演游戏（日语）。',
+      en: 'A free role-playing game for Windows (Japanese), distributed on BOOTH.',
+      ja: 'BOOTH で配布している無料の Windows 向け RPG。',
+      zh: '在 BOOTH 发布的免费 Windows 角色扮演游戏（日语）。',
     },
     firstRun: {
       en: 'Download it for free from the store page.',
       ja: '販売ページから無料でダウンロードできます。',
       zh: '可在商品页面免费下载。',
+    },
+    // Checked 2026-12-27: both downloads are Windows ZIPs, although the page also lists Mac as supported.
+    device: {
+      en: 'Windows download. Not playable in a browser. Mac support is unconfirmed.',
+      ja: 'Windows 版をダウンロードして遊びます。ブラウザーでは遊べません。Mac 対応は未確認です。',
+      zh: '需下载 Windows 版，无法在浏览器中游玩。是否支持 Mac 尚未确认。',
     },
   },
   'https://github.com/tik-choco-lab/mistlib': {

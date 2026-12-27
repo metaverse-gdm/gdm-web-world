@@ -15,7 +15,7 @@ import { makeTitle, safeHostname } from './homeUrl'
 /** One thing a visitor can open, whether it comes from the TC registry, the GDM catalog or HOME. */
 export type WorkEntry = {
   workId: string; url: string; title: string; source: string
-  description?: string; firstRun?: string; purposes: Purpose[]; ai?: AiNeed
+  description?: string; firstRun?: string; device?: string; purposes: Purpose[]; ai?: AiNeed
   /** For apps where only some features need AI: what works without it, and what needs it. */
   aiSplit?: { without: string; with: string; url?: string }
   /** Set for GDM catalog works, which have a detail page. */
@@ -29,7 +29,7 @@ export function tcEntries(language: Language, source: string): WorkEntry[] {
     const guide = findAppGuide(url)
     return {
       workId: urlWorkId(url), url, title, source,
-      description: guide?.description?.[language], firstRun: guide?.firstRun[language],
+      description: guide?.description?.[language], firstRun: guide?.firstRun[language], device: guide?.device?.[language],
       purposes: guide?.purposes ?? [], ai: guide?.ai,
       aiSplit: guide?.ai === 'optional'
         ? { without: guide.withoutAi[language], with: guide.withAi[language], url: guide.withoutAiUrl } : undefined,

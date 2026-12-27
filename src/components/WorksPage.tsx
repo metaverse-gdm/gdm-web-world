@@ -44,7 +44,7 @@ export function WorksPage({ runtime, failed = false, initialSearch, impressionsA
     const text = query.trim().toLocaleLowerCase(locale)
     // Registry apps have no registration time, so only catalog works can be recent.
     const apps = recentAt !== undefined ? [] : tcEntries(language, t.home.tcApp).filter(entry =>
-      !text || [entry.title, entry.description ?? entry.firstRun, entry.aiSplit?.without, entry.aiSplit?.with].some(value => value?.toLocaleLowerCase(locale).includes(text)))
+      !text || [entry.title, entry.description ?? entry.firstRun, entry.device, entry.aiSplit?.without, entry.aiSplit?.with].some(value => value?.toLocaleLowerCase(locale).includes(text)))
     const works = searchProjects(visible, { query, locale, recentAt })
     const entries = [...apps, ...catalogEntries(works, language)]
     return sortByTitle(filterEntries(entries, kind, purpose, withoutAi), language)

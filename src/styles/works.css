@@ -41,6 +41,7 @@
 }
 .works-hint { font-size: 13px; line-height: 1.5; color: var(--text-muted); }
 .works-copy .works-ai { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-muted); white-space: normal; }
+.works-copy .works-device { margin-top: 6px; font-size: 12px; line-height: 1.4; color: var(--text); white-space: normal; }
 .works-ai div + div { margin-top: 2px; }
 .works-ai :is(dt, dd) { display: inline; margin: 0; }
 .works-ai dt { margin-inline-end: 6px; font-weight: 700; color: var(--text); }

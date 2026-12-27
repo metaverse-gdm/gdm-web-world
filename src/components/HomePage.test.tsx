@@ -306,6 +306,16 @@ it('keeps apps with features that work without AI and says which features need i
   expect(discovered()).toEqual(['TC Translate'])
 })
 
+it('says on the card that the BOOTH game is a Windows download and not a browser game', async () => {
+  const { runtime } = await catalogRuntime()
+  works(runtime)
+  expect([...host.querySelectorAll('.works-device')].map(line => line.textContent))
+    .toEqual(['Windows download. Not playable in a browser. Mac support is unconfirmed.'])
+  expect(find('[data-work*="booth.pm"] .works-device')).not.toBeNull()
+  type('input[type="search"]', 'windows')
+  expect(discovered()).toEqual(['魔法使いユーナ'])
+})
+
 const hrefs = () => [...host.querySelectorAll('[data-item] .home-tile')].map(element => element.getAttribute('href'))
 
 it('launches stored addresses with no runtime at all, and has no bookmark buttons', () => {
