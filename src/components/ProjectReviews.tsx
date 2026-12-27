@@ -3,18 +3,21 @@ import type { ComponentChildren } from 'preact'
 import { useAction } from '../hooks/useAction'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { useMessages } from '../i18n'
+import { LocalSaveError } from '../lib/localSaveError'
 import type { Runtime } from '../lib/runtime'
 import { getDisplayName, getProfile } from '../lib/identity'
 import { LIMITS, personId } from '../lib/wires'
 import type { ReviewRecord } from '../lib/wires'
-import { AuthorLink, ConfirmDialog, DateText, ErrorText } from './common'
+import { AuthorLink, ConfirmDialog, DateText, ErrorText, SaveWarning } from './common'
 import { Icon } from './Icon'
 
 function ReviewComposer({ runtime, projectId, review, questionId, onDone }: {
   runtime: Runtime; projectId: string; review?: ReviewRecord; questionId?: string; onDone?(): void
 }) {
   const t = useMessages()
-  const action = useAction(() => t.failed)
+  const action = useAction(reason => reason instanceof LocalSaveError ? '' : t.failed)
+  // Already published, so sending it as new again would post it twice.
+  const [unsaved, setUnsaved] = useState<{ reviewId?: string; text: string }>()
   const [text, setText] = useState(review?.text ?? '')
   const textarea = useAutoGrowTextarea()
   const composing = useRef(false)
@@ -30,10 +33,28 @@ function ReviewComposer({ runtime, projectId, review, questionId, onDone }: {
 
   function send() {
     if (action.busy || composing.current || !text.trim()) return
+    const self = runtime.getSelf().id
+    const posted = unsaved && runtime.getCatalog().reviews.get(projectId)
+      ?.find(record => record.reviewId === unsaved.reviewId && personId(record) === self)
+    if (posted && unsaved.text === text) return retrySave()
     void action.run(async () => {
-      await runtime.saveReview(projectId, text, review?.reviewId)
-      setText('')
-      onDone?.()
+      try { await runtime.saveReview(projectId, text, review?.reviewId ?? posted?.reviewId) }
+      catch (reason) {
+        if (reason instanceof LocalSaveError) setUnsaved({ reviewId: reason.reviewId, text })
+        throw reason
+      }
+      finish()
+    })
+  }
+  function finish() {
+    setUnsaved(undefined)
+    setText('')
+    onDone?.()
+  }
+  function retrySave() {
+    void action.run(async () => {
+      await runtime.retryLocalSave()
+      finish()
     })
   }
 
@@ -57,6 +78,7 @@ function ReviewComposer({ runtime, projectId, review, questionId, onDone }: {
     {showCounter && <span id={counterId} class="review-length" data-warning={remaining <= 12}>
       <span aria-hidden="true">{remaining}</span><span class="sr-only">{t.reviewRemaining(remaining)}</span>
     </span>}
+    {unsaved && <SaveWarning message={t.localSave.review} busy={action.busy} onRetry={() => { if (text.trim()) send(); else retrySave() }} />}
     <ErrorText message={action.error} />
   </form>
 }

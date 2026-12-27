@@ -43,3 +43,47 @@ it('loads both replicas, then persists through OPFS', async () => {
     expect(fallback.write).not.toHaveBeenCalled()
   } finally { mirror.dispose() }
 })
+
+it('reports a save as failed only when neither replica takes it, and can retry without a new edit', async () => {
+  const [author] = await identities()
+  const [initial, edit] = await Promise.all([upsert(author), upsert(author, { updatedAt: 21, rev: 2 })])
+  const denied = async () => { throw new Error('Storage denied') }
+  const primary = { read: vi.fn(async () => null), write: vi.fn<(value: string) => Promise<void>>(denied) }
+  const fallback = { read: vi.fn(async () => null), write: vi.fn<(value: string) => Promise<void>>(denied) }
+  const store = createRecordStore<CatalogRecord>()
+  const mirror = attachMirror(store, primary, fallback)
+  try {
+    await mirror.ready
+    store.merge([initial])
+    expect(await mirror.saved()).toBe(false)
+    expect(await mirror.save()).toBe(false)
+    expect(store.get()).toEqual([initial])
+    fallback.write.mockImplementation(async () => {})
+    expect(await mirror.save()).toBe(true)
+    expect(JSON.parse(fallback.write.mock.lastCall![0]).records).toEqual([initial])
+    primary.write.mockImplementation(async () => {})
+    fallback.write.mockImplementation(denied)
+    store.merge([edit])
+    expect(await mirror.saved()).toBe(true)
+  } finally { mirror.dispose() }
+})
+
+it('reports a refused lock as a failed save and keeps saving later edits', async () => {
+  const [author] = await identities()
+  const [initial, edit] = await Promise.all([upsert(author), upsert(author, { updatedAt: 21, rev: 2 })])
+  const replica = () => ({ read: vi.fn(async () => null), write: vi.fn(async () => {}) })
+  const primary = replica()
+  const store = createRecordStore<CatalogRecord>()
+  const mirror = attachMirror(store, primary, replica())
+  const request = vi.fn(async () => { throw new Error('Locks denied') })
+  try {
+    await mirror.ready
+    vi.stubGlobal('navigator', { locks: { request } })
+    store.merge([initial])
+    expect(await mirror.saved()).toBe(false)
+    vi.stubGlobal('navigator', {})
+    store.merge([edit])
+    expect(await mirror.saved()).toBe(true)
+    expect(primary.write).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllGlobals(); mirror.dispose() }
+})

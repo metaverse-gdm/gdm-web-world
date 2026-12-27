@@ -287,6 +287,11 @@ const ja = {
   commonEmojis: 'よく使う絵文字',
   customEmoji: '絵文字を入力',
   customEmojiHint: '絵文字を1つ入力してください',
+  localSave: {
+    review: '内容がこの端末に保存されていません。ページを閉じると失われ、作者に届かないことがあります。入力した内容を控えてから、もう一度保存してください。',
+    reaction: 'リアクションの変更がこの端末に保存されていません。ページを閉じると失われ、作者に届かないことがあります。ページを開いたまま、もう一度保存してください。',
+    retry: 'もう一度保存',
+  },
   feedback: {
     title: '作者に感想を送る',
     memberOnly: '感想を送れるのは、管理者に承認されたメンバーだけです。感想は署名付きで全員に共有され、あとから消しきれないためです。',
@@ -907,6 +912,11 @@ const en: typeof ja = {
   commonEmojis: 'Popular',
   customEmoji: 'Enter an emoji',
   customEmojiHint: 'Enter a single emoji',
+  localSave: {
+    review: 'Your message is not saved on this device. If you close this page, it may be lost and never reach the author. Keep a copy of the text, then try saving again.',
+    reaction: 'Your reaction change is not saved on this device. If you close this page, it may be lost and never reach the author. Keep this page open and try saving again.',
+    retry: 'Try saving again',
+  },
   feedback: {
     title: 'Send feedback to the author',
     memberOnly: 'Only members approved by an administrator can send feedback here, because it is signed, shared with everyone, and cannot be fully removed later.',
@@ -1528,6 +1538,11 @@ const zh: typeof ja = {
   commonEmojis: '常用表情',
   customEmoji: '输入表情',
   customEmojiHint: '请输入一个表情符号',
+  localSave: {
+    review: '内容尚未保存到此设备。关闭页面后，内容可能会丢失，作者也可能收不到。请先备份输入的内容，再重试保存。',
+    reaction: '表情回应的更改尚未保存到此设备。关闭页面后，更改可能会丢失，作者也可能收不到。请保持页面打开，再重试保存。',
+    retry: '重试保存',
+  },
   feedback: {
     title: '向作者发送感想',
     memberOnly: '只有经管理员批准的成员才能在此发送感想，因为感想会附带签名并共享给所有人，之后无法彻底删除。',

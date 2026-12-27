@@ -69,12 +69,13 @@ export function attachReplicaMirror<T>(source: MirrorSource<T>, primary: Replica
     await readReplica(fallback)
     await readReplica(primary)
   }
-  async function flush() {
+  /** Resolves to whether either replica kept every current record. */
+  async function flush(): Promise<boolean> {
     const fallbackReadable = await readReplica(fallback)
     const primaryReadable = await readReplica(primary)
     const epoch = cacheEpoch()
     const records = source.get()
-    if (!records.length) return
+    if (!records.length) return true
     const payload = serialize(records)
     for (const replica of [primaryReadable ? primary : null, fallbackReadable ? fallback : null]) {
       if (!replica) continue
@@ -82,9 +83,10 @@ export function attachReplicaMirror<T>(source: MirrorSource<T>, primary: Replica
         await replica.write(payload)
         lastRead.set(replica, { raw: payload, epoch })
         channel?.postMessage('changed')
-        return
+        return true
       } catch { /* Retry via the other replica or a later edit. */ }
     }
+    return false
   }
   function enqueue(op: () => Promise<void>) {
     operations = operations.then(() => disposed ? undefined : exclusive(op)).catch(() => {
@@ -92,15 +94,29 @@ export function attachReplicaMirror<T>(source: MirrorSource<T>, primary: Replica
     })
     return operations
   }
+  let saving = Promise.resolve(true)
+  function save() {
+    let saved = false
+    saving = enqueue(async () => {
+      pending = false
+      saved = await flush()
+    }).then(() => {
+      // If the lock was refused, the operation never ran; let later edits try again.
+      if (!saved) pending = false
+      return saved
+    })
+    return saving
+  }
   const ready = enqueue(refresh)
   const off = source.subscribe(() => {
     if (applying || pending) return
     pending = true
-    void enqueue(async () => {
-      pending = false
-      await flush()
-    })
+    void save()
   })
   if (channel) channel.onmessage = () => { void enqueue(refresh) }
-  return { ready, refresh: () => enqueue(refresh), drained: () => operations, dispose() { disposed = true; off(); channel?.close() } }
+  return { ready, refresh: () => enqueue(refresh), drained: () => operations,
+    /** The outcome of the save that covers the latest edit. */
+    saved: () => saving,
+    /** Writes the current records again, even without a new edit. */
+    save, dispose() { disposed = true; off(); channel?.close() } }
 }

@@ -12,6 +12,7 @@ import { createSharedAvatars } from './identity/sharedAvatars'
 import { createAvatarRuntime } from './identity/avatarRuntime'
 import type { ProfilePatch } from './identity/types'
 import { catalogReplica, createIdentityRecovery, localNodeId, opfsReplica } from './mistClient'
+import { LocalSaveError } from './localSaveError'
 import { attachMirror, attachReplicaMirror } from './mirror'
 import { createNetwork } from './network'
 import type { NetworkView } from './network'
@@ -423,8 +424,13 @@ function startRuntime(identity: DidIdentity) {
         requireSamePerson(wire, author)
         if (check()?.signature !== previous?.signature) continue
         publish(wire)
+        if (!await mirror.saved()) throw new LocalSaveError()
         return
       }
+    },
+    /** Stores what is already published; signs and sends nothing. */
+    async retryLocalSave() {
+      if (!await mirror.save()) throw new LocalSaveError()
     },
     /** Signs the member's own status; empty fields clear it. Callers normalize text (see lib/status). */
     async setStatus(fields: StatusFields) {
@@ -532,12 +538,14 @@ function startRuntime(identity: DidIdentity) {
       }
       if (target !== undefined) {
         await library.publishSealed<SealedReviewRecord>({ type: 'gdmw:review-sealed', ...review }, { text }, target, author, recheck)
+        if (!await mirror.saved()) throw new LocalSaveError(review.reviewId)
         return
       }
       const wire = await makeWire(identity, { type: 'gdmw:review', ...review, text })
       requireSamePerson(wire, author)
       recheck()
       publish(wire)
+      if (!await mirror.saved()) throw new LocalSaveError(review.reviewId)
     },
     async deleteReview(projectId: string, reviewId: string, author: string) {
       await mirror.ready

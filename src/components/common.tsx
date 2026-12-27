@@ -190,6 +190,15 @@ export function ErrorText({ message }: { message: string }) {
   return message ? <p class="error" role="alert">{message}</p> : null
 }
 
+/** Shown when neither storage on this device kept what the member just sent. */
+export function SaveWarning({ message, busy, onRetry }: { message: string; busy: boolean; onRetry(): void }) {
+  const t = useMessages()
+  return <div class="error save-warning">
+    <p role="alert">{message}</p>
+    <button type="button" aria-disabled={busy} onClick={() => { if (!busy) onRetry() }}>{t.localSave.retry}</button>
+  </div>
+}
+
 export function ConfirmDialog({ message, confirm, opener, onClose, children, confirmClass = 'danger', cancelLabel, className = '' }: {
   message: string; confirm: string; opener?: HTMLElement; onClose(accepted: boolean): void
   children?: ComponentChildren; confirmClass?: string; cancelLabel?: string; className?: string

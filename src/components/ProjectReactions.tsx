@@ -1,8 +1,9 @@
 import { useCallback, useId, useRef, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
 import { MAX_PROJECT_REACTIONS } from '../lib/emoji'
+import { LocalSaveError } from '../lib/localSaveError'
 import type { Runtime } from '../lib/runtime'
-import { ErrorText } from './common'
+import { ErrorText, SaveWarning } from './common'
 import { EmojiPicker } from './EmojiPicker'
 import { Icon } from './Icon'
 import { ProjectHomeButton } from './AddToHome'
@@ -14,6 +15,8 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<{ emoji: string; active: boolean }>()
   const [failed, setFailed] = useState(false)
+  const [unsaved, setUnsaved] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const member = !!runtime.getCatalog().roles.get(runtime.getSelf().id)
   const reactions = runtime.getProjectReactions(projectId)
   const displayed = reactions.map(reaction => pending?.emoji === reaction.emoji ? {
@@ -34,9 +37,20 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
     setPending({ emoji, active })
     try {
       await runtime.setReaction(projectId, emoji, active)
+      setUnsaved(false)
       if (active) runtime.preferences.rememberEmoji(emoji)
-    } catch { setFailed(true) }
-    finally { setPending(undefined) }
+    } catch (reason) {
+      if (reason instanceof LocalSaveError) setUnsaved(true)
+      else setFailed(true)
+    } finally { setPending(undefined) }
+  }
+  async function retrySave() {
+    setRetrying(true)
+    try {
+      await runtime.retryLocalSave()
+      setUnsaved(false)
+    } catch { /* The warning stays until a save succeeds. */ }
+    finally { setRetrying(false) }
   }
   return <div class="project-reactions" data-compact={compact}>
     {(compact ? visible.slice(0, 3) : visible).map(({ emoji, count, mine }) => {
@@ -59,6 +73,7 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
         closePicker(true)
         if (!visible.some(reaction => reaction.emoji === emoji && reaction.mine)) void toggle(emoji, true)
       }} />}
-    {failed && <ErrorText message={t.failed} />}
+    {unsaved ? <SaveWarning message={t.localSave.reaction} busy={retrying || !!pending} onRetry={() => { void retrySave() }} />
+      : failed && <ErrorText message={t.failed} />}
   </div>
 }

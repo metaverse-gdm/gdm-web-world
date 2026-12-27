@@ -44,6 +44,7 @@ button.danger:disabled { color: var(--text-muted); }
   padding: 10px 12px; border: 1px solid currentColor; border-radius: var(--radius-s);
   background-color: var(--surface); line-height: 1.5;
 }
+.save-warning { display: grid; justify-items: start; gap: 8px; font-size: 13px; }
 .muted { color: var(--text-muted); font-size: 13px; }
 
 label { display: grid; min-width: 0; gap: 5px; font-size: 13px; font-weight: 650; }
@@ -653,6 +654,9 @@ time { font-variant-numeric: tabular-nums; }
 .work-actions .reaction-chip { min-width: 0; }
 .work-actions .reaction-chip span:not(.reaction-emoji) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .work-actions .project-reactions .error { position: absolute; bottom: 100%; inset-inline-end: 0; }
+/* The warning is long, so it spans the card instead of the narrow text column. */
+.work-actions .project-reactions:has(.save-warning) { position: static; }
+.work-actions .project-reactions .save-warning { inset-inline: 8px; bottom: 60px; font-size: 12px; }
 @media (pointer: coarse) {
   .work-card { --work-card-content-height: 278px; }
   .work-meta { min-height: 44px; }
