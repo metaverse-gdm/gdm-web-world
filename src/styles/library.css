@@ -68,7 +68,8 @@ a.library-author:hover { text-decoration: underline; }
 .library-heading-end .library-search { width: 260px; }
 
 /* Board */
-.library-shelf { display: flex; gap: 12px; margin: -6px -6px -18px; padding: 6px 6px 18px; overflow-x: auto; list-style: none; scroll-snap-type: x proximity; scroll-padding-inline: 6px; }
+/* Positioned so it clips its cards' .sr-only text, which would otherwise widen the page and push the mobile tabs off screen. */
+.library-shelf { position: relative; display: flex; gap: 12px; margin: -6px -6px -18px; padding: 6px 6px 18px; overflow-x: auto; list-style: none; scroll-snap-type: x proximity; scroll-padding-inline: 6px; }
 .library-shelf li { flex: 0 0 176px; min-width: 0; scroll-snap-align: start; }
 .library-page .library-tile {
   display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-content: stretch; gap: 0; width: 100%; padding: 0; overflow: hidden; border: 2px solid var(--lib-line); border-radius: 14px; text-align: start;
