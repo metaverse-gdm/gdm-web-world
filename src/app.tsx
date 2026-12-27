@@ -230,7 +230,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
   if (modalId !== nextModalId) setModalId(nextModalId)
   // Kept in memory only, so a reload or a later visit never repeats the invitation.
   const [createdId, setCreatedId] = useState<string>()
-  const invitesFeedback = !!createdId && nextModalId === createdId
+  const invitesFeedback = !!createdId && detailId === createdId
   useLayoutEffect(() => {
     if (invitesFeedback) return () => setCreatedId(undefined)
   }, [invitesFeedback])

@@ -1587,6 +1587,26 @@ it.each([
   expect(invite()).toBeNull()
 })
 
+it('does not repeat the invitation when the work is reopened before its exit animation finishes', async () => {
+  await postProject()
+  const modal = dialog()
+  let finish!: () => void
+  const finished = new Promise<void>(resolve => { finish = resolve })
+  Object.defineProperty(modal, 'getAnimations', { value: () => [{ finished }] })
+  expect(invite()).not.toBeNull()
+
+  await visit('#/works')
+  expect(modal.dataset.leaving).toBe('true')
+  await visit(detailHash)
+  expect(dialog()).toBe(modal)
+  expect(modal.dataset.leaving).toBe('false')
+  expect(invite()).toBeNull()
+
+  await act(async () => finish())
+  expect(dialog()).toBe(modal)
+  expect(invite()).toBeNull()
+})
+
 it('does not invite on a direct visit, on saving an edit, or to anyone but the author', async () => {
   history.replaceState(null, '', detailHash)
   const { saveProject } = await setup('author')
