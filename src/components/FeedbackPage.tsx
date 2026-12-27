@@ -8,7 +8,7 @@ import { personId } from '../lib/wires'
 import { AuthorLink } from './common'
 import { ProfileLinks } from './ProfileLinks'
 import { ProjectPending } from './ProjectPending'
-import { ProjectReviews } from './ProjectReviews'
+import { FeedbackApprovalStep, ProjectReviews } from './ProjectReviews'
 import { VisibilityBadge } from './Sealed'
 
 /**
@@ -32,6 +32,7 @@ export function FeedbackPage({ projectId, project, runtime }: { projectId: strin
       <ProjectReviews key={projectId} projectId={projectId} runtime={runtime} reviewQuestion={project.reviewQuestion}
         memberOnlyNotice={<div class="feedback-notice">
           <p>{t.feedback.memberOnly}</p>
+          <FeedbackApprovalStep runtime={runtime} />
           <p>{t.feedback.viaProfile}</p>
           <div class="feedback-contact">{authorLink}<ProfileLinks links={profile?.links} /></div>
         </div>} />

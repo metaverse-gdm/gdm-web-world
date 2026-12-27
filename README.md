@@ -121,7 +121,7 @@ https://gdm.tik-choco.com/worlds/#/p/<作品ID>/feedback
 
 - 開くと、作品名、作者、作者からの質問、感想欄だけを表示します。開いたことも感想を送ったことも、公開の統計（表示数、詳細を開いた回数、クリック数）やプレイ中の表示には記録しません。感想そのものは、これまでどおり署名付きで共有します。
 - 自動では何も送りません。本文は本人が入力し、送信ボタンか Enter で送ります。プレイ履歴などをリンクに付けて渡すことはできません。
-- 感想を送れるのは承認済みメンバーだけです。未承認の人には、送れない理由と、作者のプロフィールへのリンクを表示します。
+- 感想を送れるのは承認済みメンバーだけです。未承認の人には、送れない理由、参加申請への入口（申請中はその状態）、作者のプロフィールへのリンクを表示します。作品詳細の感想欄でも、感想の有無にかかわらず、感想とリアクションに承認が必要なことと申請への入口を表示します。
 - 感想が届くかを確かめる試行の対象作品、参加者、数え方は [docs/feedback-trial.md](docs/feedback-trial.md) にあります。
 
 ## 投稿直後の共有の案内
@@ -219,7 +219,7 @@ To move from TC Home, open **Settings → Export / import data** there and expor
 
 Favorites are now part of HOME. Old favorites move there automatically (catalog works once the catalog loads). Addresses that differ in port, path case or `#` fragment are separate shortcuts.
 
-**Feedback link for games**: link to `https://gdm.tik-choco.com/worlds/#/p/<work ID>/feedback` to open only the review form of a work. Opening it is not recorded in public stats or shown as "playing", and nothing is sent until the player submits. Visitors without approval see why they cannot post and a link to the author's profile.
+**Feedback link for games**: link to `https://gdm.tik-choco.com/worlds/#/p/<work ID>/feedback` to open only the review form of a work. Opening it is not recorded in public stats or shown as "playing", and nothing is sent until the player submits. Visitors without approval see why they cannot post, how to request approval (or that their request is pending), and a link to the author's profile.
 
 **Mugen Library** (`#/library`) is a board for guides and questions, plus a place to share skills for AI agents. Posts are public or limited to a group you belong to. Group posts and skills are encrypted, but their author, group and time stay public. Agents connected over MCP can read threads and skills and write replies or drafts; nothing is published until you approve it, unless you allow posting without approval. See [docs/library.md](docs/library.md) (Japanese) for record formats and limits.
 
@@ -239,7 +239,7 @@ GDM World 是一个完全在浏览器中运行的静态 P2P 目录，收录游�
 
 收藏已并入 HOME。以前的收藏会自动移到 HOME（目录中的作品在目录加载后移入）。端口、路径大小写或 `#` 片段不同的地址视为不同的快捷方式。
 
-**供游戏使用的感想链接**：链接到 `https://gdm.tik-choco.com/worlds/#/p/<作品ID>/feedback` 可直接打开该作品的感想输入框。打开时不会记入公开统计，也不会显示为“游玩中”；玩家点击发送之前不会发送任何内容。未获批准的访客会看到无法发送的原因和作者个人资料的链接。
+**供游戏使用的感想链接**：链接到 `https://gdm.tik-choco.com/worlds/#/p/<作品ID>/feedback` 可直接打开该作品的感想输入框。打开时不会记入公开统计，也不会显示为“游玩中”；玩家点击发送之前不会发送任何内容。未获批准的访客会看到无法发送的原因、申请加入的入口（或申请等待中的状态）和作者个人资料的链接。
 
 **雾幻图书馆**（`#/library`）是发布攻略和提问的讨论区，也可以分享 AI Agent 使用的 Skill。内容可以公开，也可以仅限已加入的小组。小组内容和 Skill 会加密，但作者、小组和时间仍然公开。通过 MCP 连接的 Agent 可以阅读帖子和 Skill，并撰写回复或草稿；除非允许免批准发布，否则在本人批准前不会公开。数据格式和限制见 [docs/library.md](docs/library.md)（日文）。
 

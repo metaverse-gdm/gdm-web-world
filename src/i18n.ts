@@ -300,6 +300,9 @@ const ja = {
   feedback: {
     title: '作者に感想を送る',
     memberOnly: '感想を送れるのは、管理者に承認されたメンバーだけです。感想は署名付きで全員に共有され、あとから消しきれないためです。',
+    approvalNeeded: '感想やリアクションを送るには、管理者にメンバーとして承認してもらう必要があります。作品を見たり遊んだりするだけなら、承認は要りません。',
+    afterApproval: '承認されると、この画面から送れるようになります。',
+    howToJoin: '参加の流れを見て申請する',
     viaProfile: '作者には、プロフィールやそこに載っているリンクから連絡できることがあります。',
   },
   reviews: 'メッセージ',
@@ -940,6 +943,9 @@ const en: typeof ja = {
   feedback: {
     title: 'Send feedback to the author',
     memberOnly: 'Only members approved by an administrator can send feedback here, because it is signed, shared with everyone, and cannot be fully removed later.',
+    approvalNeeded: 'To send messages or reactions, an administrator must first approve you as a member. You do not need approval to view or play works.',
+    afterApproval: 'Once you are approved, you can send them from this screen.',
+    howToJoin: 'See how to join and request approval',
     viaProfile: 'You may be able to reach the author through their profile or the links on it.',
   },
   reviews: 'Messages',
@@ -1581,6 +1587,9 @@ const zh: typeof ja = {
   feedback: {
     title: '向作者发送感想',
     memberOnly: '只有经管理员批准的成员才能在此发送感想，因为感想会附带签名并共享给所有人，之后无法彻底删除。',
+    approvalNeeded: '发送感想或表情回应前，需要管理员批准你成为成员。仅浏览或游玩作品无需审批。',
+    afterApproval: '获得批准后，即可在此页面发送。',
+    howToJoin: '查看加入流程并申请',
     viaProfile: '你或许可以通过作者的个人资料或其中的链接联系作者。',
   },
   reviews: '留言',

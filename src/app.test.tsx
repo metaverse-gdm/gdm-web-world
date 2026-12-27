@@ -177,8 +177,10 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   })
   let network: NetworkView = { status: 'joined', peers: 0 }
   let pendingRequests: unknown[] = []
+  let requested = false
   const runtime = {
     getRequests: () => pendingRequests,
+    hasPendingApprovalRequest: () => requested,
     identity: { did: id },
     getSelf: () => ({ id }),
     vrm: { own: () => undefined },
@@ -215,6 +217,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   else vi.mocked(createRuntime).mockResolvedValue(runtime)
   await act(async () => render(<App />, host))
   return {
+    id,
     roles,
     deleteProject,
     saveProject,
@@ -238,6 +241,10 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
     },
     setRequests(next: unknown[]) {
       pendingRequests = next
+      act(() => refresh())
+    },
+    setRequested(next: boolean) {
+      requested = next
       act(() => refresh())
     },
     setNetwork(next: NetworkView) {
@@ -910,6 +917,57 @@ it('tells an unapproved visitor why they cannot write and links to the author pr
   expect(setPlaying).not.toHaveBeenCalled()
 })
 
+it.each((['ja', 'en', 'zh'] as const).flatMap(language => (['detail', 'feedback'] as const).map(entrance => ({ language, entrance }))))(
+  'shows the way to membership in $language on the $entrance entrance for each approval state, with or without messages', async ({ language, entrance }) => {
+    localStorage.setItem('gdm-world:language', language)
+    history.replaceState(null, '', entrance === 'detail' ? detailHash : feedbackHref(PROJECT_ID))
+    const { id, roles, setRequested, setReviews, setReactions, saveReview, setReaction } = await setup()
+    const t = messages[language]
+    const review = await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Nice', createdAt: 1, updatedAt: 1 })
+    const notice = () => host.querySelector('.project-reviews .feedback-notice')
+    const joinLink = () => notice()?.querySelector('a[href="#/new"]')
+    const reason = entrance === 'detail' ? t.feedback.approvalNeeded : t.feedback.memberOnly
+    setReactions([{ emoji: '👍', count: 1, mine: false }])
+
+    for (const reviews of [[], [review]]) {
+      roles.clear()
+      setRequested(false)
+      setReviews(reviews)
+      expect(host.querySelectorAll('.review-text')).toHaveLength(reviews.length)
+      expect(notice()?.textContent).toContain(reason)
+      expect(notice()?.textContent).toContain(t.feedback.afterApproval)
+      expect(joinLink()?.textContent).toBe(t.feedback.howToJoin)
+      expect(notice()?.querySelector('[role="status"], [data-tooltip], .info-hint')).toBeNull()
+      expect(host.querySelector('.review-composer, .reaction-add')).toBeNull()
+      if (entrance === 'detail') {
+        expect(host.querySelector<HTMLButtonElement>('.project-dialog .reaction-chip')?.disabled).toBe(true)
+        expect(notice()?.querySelector('.author-link')).toBeNull()
+      }
+
+      setRequested(true)
+      expect(notice()?.textContent).toContain(reason)
+      expect(notice()?.querySelector('[role="status"]')?.textContent).toBe(t.requestPending)
+      expect(notice()?.textContent).toContain(t.feedback.afterApproval)
+      expect(joinLink()).toBeNull()
+      expect(host.querySelector('.review-composer, .reaction-add')).toBeNull()
+
+      roles.set(id, 'member')
+      setRequested(false)
+      expect(notice()).toBeNull()
+      expect(host.querySelector('.review-composer')).not.toBeNull()
+    }
+    expect(saveReview).not.toHaveBeenCalled()
+    expect(setReaction).not.toHaveBeenCalled()
+  })
+
+it('opens the request page from the work detail', async () => {
+  history.replaceState(null, '', detailHash)
+  await setup()
+  await visit(dialog().querySelector('.feedback-notice a.button')!.getAttribute('href')!)
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(host.querySelector('.join-guide')).not.toBeNull()
+})
+
 it('waits for the work on the feedback entrance, then offers a way on', async () => {
   projects = new Map()
   history.replaceState(null, '', feedbackHref(PROJECT_ID))
@@ -1012,19 +1070,21 @@ it('lets touch users enter newlines and send messages with the icon button', asy
   expect(saveReview).toHaveBeenCalledExactlyOnceWith(PROJECT_ID, 'Hello\nWorld', undefined)
 })
 
-it('shows the author question to public visitors only when there are existing messages', async () => {
+it('shows the author question to public visitors with or without existing messages', async () => {
   const reviewQuestion = 'What worked?'
   projects = new Map([[PROJECT_ID, { ...project, reviewQuestion }]])
   const { setReviews } = await setup()
   act(() => card().click())
-  expect(dialog().querySelector('.project-reviews')).toBeNull()
+  expect(dialog().querySelector('.review-question')?.textContent).toContain(reviewQuestion)
+  expect(dialog().querySelector('.review-list')).toBeNull()
   const review = await makeWire(await createDidIdentity(), { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Nice!', createdAt: 20, updatedAt: 20 })
   setReviews([review])
   const section = dialog().querySelector('.project-reviews')!
   expect(section.querySelector('h2.sr-only')?.textContent).toBe('Messages')
   const question = section.querySelector('.review-question')!
   expect(question.textContent).toContain(reviewQuestion)
-  expect(question.nextElementSibling).toBe(section.querySelector('.review-list'))
+  expect(question.nextElementSibling).toBe(section.querySelector('.feedback-notice'))
+  expect(section.querySelector('.feedback-notice')!.nextElementSibling).toBe(section.querySelector('.review-list'))
   expect(section.querySelector('.review-text')?.textContent).toBe('Nice!')
   expect(section.querySelector('.review-composer, .review-controls, .info-hint, h2:not(.sr-only)')).toBeNull()
 })
@@ -1065,8 +1125,7 @@ it.each(['detail', 'feedback'] as const)('says how to answer the author question
   expect(hint()).toContain(everyone)
   expect(hint()).not.toContain(howTo)
   setReviews([])
-  // Without a message the detail keeps the whole section away from people who cannot write.
-  expect(hint() === undefined).toBe(entrance === 'detail')
+  expect(hint()).toContain('Only members approved by an administrator can answer')
   expect(saveReview).not.toHaveBeenCalled()
 })
 
