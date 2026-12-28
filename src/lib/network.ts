@@ -50,7 +50,7 @@ export function createNetwork(options: Options) {
   const exhausted = () => !stopped && status === 'offline' && retry === undefined && retries >= RECONNECT_DELAYS_MS.length
   const changed = () => options.changed({ status, peers: peers.size, ...(exhausted() && { retryExhausted: true }),
     ...(status === 'joined' && peers.size > 0 && catchUp.get() && { caughtUp: true }) })
-  const catchUp = createCatchUp(() => changed())
+  const catchUp = createCatchUp({ has: options.has, changed: () => changed() })
   const isPeer = (id: string) => peers.has(id)
   const report = (error: unknown) => console.warn('gdm-world peer sync', error)
 

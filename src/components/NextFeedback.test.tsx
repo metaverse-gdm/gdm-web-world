@@ -20,10 +20,12 @@ let host: HTMLDivElement
 let root: DidIdentity, author: DidIdentity, viewer: DidIdentity, other: DidIdentity
 let records: CatalogRecord[]
 let saveReview: ReturnType<typeof vi.fn>
+let network: { status: string; peers: number; caughtUp?: true }
 let retryLocalSave: ReturnType<typeof vi.fn>
 
 beforeEach(async () => {
   localStorage.clear()
+  network = { status: 'joined', peers: 1, caughtUp: true }
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
   [root, author, viewer, other] = await identities()
   records = [await approve(root, author, 'member', 1), await approve(root, viewer, 'member', 1), await approve(root, other, 'member', 1),
@@ -57,7 +59,8 @@ function show() {
   })
   saveReview = vi.fn(async (projectId: string, text: string) => { records.push(await review(viewer, projectId, text)) })
   retryLocalSave = vi.fn(async () => {})
-  const runtime = { getCatalog: catalog, getSelf: () => ({ id: viewer.did }), saveReview, retryLocalSave,
+  const runtime = { getCatalog: catalog, getNetwork: () => network,
+    scopeVault: { getView: () => ({ status: 'upToDate' }), subscribe: () => () => {} }, getSelf: () => ({ id: viewer.did }), saveReview, retryLocalSave,
     displayNameFor: (did: string) => did === author.did ? 'Team Sakura' : undefined, hasPendingApprovalRequest: () => false } as unknown as Runtime
   const draw = () => act(() => render(<LanguageContext.Provider value="en">
     <ProjectReviews projectId={PROJECT_ID} runtime={runtime} />
@@ -172,4 +175,18 @@ it('still offers a work that only its own circle has answered, but not one the v
   show()
   await send()
   expect(titles()).toEqual(['Answered inside'])
+})
+
+it('offers nothing while announced history is still missing, then appears once it has arrived', async () => {
+  await add('Waiting')
+  network = { status: 'joined', peers: 1 }
+  const draw = show()
+  await send()
+  expect(panel()).toBeNull()
+  network = { status: 'joined', peers: 1, caughtUp: true }
+  draw()
+  expect(titles()).toEqual(['Waiting'])
+  network = { status: 'offline', peers: 0 }
+  draw()
+  expect(panel()).toBeNull()
 })

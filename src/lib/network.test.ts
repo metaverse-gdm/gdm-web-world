@@ -64,6 +64,30 @@ it('reports being caught up only once the announced history has arrived, and for
   } finally { network.dispose() }
 })
 
+it('is not caught up when an announced record arrives in a form it cannot read', async () => {
+  const [self, author, forwarder] = await identities()
+  const remote = await upsert(author)
+  const store = new Set<string>()
+  const changed = vi.fn()
+  const network = createNetwork({
+    identity: self, snapshot: () => [], has: key => store.has(key), changed,
+    receive: records => { for (const record of records) store.add(record.signature) },
+    receiveConfig: vi.fn(), broadcastConfig: vi.fn(), receivePresence: vi.fn(), announcePresence: vi.fn(), peerDisconnected: vi.fn(),
+  })
+  const emit = (type: number, data: unknown) => mist.listener?.(type, 'odd-peer', data, GLOBAL_ROOM_ID)
+  const batch = async (record: typeof remote) => encodeFrame(await makeWire(forwarder, { type: 'gdmw:sync-records', records: [record] }))
+  try {
+    network.start()
+    await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 0 }))
+    emit(EVENT_PEER_CONNECTED, 'joined')
+    emit(EVENT_RAW, encodeFrame(await makeWire(forwarder, { type: 'gdmw:sync-digest', keys: [remote.signature] })))
+    emit(EVENT_RAW, await batch({ ...remote, title: 'Altered' }))
+    expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 1 })
+    emit(EVENT_RAW, await batch(remote))
+    expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 1, caughtUp: true })
+  } finally { network.dispose() }
+})
+
 it('joins one room and verifies replayed records without trusting their forwarder', async () => {
   const [self, author, forwarder] = await identities()
   const local = await upsert(self)

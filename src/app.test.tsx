@@ -937,7 +937,8 @@ it.each([detailHash, feedbackHref(PROJECT_ID)])('leads from a message sent at %s
   const next = await upsert(await createDidIdentity(), { projectId: nextId, title: 'Fresh work', createdAt: Date.now(), updatedAt: Date.now() })
   projects = new Map([[PROJECT_ID, project], [nextId, next]])
   history.replaceState(null, '', entrance)
-  const { saveReview } = await setup('member')
+  const { saveReview, setNetwork } = await setup('member')
+  setNetwork({ status: 'joined', peers: 1, caughtUp: true })
   const input = () => host.querySelector<HTMLTextAreaElement>('.review-composer textarea')!
   const send = async () => {
     act(() => { input().value = 'Loved it'; input().dispatchEvent(new InputEvent('input', { bubbles: true })) })

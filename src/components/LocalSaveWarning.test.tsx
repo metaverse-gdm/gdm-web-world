@@ -24,7 +24,7 @@ vi.mock('../lib/mistClient', () => ({
 vi.mock('../lib/network', () => ({
   createNetwork: vi.fn(() => ({ start: vi.fn(), send: vi.fn(), sendProfile: vi.fn(), isWriter: () => false, dispose: vi.fn() })),
 }))
-vi.mock('../lib/vault/controllers', () => ({ createSharedVault: () => ({ panel: {}, dispose: vi.fn() }) }))
+vi.mock('../lib/vault/controllers', () => ({ createSharedVault: () => ({ panel: { getView: () => ({ status: 'upToDate' }), subscribe: () => () => {} }, dispose: vi.fn() }) }))
 
 const CATALOG_KEY = 'gdm-world:catalog:v1'
 let host: HTMLDivElement
