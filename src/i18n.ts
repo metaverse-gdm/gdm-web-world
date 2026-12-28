@@ -254,6 +254,10 @@ const ja = {
     hint: 'リンクを送った相手は、誰でも作品を見られます。感想とリアクションを送れるのは承認済みメンバーです。',
     share: 'リンクを共有', dismiss: '閉じる',
   },
+  feedbackRequest: {
+    text: 'この作品の感想を聞かせてください。',
+    question: (question: string) => `作者からの質問：${question}`,
+  },
   copied: 'コピーしました',
   copyFailed: 'コピーできませんでした',
   opensInNewTab: '（新しいタブで開く）',
@@ -906,6 +910,10 @@ const en: typeof ja = {
     title: 'Your work is posted. Want to hear what people think?',
     hint: 'Anyone you send the link to can see the work. Approved members can leave messages and reactions.',
     share: 'Share link', dismiss: 'Dismiss',
+  },
+  feedbackRequest: {
+    text: 'I’d love to hear what you think of this work.',
+    question: (question: string) => `Question from the author: ${question}`,
   },
   copied: 'Copied',
   copyFailed: 'Copy failed',
@@ -1560,6 +1568,10 @@ const zh: typeof ja = {
     title: '作品已发布。想听听大家的感想吗？',
     hint: '收到链接的人都可以查看作品。经批准的成员可以留言和添加表情回应。',
     share: '分享链接', dismiss: '关闭',
+  },
+  feedbackRequest: {
+    text: '欢迎告诉我你对这个作品的感想。',
+    question: (question: string) => `作者的提问：${question}`,
   },
   copied: '已复制',
   copyFailed: '复制失败',

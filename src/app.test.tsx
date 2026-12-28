@@ -1792,6 +1792,68 @@ it.each([
   expect(invite()).not.toBeNull()
 })
 
+const recentWork = (age = 0): Partial<typeof project> => ({ createdAt: Date.now() - age, updatedAt: Date.now() })
+const feedbackRequests = {
+  ja: ['この作品の感想を聞かせてください。', '作者からの質問：Was it fun?'],
+  en: ['I’d love to hear what you think of this work.', 'Question from the author: Was it fun?'],
+  zh: ['欢迎告诉我你对这个作品的感想。', '作者的提问：Was it fun?'],
+}
+async function pressShare(via: 'share' | 'copy', language: 'ja' | 'en' | 'zh' = 'en') {
+  const share = vi.fn().mockResolvedValue(undefined)
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { ...navigator, share: via === 'share' ? share : undefined, clipboard: { writeText } })
+  await act(async () => dialog().querySelector<HTMLButtonElement>(`button[aria-label="${messages[language].share}"]`)!.click())
+  return via === 'share' ? share : writeText
+}
+
+it.each(['ja', 'en', 'zh'] as const)('adds a feedback request and any question when authors share a recent work in %s', async language => {
+  localStorage.setItem('gdm-world:language', language)
+  const url = new URL(detailHash, location.href).href
+  const [request, question] = feedbackRequests[language]
+  for (const reviewQuestion of [undefined, 'Was it fun?']) {
+    project = { ...project, ...recentWork(), reviewQuestion }
+    projects = new Map([[PROJECT_ID, project]])
+    history.replaceState(null, '', detailHash)
+    await setup('author')
+    const lines = reviewQuestion ? [request, question] : [request]
+    expect(await pressShare('share', language)).toHaveBeenCalledExactlyOnceWith({ title: project.title, text: lines.join('\n'), url })
+    expect(await pressShare('copy', language)).toHaveBeenCalledExactlyOnceWith([...lines, url].join('\n'))
+    act(() => render(null, host))
+  }
+})
+
+it('adds the feedback request when sharing from the invitation after posting', async () => {
+  project = { ...project, ...recentWork(), reviewQuestion: 'Was it fun?' }
+  await postProject()
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { ...navigator, share: undefined, clipboard: { writeText } })
+  await act(async () => inviteButton('Share link').click())
+  expect(writeText).toHaveBeenCalledExactlyOnceWith([...feedbackRequests.en, new URL(detailHash, location.href).href].join('\n'))
+})
+
+it('stops adding the feedback request once 7 days have passed, even while the work stays open', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+  project = { ...project, ...recentWork(7 * 24 * 60 * 60_000), reviewQuestion: 'Was it fun?' }
+  projects = new Map([[PROJECT_ID, project]])
+  history.replaceState(null, '', detailHash)
+  await setup('author')
+  const url = new URL(detailHash, location.href).href
+  expect(await pressShare('copy')).toHaveBeenCalledExactlyOnceWith([...feedbackRequests.en, url].join('\n'))
+  now.mockReturnValue(Date.now() + 1)
+  expect(await pressShare('copy')).toHaveBeenCalledExactlyOnceWith(url)
+  expect(await pressShare('share')).toHaveBeenCalledExactlyOnceWith({ title: project.title, url })
+})
+
+it.each(['admin', 'member', 'public'] as const)('shares only the link of a recent work for a viewer who is not its author (%s)', async viewer => {
+  project = { ...project, ...recentWork(), reviewQuestion: 'Was it fun?' }
+  projects = new Map([[PROJECT_ID, project]])
+  history.replaceState(null, '', detailHash)
+  await setup(viewer)
+  const url = new URL(detailHash, location.href).href
+  expect(await pressShare('share')).toHaveBeenCalledExactlyOnceWith({ title: project.title, url })
+  expect(await pressShare('copy')).toHaveBeenCalledExactlyOnceWith(url)
+})
+
 it('ignores panel clicks and drags from the panel onto the backdrop', async () => {
   history.replaceState(null, '', detailHash)
   await setup()

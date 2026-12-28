@@ -1,6 +1,7 @@
 import { useContext, useId, useLayoutEffect, useRef } from 'preact/hooks'
 import { closeProjectRoute, readRoute } from '../hooks/useHashRoute'
 import { useMessages } from '../i18n'
+import { isRecentWork } from '../lib/projectSearch'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord } from '../lib/wires'
 import { personId } from '../lib/wires'
@@ -60,13 +61,19 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
     closeProjectRoute(projectId)
   }
 
-  async function shareProject(title: string) {
+  const isAuthor = !!project && personId(project) === runtime?.getSelf().id
+
+  async function shareProject({ title, createdAt, reviewQuestion }: ProjectRecord) {
     const target = dialog.current
     if (!active || !target) return
+    // Authors ask for feedback only while the work is new; everyone else shares just the link.
+    const text = isAuthor && isRecentWork({ createdAt }, Date.now())
+      ? [t.feedbackRequest.text, ...(reviewQuestion ? [t.feedbackRequest.question(reviewQuestion)] : [])].join('\n')
+      : undefined
     const url = new URL(`#/p/${projectId}`, location.href).href
     if (navigator.share) {
       try {
-        await navigator.share({ title, url })
+        await navigator.share({ title, ...(text ? { text } : {}), url })
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'AbortError')) {
           showToast({ message: t.shareFailed, kind: 'alert', target })
@@ -75,21 +82,21 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
       return
     }
     try {
-      await navigator.clipboard.writeText(url)
+      await navigator.clipboard.writeText(text ? `${text}\n${url}` : url)
       showToast({ message: t.copied, kind: 'status', target })
     } catch {
       showToast({ message: t.copyFailed, kind: 'alert', target })
     }
   }
 
-  const invite = invitesFeedback && project && personId(project) === runtime?.getSelf().id
+  const invite = invitesFeedback && project && isAuthor
     && <aside class="feedback-invite" aria-labelledby={inviteTitleId}>
       <div>
         <p id={inviteTitleId}><strong>{t.feedbackInvite.title}</strong></p>
         <p>{project.visibility ? t.visibility.readers[project.visibility] : t.feedbackInvite.hint}</p>
       </div>
       <div class="actions">
-        <button type="button" class="primary" onClick={() => void shareProject(project.title)}><Icon name="share" />{t.feedbackInvite.share}</button>
+        <button type="button" class="primary" onClick={() => void shareProject(project)}><Icon name="share" />{t.feedbackInvite.share}</button>
         <button type="button" onClick={() => {
           shareButton.current?.focus({ preventScroll: true })
           onInviteClose?.()
@@ -114,7 +121,7 @@ export function ProjectDialog({ projectId, project, active, runtime, failed, onE
       <div class="project-dialog-controls">
         {sound && <SoundToggle {...sound} />}
         {project && <button ref={shareButton} type="button" class="icon-button" aria-label={t.share} title={t.share}
-          onClick={() => void shareProject(project.title)}><Icon name="share" /></button>}
+          onClick={() => void shareProject(project)}><Icon name="share" /></button>}
         <button type="button" class="icon-button" aria-label={t.close} autoFocus onClick={dismiss}><Icon name="close" /></button>
       </div>
       {runtime && project
