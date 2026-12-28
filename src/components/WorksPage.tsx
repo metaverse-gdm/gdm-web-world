@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useAdultSettings } from '../hooks/useAdultSettings'
+import { useAwaitingFeedback } from '../hooks/useAwaitingFeedback'
 import { useRecentFilter } from '../hooks/useRecentFilter'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { listedProjects } from '../lib/adultContent'
@@ -13,6 +14,7 @@ import type { Runtime } from '../lib/runtime'
 import { isWaitingForPeers, RecentSyncStatus } from './EmptyCatalog'
 import { Icon } from './Icon'
 import { MeetupNote } from './MeetupNote'
+import { AwaitingFeedbackHint } from './AwaitingFeedback'
 import { SealedWaiting } from './Sealed'
 import { ProjectKindTabs } from './ProjectKindTabs'
 import type { KindFilter } from './ProjectKindTabs'
@@ -37,6 +39,7 @@ export function WorksPage({ runtime, failed = false, initialSearch, impressionsA
   const projects = runtime?.getCatalog().projects
   const visible = useMemo(() => projects ? listedProjects(projects.values(), adult) : [], [projects, adult])
   const { recent, recentAt, setRecent } = useRecentFilter(visible)
+  const awaiting = useAwaitingFeedback(runtime, visible, recentAt)
   const lastVisit = getPreviousVisit()
   const newProjects = useMemo(() => new Set(visible.filter(project => isNewSinceVisit(project.createdAt, lastVisit))
     .map(project => project.projectId)), [visible, lastVisit])
@@ -103,10 +106,12 @@ export function WorksPage({ runtime, failed = false, initialSearch, impressionsA
     <SealedWaiting runtime={runtime} />
     {recent && (runtime ? <RecentSyncStatus runtime={runtime}>{!shown.length && noMatches}</RecentSyncStatus>
       : <p role="status" class="works-empty">{failed ? t.startupError : t.catalogSyncing}</p>)}
+    {shown.some(entry => awaiting.has(entry.workId)) && <AwaitingFeedbackHint />}
     {shown.length ? <>
       <span role="status" class="sr-only">{t.results(shown.length)} {showNewCount && t.newWorkCount(newProjects.size)}</span>
       <ul class="works-list" ref={list} aria-label={t.garden.nav.works}>
-        {shown.map(entry => <WorkEntryCard key={entry.workId} entry={entry} isNew={newProjects.has(entry.workId)} />)}
+        {shown.map(entry => <WorkEntryCard key={entry.workId} entry={entry} isNew={newProjects.has(entry.workId)}
+          awaitsFeedback={awaiting.has(entry.workId)} />)}
       </ul>
     </> : !recent && noMatches}
   </section>

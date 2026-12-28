@@ -2,12 +2,14 @@ import type { ComponentChildren } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
 import { useAdultSettings } from '../hooks/useAdultSettings'
+import { useAwaitingFeedback } from '../hooks/useAwaitingFeedback'
 import { useRecentFilter } from '../hooks/useRecentFilter'
 import { listedProjects } from '../lib/adultContent'
 import { searchProjects } from '../lib/projectSearch'
 import type { GroupView } from '../lib/catalogStore'
 import type { Runtime } from '../lib/runtime'
 import type { ProjectRecord, StatsMetric } from '../lib/wires'
+import { AwaitingFeedbackHint } from './AwaitingFeedback'
 import { EmptyState } from './common'
 import { RecentSyncStatus } from './EmptyCatalog'
 import { Icon } from './Icon'
@@ -37,6 +39,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
   const adult = useAdultSettings()
   const entries = useMemo(() => listedProjects(projects.values(), adult), [projects, adult])
   const { recent, recentAt, setRecent } = useRecentFilter(entries)
+  const awaiting = useAwaitingFeedback(runtime, entries, recentAt)
   const tags = useMemo(() => [...new Set(entries.flatMap(project => project.tags))].sort((a, b) => a.localeCompare(b, locale)), [entries, locale])
   const tagOptions = useMemo(() => [{ value: '', label: t.allTags }, ...tags.map(value => ({ value, label: value }))], [tags, t.allTags])
   const activeTag = tags.includes(tag) ? tag : ''
@@ -102,7 +105,8 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
     </div>
     <span class="sr-only" role="status">{t.results(shown.length)}</span>
     {recent && entries.length > 0 && <RecentSyncStatus runtime={runtime} />}
-    <WorkList projects={shown} view={JSON.stringify([query, activeTag, recruitingOnly, recent, sort, kind])} label={label ?? t.catalog} groupFor={groupFor}
+    {shown.some(project => awaiting.has(project.projectId)) && <AwaitingFeedbackHint />}
+    <WorkList projects={shown} awaitingFeedback={awaiting} view={JSON.stringify([query, activeTag, recruitingOnly, recent, sort, kind])} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject || noTracking}
       impressionsActive={impressionsActive} runtime={runtime} />
     {shown.length === 0 && (entries.length === 0

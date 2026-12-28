@@ -162,3 +162,14 @@ it('does not appear for an edit, a failure, or before the message is saved on th
   await act(async () => host.querySelector<HTMLButtonElement>('.save-warning button')!.click())
   await vi.waitFor(() => expect(titles()).toEqual(['Waiting']))
 })
+
+it('still offers a work that only its own circle has answered, but not one the viewer has answered', async () => {
+  records.push(
+    await makeWire(author, { type: 'gdmw:group-upsert', groupId: GROUP, name: 'Moon', members: [author.did, other.did, viewer.did], createdAt: 2, updatedAt: 2, rev: 1 }),
+    await makeWire(other, { type: 'gdmw:group-membership', groupId: GROUP, joined: true, updatedAt: 3 }),
+    await makeWire(viewer, { type: 'gdmw:group-membership', groupId: GROUP, joined: true, updatedAt: 3 }),
+    await review(other, await add('Answered inside')), await review(viewer, await add('Answered by me')))
+  show()
+  await send()
+  expect(titles()).toEqual(['Answered inside'])
+})

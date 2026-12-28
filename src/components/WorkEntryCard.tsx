@@ -6,6 +6,7 @@ import { HomeToggle } from './AddToHome'
 import { LauncherIcon } from './LauncherIcon'
 import { isAdultWork } from '../lib/adultContent'
 import { AdultBadge } from './AdultGate'
+import { AwaitingFeedbackBadge } from './AwaitingFeedback'
 import { VisibilityBadge } from './Sealed'
 
 export function DetailLink({ projectId, title, className = 'home-detail-link', description, children }: {
@@ -21,7 +22,7 @@ export function DetailLink({ projectId, title, className = 'home-detail-link', d
     }}>{children ?? t.home.details}</a>
 }
 
-export function WorkEntryCard({ entry, isNew }: { entry: WorkEntry; isNew: boolean }) {
+export function WorkEntryCard({ entry, isNew, awaitsFeedback = false }: { entry: WorkEntry; isNew: boolean; awaitsFeedback?: boolean }) {
   const t = useMessages()
   const { title, url, projectId, project, device, ai, aiSplit } = entry
   const description = entry.description || entry.firstRun || entry.source
@@ -34,7 +35,7 @@ export function WorkEntryCard({ entry, isNew }: { entry: WorkEntry; isNew: boole
             aria-label={`${title} ${t.opensInNewTab}`}>{title}</a>}
       </h2>
       {isNew && <span class="sr-only">{t.newWork}</span>}
-      <p><VisibilityBadge visibility={project?.visibility} />{project && isAdultWork(project) && <AdultBadge />}{description}</p>
+      <p>{awaitsFeedback && <AwaitingFeedbackBadge />}<VisibilityBadge visibility={project?.visibility} />{project && isAdultWork(project) && <AdultBadge />}{description}</p>
       {device && <p class="works-device">{device}</p>}
       {aiSplit ? <dl class="works-ai" data-ai="optional">
         <div><dt>{t.home.aiWithout}</dt><dd>{aiSplit.url ?

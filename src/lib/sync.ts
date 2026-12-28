@@ -53,6 +53,10 @@ export function createHistorySync(options: {
   receive: (records: readonly VerifiedRecord[], live: boolean) => void
   send: (to: string | null, wire: Verified) => void
   isPeer: (id: string) => boolean
+  /** Called with the announced keys this device lacks, before they are requested. */
+  digest?: (from: string, wire: Extract<Verified, { type: 'gdmw:sync-digest' }>, missing: readonly string[]) => void
+  /** Called with the signatures of a history batch once it has been handled, including records that were refused. */
+  received?: (signatures: readonly string[]) => void
 }) {
   async function send(to: string | null, payload: WirePayload) {
     const identity = options.identity
@@ -82,6 +86,7 @@ export function createHistorySync(options: {
       const eligible = wire.keys.filter((key, index) => !options.has(key)
         && (!wire.statsDays || retainedStatsDay(wire.statsDays[index], now)))
       const keys = [...new Set(eligible)]
+      options.digest?.(from, wire, keys)
       if (keys.length) await send(from, { type: 'gdmw:sync-want', keys })
     } else if (wire.type === 'gdmw:sync-want') {
       const wanted = new Set(wire.keys)
@@ -108,6 +113,7 @@ export function createHistorySync(options: {
         if (record) { accepted.push(record); seen.add(record.signature) }
       }
       options.receive(accepted, false)
+      options.received?.(wire.records.map(record => record.signature))
     }
   }
   return { announce, handle }

@@ -6,6 +6,7 @@ import { localizedProject } from '../lib/localizedProject'
 import { coverFor } from '../lib/cover'
 import { isAdultWork } from '../lib/adultContent'
 import { AdultBadge, AdultCover } from './AdultGate'
+import { AwaitingFeedbackBadge } from './AwaitingFeedback'
 import { VisibilityBadge } from './Sealed'
 import { isHttpUrl, personId } from '../lib/wires'
 import type { GroupView } from '../lib/catalogStore'
@@ -20,18 +21,18 @@ import { GroupLink } from './Groups'
 import { Thumbnail } from './Thumbnail'
 import { ProjectReactions } from './ProjectReactions'
 
-export function ProjectCard({ project, group, onOpen, runtime, caption, isNew }: {
+export function ProjectCard({ project, group, onOpen, runtime, caption, isNew, awaitsFeedback }: {
   project: ProjectRecord; group?: GroupView; onOpen(): void; runtime: Runtime
-  caption?: ComponentChildren; isNew?: boolean
+  caption?: ComponentChildren; isNew?: boolean; awaitsFeedback?: boolean
 }) {
   const author = personId(project)
   return <ProjectCardView fields={project} projectId={project.projectId} updatedAt={project.updatedAt}
-    authorDid={author} authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} authorLegacyImage={getProfile(author, runtime)?.legacyImage} group={group} onOpen={onOpen} runtime={runtime} caption={caption} isNew={isNew} />
+    authorDid={author} authorName={getDisplayName(author, runtime)} authorImageCid={getProfile(author, runtime)?.imageCid} authorLegacyImage={getProfile(author, runtime)?.legacyImage} group={group} onOpen={onOpen} runtime={runtime} caption={caption} isNew={isNew} awaitsFeedback={awaitsFeedback} />
 }
 
-export function ProjectCardView({ fields, projectId, updatedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, onOpen, runtime, preview = false, caption, isNew }: {
+export function ProjectCardView({ fields, projectId, updatedAt, authorDid, authorName, authorImageCid, authorLegacyImage, group, onOpen, runtime, preview = false, caption, isNew, awaitsFeedback }: {
   fields: ProjectFields; projectId?: string; updatedAt: number; authorDid: string; authorName?: string; authorImageCid?: string; authorLegacyImage?: boolean; group?: GroupView
-  onOpen?(): void; preview?: boolean; runtime?: Runtime; caption?: ComponentChildren; isNew?: boolean
+  onOpen?(): void; preview?: boolean; runtime?: Runtime; caption?: ComponentChildren; isNew?: boolean; awaitsFeedback?: boolean
 }) {
   const t = useMessages()
   const language = useContext(LanguageContext)
@@ -69,6 +70,7 @@ export function ProjectCardView({ fields, projectId, updatedAt, authorDid, autho
       </h2>
       <p class="work-meta">
         {isNew && <span class="new-work-badge">{t.newWork}</span>}
+        {awaitsFeedback && <AwaitingFeedbackBadge />}
         <DateText at={updatedAt} dateOnly />
         <span class="sr-only">{t.author} </span>
         <AuthorLink did={authorDid} name={authorName} imageCid={authorImageCid} legacyImage={authorLegacyImage} link={!preview} />

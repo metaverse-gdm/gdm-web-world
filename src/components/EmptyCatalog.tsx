@@ -59,14 +59,15 @@ export function CatalogSyncStatus({ runtime }: { runtime: Runtime }) {
 }
 
 /** Whether the catalog may still be arriving from peers or from the vault restore. */
-export function useCatalogWaiting(runtime: Runtime) {
-  const vault = runtime.scopeVault
-  const [restoreStatus, setRestoreStatus] = useState(() => vault.getView().status)
-  const waitingForPeers = isWaitingForPeers(runtime)
+export function useCatalogWaiting(runtime: Runtime | undefined) {
+  const vault = runtime?.scopeVault
+  const [restoreStatus, setRestoreStatus] = useState(() => vault?.getView().status)
+  const waitingForPeers = !runtime || isWaitingForPeers(runtime)
   const waitingForVault = restoreStatus === 'searching' || restoreStatus === 'restoring'
     || restoreStatus === 'error' || restoreStatus === 'noProvider'
 
   useLayoutEffect(() => {
+    if (!vault) return
     const unsubscribe = vault.subscribe(view => setRestoreStatus(view.status))
     setRestoreStatus(vault.getView().status)
     return unsubscribe

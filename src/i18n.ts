@@ -314,7 +314,7 @@ const ja = {
   reviewQuestionFromAuthor: '作者からの質問',
   nextFeedback: {
     title: '感想を送りました。次はこの作品にも一言どうですか？',
-    hint: '登録から7日以内で、まだ感想もリアクションもない作品です。',
+    hint: '登録から7日以内で、作者本人と同じグループの人を除き、まだ感想もリアクションも届いていない作品です。',
   },
   reviewAnswer: {
     member: '下の入力欄からメッセージを送ると回答になります。',
@@ -336,6 +336,8 @@ const ja = {
   updatedFirst: '更新が新しい順',
   createdFirst: '投稿が新しい順',
   recentOnly: '登録から7日以内',
+  awaitingFeedback: 'まだ反応なし',
+  awaitingFeedbackHint: '「まだ反応なし」は、作者本人と同じグループの人を除き、感想もリアクションも届いていない作品です。',
   newWork: '新着',
   newWorkCount: (count: number) => `新着 ${count} 件`,
   results: (count: number) => `${count} 件のプロジェクト`,
@@ -965,7 +967,7 @@ const en: typeof ja = {
   reviewQuestionFromAuthor: 'Question from the author',
   nextFeedback: {
     title: 'Message sent. Care to write to one of these next?',
-    hint: 'Posted in the last 7 days, with no messages or reactions yet.',
+    hint: 'Posted in the last 7 days, with no messages or reactions yet from anyone outside the author’s groups.',
   },
   reviewAnswer: {
     member: 'To answer, send a message from the box below.',
@@ -987,6 +989,8 @@ const en: typeof ja = {
   updatedFirst: 'Recently updated',
   createdFirst: 'Recently posted',
   recentOnly: 'Posted in the last 7 days',
+  awaitingFeedback: 'No responses yet',
+  awaitingFeedbackHint: '“No responses yet” marks works with no messages or reactions from anyone outside the author’s groups.',
   newWork: 'New',
   newWorkCount: count => `${count} new ${count === 1 ? 'work' : 'works'}`,
   results: count => `${count} ${count === 1 ? 'project' : 'projects'}`,
@@ -1617,7 +1621,7 @@ const zh: typeof ja = {
   reviewQuestionFromAuthor: '作者的提问',
   nextFeedback: {
     title: '留言已发送。要不要也给这些作品留个言？',
-    hint: '这些是发布7天内、还没有留言和表情回应的作品。',
+    hint: '这些作品发布未超过7天，除作者本人和同一小组的成员外，还没有人留言或添加表情回应。',
   },
   reviewAnswer: {
     member: '在下方输入框发送留言，即可回答。',
@@ -1639,6 +1643,8 @@ const zh: typeof ja = {
   updatedFirst: '最近更新',
   createdFirst: '最近发布',
   recentOnly: '发布7天内',
+  awaitingFeedback: '暂无回应',
+  awaitingFeedbackHint: '“暂无回应”表示除作者本人和同一小组的成员外，还没有人留言或添加表情回应。',
   newWork: '新增',
   newWorkCount: count => `${count} 个新增作品`,
   results: count => `${count} 个项目`,
