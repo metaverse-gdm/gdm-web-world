@@ -254,6 +254,10 @@ const ja = {
     hint: 'リンクを送った相手は、誰でも作品を見られます。感想とリアクションを送れるのは承認済みメンバーです。',
     share: 'リンクを共有', dismiss: '閉じる',
   },
+  feedbackReturn: {
+    title: 'メンバーとして承認されました。この作品に感想を送れます。',
+    open: '感想欄へ戻る', dismiss: '閉じる',
+  },
   feedbackRequest: {
     text: 'この作品の感想を聞かせてください。',
     question: (question: string) => `作者からの質問：${question}`,
@@ -910,6 +914,10 @@ const en: typeof ja = {
     title: 'Your work is posted. Want to hear what people think?',
     hint: 'Anyone you send the link to can see the work. Approved members can leave messages and reactions.',
     share: 'Share link', dismiss: 'Dismiss',
+  },
+  feedbackReturn: {
+    title: 'You are approved as a member. You can now send feedback on this work.',
+    open: 'Back to the feedback form', dismiss: 'Dismiss',
   },
   feedbackRequest: {
     text: 'I’d love to hear what you think of this work.',
@@ -1568,6 +1576,10 @@ const zh: typeof ja = {
     title: '作品已发布。想听听大家的感想吗？',
     hint: '收到链接的人都可以查看作品。经批准的成员可以留言和添加表情回应。',
     share: '分享链接', dismiss: '关闭',
+  },
+  feedbackReturn: {
+    title: '你已获批成为成员，现在可以给这个作品发送感想了。',
+    open: '返回感想页面', dismiss: '关闭',
   },
   feedbackRequest: {
     text: '欢迎告诉我你对这个作品的感想。',

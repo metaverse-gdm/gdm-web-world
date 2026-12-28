@@ -30,6 +30,8 @@ import { sealedRef } from './test/vrm'
 import { CONNECTION_GRACE_MS } from './components/ConnectionNotice'
 import { CATALOG_GRACE_MS } from './components/EmptyCatalog'
 import { homeStore } from './lib/launcher/homeStore'
+import { feedbackReturn, rememberFeedbackReturn } from './lib/feedbackReturn'
+import { confirmAdultAge, setAdultMode } from './lib/adultContent'
 
 vi.mock('./lib/runtime', () => ({ createRuntime: vi.fn() }))
 vi.mock('@tik-choco/mistvault/preact', () => ({ ScopeVaultPanel: () => null, VaultPanel: () => null }))
@@ -181,6 +183,7 @@ async function setup(viewer: 'author' | 'admin' | 'member' | 'public' = 'public'
   const runtime = {
     getRequests: () => pendingRequests,
     hasPendingApprovalRequest: () => requested,
+    requestApproval: async () => { requested = true; refresh(); return true },
     identity: { did: id },
     getSelf: () => ({ id }),
     vrm: { own: () => undefined },
@@ -1041,6 +1044,95 @@ it('opens the request page from the work detail', async () => {
   await visit(dialog().querySelector('.feedback-notice a.button')!.getAttribute('href')!)
   await vi.waitFor(() => expect(dialog()).toBeNull())
   expect(host.querySelector('.join-guide')).not.toBeNull()
+})
+
+const returnGuide = () => host.querySelector<HTMLElement>('.feedback-return')
+const returnLink = () => returnGuide()?.querySelector('a')
+async function follow(link: HTMLAnchorElement) {
+  const keepPage = (event: Event) => event.preventDefault()
+  host.addEventListener('click', keepPage)
+  act(() => link.click())
+  host.removeEventListener('click', keepPage)
+  await visit(link.getAttribute('href')!)
+}
+
+it.each((['ja', 'en', 'zh'] as const).flatMap(language => [
+  { language, entrance: 'detail', link: '.feedback-notice a.button' },
+  { language, entrance: 'feedback', link: '.feedback-notice a.button' },
+  { language, entrance: 'feedback', link: '.footer-links a[href="#/new"]' },
+]))('leads from the $entrance link through $link and approval back to the message form in $language', async ({ language, entrance, link }) => {
+  localStorage.setItem('gdm-world:language', language)
+  history.replaceState(null, '', entrance === 'detail' ? detailHash : feedbackHref(PROJECT_ID))
+  const { id, roles, setRequested } = await setup()
+  const t = messages[language]
+  await follow(host.querySelector<HTMLAnchorElement>(link)!)
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(returnGuide()).toBeNull()
+  host.querySelector<HTMLInputElement>('main form input[name="name"]')!.value = 'Dummy'
+  await act(async () => { host.querySelector('main form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  await vi.waitFor(() => expect(host.querySelector('main')?.textContent).toContain(t.requestPending))
+  expect(returnGuide()).toBeNull()
+
+  roles.set(id, 'member')
+  const scrollTo = vi.spyOn(window, 'scrollTo')
+  setRequested(false)
+  expect(host.querySelector('.project-form')).not.toBeNull()
+  expect(returnGuide()?.textContent).toContain(t.feedbackReturn.title)
+  expect(returnGuide()?.textContent).toContain('Train timetable')
+  expect(scrollTo).toHaveBeenCalledWith(0, 0)
+
+  // It is still there on other pages, until the work is reached.
+  await visit('#/works')
+  expect(returnLink()?.textContent).toBe(t.feedbackReturn.open)
+  await follow(returnLink()!)
+  expect(location.hash).toBe(feedbackHref(PROJECT_ID))
+  expect(host.querySelector('.review-composer')).not.toBeNull()
+  expect(returnGuide()).toBeNull()
+  await vi.waitFor(() => expect(feedbackReturn()).toBeUndefined())
+  await visit('#/works')
+  expect(returnGuide()).toBeNull()
+})
+
+it('guides back after a reload, only once the work can be read', async () => {
+  rememberFeedbackReturn(PROJECT_ID)
+  projects = new Map()
+  const { setProjects } = await setup('member')
+  expect(returnGuide()).toBeNull()
+  expect(feedbackReturn()).toBe(PROJECT_ID)
+  setProjects(new Map([[PROJECT_ID, project]]))
+  expect(returnLink()?.getAttribute('href')).toBe(feedbackHref(PROJECT_ID))
+  setProjects(new Map())
+  expect(returnGuide()).toBeNull()
+})
+
+it('does not guide to adult works the viewer keeps hidden', async () => {
+  rememberFeedbackReturn(PROJECT_ID)
+  projects = new Map([[PROJECT_ID, { ...project, contentRating: 'adult' }]])
+  await setup('member')
+  expect(returnGuide()).toBeNull()
+  act(() => confirmAdultAge('blur'))
+  expect(returnGuide()).not.toBeNull()
+  act(() => setAdultMode('hide'))
+  expect(returnGuide()).toBeNull()
+})
+
+it('drops the guidance when dismissed and never shows it without a remembered work', async () => {
+  rememberFeedbackReturn(PROJECT_ID)
+  await setup('member')
+  act(() => returnGuide()!.querySelector('button')!.click())
+  expect(returnGuide()).toBeNull()
+  expect(feedbackReturn()).toBeUndefined()
+  await visit('#/people')
+  expect(returnGuide()).toBeNull()
+})
+
+it('does not remember a work when the request page is opened from elsewhere', async () => {
+  const { id, roles, setRequested } = await setup()
+  await follow(host.querySelector<HTMLAnchorElement>('.footer-links a[href="#/new"]')!)
+  roles.set(id, 'member')
+  setRequested(false)
+  expect(host.querySelector('.project-form')).not.toBeNull()
+  expect(returnGuide()).toBeNull()
 })
 
 it('waits for the work on the feedback entrance, then offers a way on', async () => {

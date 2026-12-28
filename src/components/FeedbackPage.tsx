@@ -32,7 +32,7 @@ export function FeedbackPage({ projectId, project, runtime }: { projectId: strin
       <ProjectReviews key={projectId} projectId={projectId} runtime={runtime} reviewQuestion={project.reviewQuestion}
         memberOnlyNotice={<div class="feedback-notice">
           <p>{t.feedback.memberOnly}</p>
-          <FeedbackApprovalStep runtime={runtime} />
+          <FeedbackApprovalStep projectId={projectId} runtime={runtime} />
           <p>{t.feedback.viaProfile}</p>
           <div class="feedback-contact">{authorLink}<ProfileLinks links={profile?.links} /></div>
         </div>} />

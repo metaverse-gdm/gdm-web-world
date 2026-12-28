@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact'
 import { useAction } from '../hooks/useAction'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { useMessages } from '../i18n'
+import { rememberFeedbackReturn } from '../lib/feedbackReturn'
 import { LocalSaveError } from '../lib/localSaveError'
 import type { Runtime } from '../lib/runtime'
 import { getDisplayName, getProfile } from '../lib/identity'
@@ -121,13 +122,13 @@ function ReviewItem({ runtime, review, justSent }: { runtime: Runtime; review: R
   </li>
 }
 
-/** The way to membership for viewers who cannot post yet. It only links to the request form. */
-export function FeedbackApprovalStep({ runtime }: { runtime: Runtime }) {
+/** The way to membership for viewers who cannot post yet. It links to the request form and remembers the work to come back to. */
+export function FeedbackApprovalStep({ projectId, runtime }: { projectId: string; runtime: Runtime }) {
   const t = useMessages()
   const pending = runtime.hasPendingApprovalRequest()
   return <>
     <p>{pending && <><span role="status">{t.requestPending}</span>{' '}</>}{t.feedback.afterApproval}</p>
-    {!pending && <div class="actions"><a class="button" href="#/new">{t.feedback.howToJoin}</a></div>}
+    {!pending && <div class="actions"><a class="button" href="#/new" onClick={() => rememberFeedbackReturn(projectId)}>{t.feedback.howToJoin}</a></div>}
   </>
 }
 
@@ -162,7 +163,7 @@ export function ProjectReviews({ projectId, runtime, reviewQuestion, memberOnlyN
       onDone={() => setSent({ to: projectId, at: Date.now() })} />
       : memberOnlyNotice ?? <div class="feedback-notice">
         <p>{t.feedback.approvalNeeded}</p>
-        <FeedbackApprovalStep runtime={runtime} />
+        <FeedbackApprovalStep projectId={projectId} runtime={runtime} />
       </div>}
     {!sentReview && next}
     {reviews.length ? <ul class="review-list">{reviews.flatMap(review => [

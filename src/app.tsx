@@ -32,6 +32,8 @@ import { ApprovalPrompt, ProjectForm } from './components/ProjectForm'
 import { AdminPage } from './components/Admin'
 import { SettingsPage } from './components/Settings'
 import { FeedbackPage } from './components/FeedbackPage'
+import { FeedbackReturn } from './components/FeedbackReturn'
+import { rememberFeedbackReturn } from './lib/feedbackReturn'
 import { DevelopersPage } from './components/DevelopersPage'
 import { developersPageEnabled, MEETUP_JOIN_URL } from './config'
 import { McpWriteDialog } from './components/McpWriteDialog'
@@ -368,6 +370,9 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
     }}>{t.skip}</a>
     {!personal && <Header runtime={runtime} page={navPage} unread={unread} lang={lang} setLang={setLang} sound={sound} />}
     <main id="main-content" tabIndex={-1} class="site-shell" ref={main}>
+      {/* The plaza fills the screen, so the guidance waits for the next page. */}
+      {!personal && runtime && route.page !== 'plaza' && <FeedbackReturn runtime={runtime} onRequestPage={route.page === 'new'}
+        openId={route.page === 'feedback' ? route.id : detailId} />}
       <div class={betweenGardenAndPlaza ? 'route-view route-view--garden-plaza' : 'route-view'} key={directoryRoute ? 'directory' : routeKey}>{content}</div>
     </main>
     {nextModalId && <ProjectDialog key={nextModalId} projectId={nextModalId} active={!!detailId}
@@ -380,7 +385,7 @@ function AppShell({ navigation, runtime, startupFailure, lang, setLang }: {
       <span>© GDM World</span>
       <ul class="footer-links">
         <li><a href={MEETUP_JOIN_URL} target="_blank" rel="noopener noreferrer">{t.meetup.footer}<span class="sr-only">{t.opensInNewTab}</span></a></li>
-        {canRequest && route.page !== 'new' && <li><a href="#/new">{t.requestAccess}</a></li>}
+        {canRequest && route.page !== 'new' && <li><a href="#/new" onClick={() => { if (route.page === 'feedback' && project) rememberFeedbackReturn(route.id) }}>{t.requestAccess}</a></li>}
         {developersPageEnabled() && <li><a href="#/developers" aria-current={route.page === 'developers' ? 'page' : undefined}>{t.developers.title}</a></li>}
         <li><a href="https://github.com/metaverse-gdm/gdm-web-world" target="_blank" rel="noopener noreferrer">GitHub<span class="sr-only">{t.opensInNewTab}</span></a></li>
       </ul>
