@@ -10,7 +10,7 @@ type Digest = Extract<Verified, { type: 'gdmw:sync-digest' }>
  * might be a response, so it keeps this device from being caught up until the page is reloaded.
  */
 export function createCatchUp({ has, changed }: { has: (key: string) => boolean; changed: () => void }) {
-  /** Connected peers, and whether each has listed its whole history. */
+  /** Connected peers, and whether each has finished its latest listing. Peers list their whole history again regularly. */
   const peers = new Map<string, boolean>()
   /** Announced catalog records that have not arrived. Kept across disconnections, since they are known to exist. */
   const wanted = new Set<string>()
@@ -36,8 +36,9 @@ export function createCatchUp({ has, changed }: { has: (key: string) => boolean;
       // Records can also come from the vault or this device's own copy.
       for (const key of wanted) if (has(key)) wanted.delete(key)
       if (!wire.statsDays) for (const key of missing) if (!handled.has(key)) wanted.add(key)
-      // A full digest may be followed by another. Statistics come after the catalog's digests, so they also mark their end.
-      if (peers.has(peer) && (wire.statsDays || wire.keys.length < LIMITS.syncKeys)) peers.set(peer, true)
+      // A full digest may be followed by another with keys not seen yet, also when the peer had finished an earlier listing.
+      // Statistics come after the catalog's digests, so they also mark their end.
+      if (peers.has(peer)) peers.set(peer, !!wire.statsDays || wire.keys.length < LIMITS.syncKeys)
       update()
     },
     /** Call once readable records have been handed to their stores. */

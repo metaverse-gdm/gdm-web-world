@@ -238,6 +238,9 @@ it('takes the mark away when a message arrives', async () => {
   drawWorks()
   expect(titles()).toEqual(['Waiting'])
   expect(badges()).toEqual([])
+  expect(hint()!.hasAttribute('data-held')).toBe(true)
+  toggleRecent()
+  toggleRecent()
   expect(hint()).toBeNull()
 })
 
@@ -252,10 +255,15 @@ it('marks nothing while a response may still be on its way', async () => {
   }
   setRestore('restored')
   expect(badges()).toEqual(['Waiting'])
+  expect(hint()!.hasAttribute('data-held')).toBe(false)
   state.caughtUp = false
   drawWorks()
   expect(titles()).toEqual(['Waiting'])
   expect(badges()).toEqual([])
+  expect(hint()!.hasAttribute('data-held')).toBe(true)
+  toggleRecent()
+  toggleRecent()
+  expect(hint()).toBeNull()
   state.caughtUp = true
   state.peers = 0
   drawWorks()

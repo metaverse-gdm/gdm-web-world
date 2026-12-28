@@ -6,7 +6,7 @@ import { identities, upsert } from '../test/fixtures'
 import { acquireRoom, createMistNode, EVENT_PEER_CONNECTED, EVENT_PEER_DISCONNECTED, EVENT_RAW, localNodeId } from './mistClient'
 import { createNetwork } from './network'
 import { createRuntime } from './runtime'
-import { decodeFrame, encodeFrame, recordChunks } from './sync'
+import { createHistorySync, decodeFrame, encodeFrame, recordChunks } from './sync'
 import { LIMITS, makeWire, readWire } from './wires'
 
 const mist = vi.hoisted(() => {
@@ -61,6 +61,44 @@ it('reports being caught up only once the announced history has arrived, and for
       expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 0 })
     }
     expect(seen).toEqual([true, true])
+  } finally { network.dispose() }
+})
+
+it('is not caught up between the digests of a repeated listing that ends with a new record', async () => {
+  const [self, author, forwarder] = await identities()
+  const history = (await Promise.all(Array.from({ length: LIMITS.syncKeys + 2 }, (_, index) => upsert(author, { rev: index + 1 }))))
+    .sort((a, b) => a.signature < b.signature ? -1 : 1)
+  const added = history.pop()!
+  const store = new Set(history.map(record => record.signature))
+  const listed: Uint8Array[] = []
+  const source = createHistorySync({ identity: forwarder, snapshot: () => history, has: () => true, receive: vi.fn(), isPeer: () => true,
+    send: (_, wire) => { listed.push(encodeFrame(wire)) } })
+  const changed = vi.fn()
+  const network = createNetwork({
+    identity: self, snapshot: () => [], has: key => store.has(key), changed,
+    receive: records => { for (const record of records) store.add(record.signature) },
+    receiveConfig: vi.fn(), broadcastConfig: vi.fn(), receivePresence: vi.fn(), announcePresence: vi.fn(), peerDisconnected: vi.fn(),
+  })
+  const emit = (type: number, data: unknown) => mist.listener?.(type, 'listing-peer', data, GLOBAL_ROOM_ID)
+  const waiting = { status: 'joined', peers: 1 }
+  try {
+    network.start()
+    await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith({ status: 'joined', peers: 0 }))
+    emit(EVENT_PEER_CONNECTED, 'joined')
+    await source.announce(null)
+    history.push(added)
+    await source.announce(null)
+    expect(listed).toHaveLength(4)
+    emit(EVENT_RAW, listed[0])
+    expect(changed).toHaveBeenLastCalledWith(waiting)
+    emit(EVENT_RAW, listed[1])
+    expect(changed).toHaveBeenLastCalledWith({ ...waiting, caughtUp: true })
+    emit(EVENT_RAW, listed[2])
+    expect(changed).toHaveBeenLastCalledWith(waiting)
+    emit(EVENT_RAW, listed[3])
+    expect(changed).toHaveBeenLastCalledWith(waiting)
+    emit(EVENT_RAW, encodeFrame(added))
+    expect(changed).toHaveBeenLastCalledWith({ ...waiting, caughtUp: true })
   } finally { network.dispose() }
 })
 

@@ -178,7 +178,7 @@ it('still offers a work that only its own circle has answered, but not one the v
 })
 
 it('offers nothing while announced history is still missing, then appears once it has arrived', async () => {
-  await add('Waiting')
+  const waiting = await add('Waiting')
   network = { status: 'joined', peers: 1 }
   const draw = show()
   await send()
@@ -186,7 +186,12 @@ it('offers nothing while announced history is still missing, then appears once i
   network = { status: 'joined', peers: 1, caughtUp: true }
   draw()
   expect(titles()).toEqual(['Waiting'])
-  network = { status: 'offline', peers: 0 }
+  expect(panel()!.hasAttribute('data-held')).toBe(false)
+  network = { status: 'joined', peers: 1 }
+  draw()
+  expect(panel()!.hasAttribute('data-held')).toBe(true)
+  records.push(await review(other, (await add('Answered meanwhile'))), await review(other, waiting))
+  network = { status: 'joined', peers: 1, caughtUp: true }
   draw()
   expect(panel()).toBeNull()
 })

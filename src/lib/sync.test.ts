@@ -3,7 +3,7 @@ import { identities, PROJECT_ID, upsert } from '../test/fixtures'
 import { DAY_MS } from './delegation'
 import { utcDay, utcDayStart } from './statsDays'
 import { createHistorySync } from './sync'
-import { makeWire } from './wires'
+import { LIMITS, makeWire } from './wires'
 
 afterEach(() => vi.useRealTimers())
 
@@ -106,4 +106,20 @@ it('negotiates signed stats through digests and filters expired data in all sync
   expect(send.mock.calls.map(([, wire]) => wire.records)).toEqual([[catalog], [fresh]])
   await remote.handle('sender', expiredReply)
   expect(receive).toHaveBeenCalledExactlyOnceWith([fresh], false)
+})
+
+it('finishes one listing before the next, even when they are requested together or one fails', async () => {
+  const [sender] = await identities()
+  const records = await Promise.all(Array.from({ length: LIMITS.syncKeys + 1 }, (_, index) => upsert(sender, { rev: index + 1 })))
+  const send = vi.fn()
+  const sync = createHistorySync({ identity: sender, snapshot: () => records, has: () => false, send, isPeer: () => true, receive: vi.fn() })
+  await Promise.all([sync.announce('a'), sync.announce(null), sync.announce('b')])
+  expect(send.mock.calls.map(([to, wire]) => [to, wire.keys.length])).toEqual(
+    ['a', null, 'b'].flatMap(to => [[to, LIMITS.syncKeys], [to, 1]]))
+  send.mockImplementationOnce(() => { throw new Error('Failed') })
+  const failing = sync.announce('a')
+  const next = sync.announce('b')
+  await expect(failing).rejects.toThrow('Failed')
+  await next
+  expect(send).toHaveBeenLastCalledWith('b', expect.objectContaining({ type: 'gdmw:sync-digest' }))
 })

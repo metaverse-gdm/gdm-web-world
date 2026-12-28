@@ -62,6 +62,24 @@ it('expects more after a full digest until a shorter one or statistics end it', 
   }
 })
 
+it('waits again while a peer that had finished lists its history anew in several digests', () => {
+  sync.connected('a')
+  sync.digest('a', digest(full), [])
+  sync.digest('a', digest(['x']), [])
+  expect(sync.get()).toBe(true)
+  sync.digest('a', digest(full), [])
+  vi.advanceTimersByTime(HOUR)
+  expect(sync.get()).toBe(false)
+  sync.digest('a', digest(full), ['key-1'])
+  receive('key-1')
+  expect(sync.get()).toBe(false)
+  sync.digest('a', digest(['x', 'response']), ['response'])
+  expect(sync.get()).toBe(false)
+  receive('response')
+  expect(sync.get()).toBe(true)
+  expect(changed).toHaveBeenCalledTimes(3)
+})
+
 it('never gives up on a record that has not arrived, whatever time passes or peers repeat', () => {
   sync.connected('a')
   sync.connected('b')

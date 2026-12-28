@@ -106,7 +106,7 @@ export function WorksPage({ runtime, failed = false, initialSearch, impressionsA
     <SealedWaiting runtime={runtime} />
     {recent && (runtime ? <RecentSyncStatus runtime={runtime}>{!shown.length && noMatches}</RecentSyncStatus>
       : <p role="status" class="works-empty">{failed ? t.startupError : t.catalogSyncing}</p>)}
-    {shown.some(entry => awaiting.has(entry.workId)) && <AwaitingFeedbackHint />}
+    {recent && <AwaitingFeedbackHint visible={shown.some(entry => awaiting.has(entry.workId))} />}
     {shown.length ? <>
       <span role="status" class="sr-only">{t.results(shown.length)} {showNewCount && t.newWorkCount(newProjects.size)}</span>
       <ul class="works-list" ref={list} aria-label={t.garden.nav.works}>

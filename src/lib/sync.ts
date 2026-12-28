@@ -63,7 +63,7 @@ export function createHistorySync(options: {
     const wire = await makeWire(identity, payload)
     if (options.identity === identity && (to === null || options.isPeer(to))) options.send(to, wire)
   }
-  async function announce(to: string | null) {
+  async function list(to: string | null) {
     const keys: string[] = []
     const stats: { signature: string; day: string }[] = []
     const now = Date.now()
@@ -79,6 +79,13 @@ export function createHistorySync(options: {
       if (to !== null && !options.isPeer(to)) return
       await send(to, { type: 'gdmw:sync-digest', keys: chunk.map(record => record.signature), statsDays: chunk.map(record => record.day) })
     }
+  }
+  let listing: Promise<void> = Promise.resolve()
+  /** One listing at a time: receivers tell where a listing ends by its order, so two must not be mixed. */
+  function announce(to: string | null) {
+    const next = listing.then(() => list(to))
+    listing = next.catch(() => {})
+    return next
   }
   async function handle(from: string, wire: Verified) {
     if (wire.type === 'gdmw:sync-digest') {

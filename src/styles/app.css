@@ -616,6 +616,7 @@ main:focus { outline: none; box-shadow: none; }
 .awaiting-feedback-badge { display: inline-block; flex: 0 0 auto; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 650; white-space: nowrap; color: var(--text); background-color: color-mix(in srgb, var(--surface) 82%, var(--primary)); }
 .works-card .awaiting-feedback-badge { margin-inline-end: 4px; vertical-align: middle; }
 .awaiting-feedback-hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+:is(.awaiting-feedback-hint, .next-feedback)[data-held] { visibility: hidden; }
 .awaiting-feedback-hint + .work-list { margin-top: 12px; }
 .work-meta time { flex-shrink: 0; }
 .work-meta .person-name, .work-meta .group-link { flex: 0 1 auto; min-width: 0; z-index: 2; }

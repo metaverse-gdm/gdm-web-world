@@ -105,7 +105,7 @@ export function CatalogPage({ projects, groupFor, trackProject, impressionsActiv
     </div>
     <span class="sr-only" role="status">{t.results(shown.length)}</span>
     {recent && entries.length > 0 && <RecentSyncStatus runtime={runtime} />}
-    {shown.some(project => awaiting.has(project.projectId)) && <AwaitingFeedbackHint />}
+    {recent && <AwaitingFeedbackHint visible={shown.some(project => awaiting.has(project.projectId))} />}
     <WorkList projects={shown} awaitingFeedback={awaiting} view={JSON.stringify([query, activeTag, recruitingOnly, recent, sort, kind])} label={label ?? t.catalog} groupFor={groupFor}
       trackProject={trackProject || noTracking}
       impressionsActive={impressionsActive} runtime={runtime} />
