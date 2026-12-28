@@ -26,6 +26,16 @@ export function EmojiPicker({ id, anchor, recent, onChoose, onClose }: {
       const popupWidth = Math.min(300, width - 16)
       popup.style.width = `${Math.max(0, popupWidth)}px`
       popup.style.left = `${Math.max(x + 8, Math.min(rect.left, x + width - 8 - popupWidth))}px`
+      const typing = popup.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement
+      if (typing) {
+        // The software keyboard leaves little room and can hide the anchor. Keep the field being typed in on screen instead.
+        const fitted = Math.max(0, Math.min(360, popup.scrollHeight + 2, height - 16))
+        popup.dataset.placement = 'below'
+        popup.style.top = `${Math.max(y + 8, Math.min(rect.bottom + 6, y + height - 8 - fitted))}px`
+        popup.style.maxHeight = `${fitted}px`
+        popup.scrollTop = popup.scrollHeight
+        return
+      }
       const below = y + height - 8 - rect.bottom - 6
       const above = rect.top - y - 8 - 6
       const flip = below < Math.min(360, popup.scrollHeight + 2) && above > below

@@ -15,6 +15,7 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<{ emoji: string; active: boolean }>()
   const [failed, setFailed] = useState(false)
+  const [lastSent, setLastSent] = useState<string>()
   const [unsaved, setUnsaved] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const member = !!runtime.getCatalog().roles.get(runtime.getSelf().id)
@@ -26,6 +27,9 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
     displayed.push({ emoji: pending.emoji, count: 1, mine: true })
   }
   const visible = displayed.filter(reaction => reaction.count > 0).sort((a, b) => b.count - a.count)
+  // A card has room for three. The viewer's own come first, or a reaction just sent would seem lost.
+  const rank = (reaction: typeof visible[number]) => !reaction.mine ? 2 : reaction.emoji === lastSent ? 0 : 1
+  const shown = compact ? new Set([...visible].sort((a, b) => rank(a) - rank(b)).slice(0, 3)) : undefined
   const capped = visible.filter(reaction => reaction.mine).length >= MAX_PROJECT_REACTIONS
   const closePicker = useCallback((restoreFocus: boolean) => {
     setOpen(false)
@@ -35,6 +39,7 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
     if (!member || pending || active && capped) return
     setFailed(false)
     setPending({ emoji, active })
+    if (active) setLastSent(emoji)
     try {
       await runtime.setReaction(projectId, emoji, active)
       setUnsaved(false)
@@ -53,7 +58,7 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
     finally { setRetrying(false) }
   }
   return <div class="project-reactions" data-compact={compact}>
-    {(compact ? visible.slice(0, 3) : visible).map(({ emoji, count, mine }) => {
+    {(shown ? visible.filter(reaction => shown.has(reaction)) : visible).map(({ emoji, count, mine }) => {
       const label = !member ? t.reactionsMember : mine ? t.removeReaction : capped ? t.reactionLimit : t.addReaction
       return <button key={emoji} type="button" class="reaction-chip" aria-label={`${emoji} ${count} · ${label}`} aria-pressed={mine}
         data-tooltip={label} disabled={!member} aria-disabled={!!pending || !mine && capped} onClick={event => {

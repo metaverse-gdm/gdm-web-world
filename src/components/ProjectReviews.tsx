@@ -84,7 +84,7 @@ function ReviewComposer({ runtime, projectId, review, questionId, onDone }: {
   </form>
 }
 
-function ReviewItem({ runtime, review }: { runtime: Runtime; review: ReviewRecord }) {
+function ReviewItem({ runtime, review, justSent }: { runtime: Runtime; review: ReviewRecord; justSent?: boolean }) {
   const t = useMessages()
   const author = personId(review)
   const self = runtime.getSelf().id
@@ -100,7 +100,7 @@ function ReviewItem({ runtime, review }: { runtime: Runtime; review: ReviewRecor
     if (wasEditing.current && !editing) editButton.current?.focus({ preventScroll: true })
     wasEditing.current = editing
   }, [editing])
-  return <li class="review-item">
+  return <li class="review-item" data-just-sent={justSent || undefined}>
     <div class="review-meta">
       <AuthorLink did={author} name={getDisplayName(author, runtime)} imageCid={getProfile(author, runtime)?.imageCid} legacyImage={getProfile(author, runtime)?.legacyImage} />
       <DateText at={review.createdAt} dateOnly />
@@ -140,12 +140,21 @@ export function ProjectReviews({ projectId, runtime, reviewQuestion, memberOnlyN
   const id = useId()
   const [sent, setSent] = useState<{ to: string; at: number }>()
   const catalog = runtime.getCatalog()
-  const member = !!catalog.roles.get(runtime.getSelf().id)
+  const self = runtime.getSelf().id
+  const member = !!catalog.roles.get(self)
   const reviews = catalog.reviews.get(projectId) ?? []
   // The same record decides who can read a message when it is sent.
   const visibility = catalog.projects.get(projectId)?.visibility ?? 'public'
   const questionId = reviewQuestion ? `${id}-question` : undefined
-  return <section class="project-reviews section-divider" aria-labelledby={id}>
+  const sentHere = member && sent?.to === projectId ? sent : undefined
+  // Newest first, so this is the message that was just sent.
+  const sentReview = sentHere && reviews.find(review => personId(review) === self)
+  const next = sentHere && <NextFeedback runtime={runtime} sentTo={sentHere.to} sentAt={sentHere.at} />
+  const section = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (sent) section.current?.querySelector('[data-just-sent]')?.scrollIntoView({ block: 'nearest' })
+  }, [sent])
+  return <section ref={section} class="project-reviews section-divider" aria-labelledby={id}>
     <h2 id={id} class="sr-only">{t.reviews}</h2>
     {reviewQuestion && <p id={questionId} class="review-question"><small>{t.reviewQuestionFromAuthor}</small>{reviewQuestion}
       <small class="review-answer-hint">{member ? t.reviewAnswer.member : t.reviewAnswer.visitor} {t.reviewAnswer.readers[visibility]}</small></p>}
@@ -155,9 +164,12 @@ export function ProjectReviews({ projectId, runtime, reviewQuestion, memberOnlyN
         <p>{t.feedback.approvalNeeded}</p>
         <FeedbackApprovalStep runtime={runtime} />
       </div>}
-    {member && sent?.to === projectId && <NextFeedback runtime={runtime} sentTo={sent.to} sentAt={sent.at} />}
-    {reviews.length ? <ul class="review-list">{reviews.map(review =>
-      <ReviewItem key={`${personId(review)}:${review.reviewId}`} runtime={runtime} review={review} />)}</ul>
+    {!sentReview && next}
+    {reviews.length ? <ul class="review-list">{reviews.flatMap(review => [
+      <ReviewItem key={`${personId(review)}:${review.reviewId}`} runtime={runtime} review={review} justSent={review === sentReview} />,
+      // Below the sent message: on a phone the panel would otherwise push it off the screen.
+      review === sentReview && <li key="next" class="review-next">{next}</li>,
+    ])}</ul>
       : null}
   </section>
 }

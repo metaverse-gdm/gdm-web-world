@@ -89,6 +89,22 @@ it('offers new works without any response only after a message is sent, linking 
   expect(panel()!.querySelector('a')!.getAttribute('href')).toBe(`#/p/${id}/feedback`)
 })
 
+it('keeps the message just sent directly below the form and in view, above the panel and older messages', async () => {
+  await add('Waiting')
+  records.push(await makeWire(other, { type: 'gdmw:review', projectId: PROJECT_ID, reviewId: crypto.randomUUID(), text: 'Older', createdAt: NOW - HOUR, updatedAt: NOW - HOUR }))
+  const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+  show()
+  expect(scrolled).not.toHaveBeenCalled()
+  await send()
+  const [mine, next, older] = host.querySelectorAll('.review-list > li')
+  expect(mine.querySelector('.review-text')?.textContent).toBe('Loved it')
+  expect(next.contains(panel())).toBe(true)
+  expect(older.querySelector('.review-text')?.textContent).toBe('Older')
+  expect(host.querySelectorAll('.next-feedback')).toHaveLength(1)
+  expect(scrolled.mock.contexts).toEqual([mine])
+  scrolled.mockRestore()
+})
+
 it('leaves out own, answered and older works, and shows nothing when none remain', async () => {
   await add('Own', HOUR, {}, viewer)
   await add('Old', 168 * HOUR + 1)

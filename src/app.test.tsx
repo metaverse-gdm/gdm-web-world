@@ -894,6 +894,22 @@ it('shows only the top three reactions on cards, hides zero counts and labels si
   expect(chips[3].getAttribute('aria-label')).toContain('🔥 1 ·')
 })
 
+it('shows the reaction just sent on a card even when three others are more popular', async () => {
+  history.replaceState(null, '', '#/')
+  const { setReactions } = await setup('member')
+  const popular = ['👍', '❤️', '😂'].map((emoji, index) => ({ emoji, count: 9 - index, mine: false }))
+  const own = ['🔥', '😎', '🎉'].map(emoji => ({ emoji, count: 2, mine: true }))
+  setReactions([...popular, ...own])
+  const chips = () => [...host.querySelectorAll('.reaction-chip')].map(chip => chip.textContent)
+  expect(chips()).toEqual(['🔥2', '😎2', '🎉2'])
+  setReactions(popular)
+  for (const [emoji, expected] of [['🔥', ['👍9', '❤️8', '🔥']], ['😎', ['👍9', '🔥', '😎']], ['🎉', ['🔥', '😎', '🎉']], ['👏', ['🔥', '😎', '👏']]] as const) {
+    act(() => host.querySelector<HTMLButtonElement>('.reaction-add')!.click())
+    await act(async () => document.querySelector<HTMLButtonElement>(`.emoji-picker button[aria-label="${emoji}"]`)!.click())
+    expect(chips()).toEqual(expected)
+  }
+})
+
 it('optimistically updates reaction chips and rolls back on failure', async () => {
   history.replaceState(null, '', '#/')
   const { setReaction, setReactions } = await setup('member')
