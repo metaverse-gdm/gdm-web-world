@@ -312,6 +312,10 @@ const ja = {
   reviews: 'メッセージ',
   reviewText: 'ひとことメッセージ',
   reviewQuestionFromAuthor: '作者からの質問',
+  nextFeedback: {
+    title: '感想を送りました。次はこの作品にも一言どうですか？',
+    hint: '登録から7日以内で、まだ感想もリアクションもない作品です。',
+  },
   reviewAnswer: {
     member: '下の入力欄からメッセージを送ると回答になります。',
     visitor: '回答を送れるのは、管理者に承認されたメンバーだけです。',
@@ -959,6 +963,10 @@ const en: typeof ja = {
   reviews: 'Messages',
   reviewText: 'Leave a message',
   reviewQuestionFromAuthor: 'Question from the author',
+  nextFeedback: {
+    title: 'Message sent. Care to write to one of these next?',
+    hint: 'Posted in the last 7 days, with no messages or reactions yet.',
+  },
   reviewAnswer: {
     member: 'To answer, send a message from the box below.',
     visitor: 'Only members approved by an administrator can answer.',
@@ -1607,6 +1615,10 @@ const zh: typeof ja = {
   reviews: '留言',
   reviewText: '留个言',
   reviewQuestionFromAuthor: '作者的提问',
+  nextFeedback: {
+    title: '留言已发送。要不要也给这些作品留个言？',
+    hint: '这些是发布7天内、还没有留言和表情回应的作品。',
+  },
   reviewAnswer: {
     member: '在下方输入框发送留言，即可回答。',
     visitor: '只有经管理员批准的成员才能回答。',

@@ -10,6 +10,7 @@ import { LIMITS, personId } from '../lib/wires'
 import type { ReviewRecord } from '../lib/wires'
 import { AuthorLink, ConfirmDialog, DateText, ErrorText, SaveWarning } from './common'
 import { Icon } from './Icon'
+import { NextFeedback } from './NextFeedback'
 
 function ReviewComposer({ runtime, projectId, review, questionId, onDone }: {
   runtime: Runtime; projectId: string; review?: ReviewRecord; questionId?: string; onDone?(): void
@@ -137,6 +138,7 @@ export function ProjectReviews({ projectId, runtime, reviewQuestion, memberOnlyN
 }) {
   const t = useMessages()
   const id = useId()
+  const [sent, setSent] = useState<{ to: string; at: number }>()
   const catalog = runtime.getCatalog()
   const member = !!catalog.roles.get(runtime.getSelf().id)
   const reviews = catalog.reviews.get(projectId) ?? []
@@ -147,11 +149,13 @@ export function ProjectReviews({ projectId, runtime, reviewQuestion, memberOnlyN
     <h2 id={id} class="sr-only">{t.reviews}</h2>
     {reviewQuestion && <p id={questionId} class="review-question"><small>{t.reviewQuestionFromAuthor}</small>{reviewQuestion}
       <small class="review-answer-hint">{member ? t.reviewAnswer.member : t.reviewAnswer.visitor} {t.reviewAnswer.readers[visibility]}</small></p>}
-    {member ? <ReviewComposer projectId={projectId} runtime={runtime} questionId={questionId} />
+    {member ? <ReviewComposer projectId={projectId} runtime={runtime} questionId={questionId}
+      onDone={() => setSent({ to: projectId, at: Date.now() })} />
       : memberOnlyNotice ?? <div class="feedback-notice">
         <p>{t.feedback.approvalNeeded}</p>
         <FeedbackApprovalStep runtime={runtime} />
       </div>}
+    {member && sent?.to === projectId && <NextFeedback runtime={runtime} sentTo={sent.to} sentAt={sent.at} />}
     {reviews.length ? <ul class="review-list">{reviews.map(review =>
       <ReviewItem key={`${personId(review)}:${review.reviewId}`} runtime={runtime} review={review} />)}</ul>
       : null}

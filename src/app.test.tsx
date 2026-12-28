@@ -932,6 +932,34 @@ it('lets a member write from the feedback entrance without recording a view or s
   expect(preferences.getRecentProjects()).toEqual([])
 })
 
+it.each([detailHash, feedbackHref(PROJECT_ID)])('leads from a message sent at %s to the feedback form of a new work', async entrance => {
+  const nextId = crypto.randomUUID()
+  const next = await upsert(await createDidIdentity(), { projectId: nextId, title: 'Fresh work', createdAt: Date.now(), updatedAt: Date.now() })
+  projects = new Map([[PROJECT_ID, project], [nextId, next]])
+  history.replaceState(null, '', entrance)
+  const { saveReview } = await setup('member')
+  const input = () => host.querySelector<HTMLTextAreaElement>('.review-composer textarea')!
+  const send = async () => {
+    act(() => { input().value = 'Loved it'; input().dispatchEvent(new InputEvent('input', { bubbles: true })) })
+    await act(async () => host.querySelector<HTMLButtonElement>('.review-send')!.click())
+  }
+  expect(host.querySelector('.next-feedback')).toBeNull()
+  await send()
+  await vi.waitFor(() => expect(host.querySelector('.next-feedback a')?.textContent).toBe('Fresh work'))
+  await act(async () => {
+    host.querySelector<HTMLAnchorElement>('.next-feedback a')!.click()
+    await vi.waitFor(() => expect(location.hash).toBe(feedbackHref(nextId)))
+  })
+  await vi.waitFor(() => expect(host.querySelector('main h1')?.textContent).toBe('Fresh work'))
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(host.querySelector('.next-feedback')).toBeNull()
+  expect(input().value).toBe('')
+  await send()
+  await vi.waitFor(() => expect(host.querySelector('.review-text')?.textContent).toBe('Loved it'))
+  expect(saveReview).toHaveBeenLastCalledWith(nextId, 'Loved it', undefined)
+  expect(host.querySelector('.next-feedback')).toBeNull()
+})
+
 it('tells an unapproved visitor why they cannot write and links to the author profile', async () => {
   history.replaceState(null, '', feedbackHref(PROJECT_ID))
   const { trackProject, setPlaying, setReviews } = await setup('public', undefined, undefined, [{ url: 'https://example.com/sakura', label: 'Sakura' }])

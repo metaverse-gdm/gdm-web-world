@@ -709,6 +709,17 @@ time { font-variant-numeric: tabular-nums; }
 .review-composer { gap: 4px; }
 .feedback-notice { display: grid; gap: 8px; }
 .feedback-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.next-feedback {
+  display: grid; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-m);
+  background-color: color-mix(in srgb, var(--surface) 92%, var(--primary)); font-size: 14px;
+}
+.next-feedback p { margin: 0; }
+.next-feedback p + p { color: var(--text-muted); font-size: 13px; }
+.next-feedback ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.next-feedback li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; overflow-wrap: anywhere; }
+.next-feedback li > * { min-width: 0; }
+.next-feedback a { display: inline-flex; align-items: center; min-height: 44px; }
+.next-feedback bdi { font-size: 12px; }
 .review-input {
   display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 3px;
   border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface);
