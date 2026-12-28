@@ -2,9 +2,16 @@ export const MAX_PROJECT_REACTIONS = 20
 export const MAX_RECENT_EMOJIS = 8
 export const COMMON_EMOJIS = [
   '👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👏', '🤔', '😍', '🙌', '💯', '⭐', '🎮', '🕹️', '👾',
-  '🏆', '💎', '🚀', '✨', '😎', '🥳', '😭', '😱', '🤯', '🥺', '👀', '💀', '🙏', '💪', '🌸', '🍵',
+  '🏆', '💎', '🚀', '✨', '😎', '🥳', '😭', '😱', '🥺', '👀', '💀', '🙏', '💪', '🌸', '🍵',
   '🐱', '🐶', '🌈', '⚡', '🎵', '🎨', '🧩', '🗡️',
 ] as const
+/** Reactions offered with their meaning. Only the emoji is recorded; the wording lives in i18n. */
+export const MEANING_EMOJIS = ['🔁', '🤯', '🛠️'] as const
+export type MeaningEmoji = typeof MEANING_EMOJIS[number]
+
+export function reactionMeaning(meanings: Record<MeaningEmoji, string>, emoji: string): string | undefined {
+  return Object.hasOwn(meanings, emoji) ? meanings[emoji as MeaningEmoji] : undefined
+}
 
 const flag = /^\p{Regional_Indicator}{2}$/u
 const keycap = /^[#*0-9]\uFE0F?\u20E3$/u

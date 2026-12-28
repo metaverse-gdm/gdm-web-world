@@ -1,6 +1,6 @@
 import { useCallback, useId, useRef, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
-import { MAX_PROJECT_REACTIONS } from '../lib/emoji'
+import { MAX_PROJECT_REACTIONS, reactionMeaning } from '../lib/emoji'
 import { LocalSaveError } from '../lib/localSaveError'
 import type { Runtime } from '../lib/runtime'
 import { ErrorText, SaveWarning } from './common'
@@ -60,12 +60,13 @@ export function ProjectReactions({ projectId, runtime, compact = false }: { proj
   return <div class="project-reactions" data-compact={compact}>
     {(shown ? visible.filter(reaction => shown.has(reaction)) : visible).map(({ emoji, count, mine }) => {
       const label = !member ? t.reactionsMember : mine ? t.removeReaction : capped ? t.reactionLimit : t.addReaction
-      return <button key={emoji} type="button" class="reaction-chip" aria-label={`${emoji} ${count} · ${label}`} aria-pressed={mine}
-        data-tooltip={label} disabled={!member} aria-disabled={!!pending || !mine && capped} onClick={event => {
+      const meaning = reactionMeaning(t.reactionMeanings, emoji)
+      return <button key={emoji} type="button" class="reaction-chip" aria-label={`${meaning ? `${emoji} ${meaning}` : emoji} ${count} · ${label}`} aria-pressed={mine}
+        data-tooltip={compact && meaning ? `${meaning} · ${label}` : label} disabled={!member} aria-disabled={!!pending || !mine && capped} onClick={event => {
           if (mine && count === 1 && document.activeElement === event.currentTarget) trigger.current?.focus({ preventScroll: true })
           void toggle(emoji, !mine)
         }}>
-        <span class="reaction-emoji">{emoji}</span>{count >= 2 && <span>{count}</span>}
+        <span class="reaction-emoji">{emoji}</span>{!compact && meaning && <span>{meaning}</span>}{count >= 2 && <span>{count}</span>}
       </button>
     })}
     {member && <button ref={trigger} type="button" class="reaction-button reaction-add" aria-label={t.addReaction}

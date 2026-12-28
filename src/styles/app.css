@@ -698,6 +698,9 @@ time { font-variant-numeric: tabular-nums; }
   min-height: 36px; padding: 0; border-color: transparent; background-color: transparent; font-size: 22px;
 }
 .emoji-option:is(:hover, :focus-visible) { background-color: var(--surface-muted); border-color: var(--line); }
+.emoji-picker-meanings { display: grid; gap: 3px; margin-bottom: 6px; }
+.emoji-picker-meanings .emoji-option { justify-content: flex-start; gap: 8px; padding-inline: 7px; border-color: var(--line); font-family: inherit; font-size: 14px; text-align: start; }
+.emoji-picker-meanings .reaction-emoji { font-size: 22px; }
 .emoji-picker-custom { display: flex; align-items: center; gap: 4px; margin-top: 10px; }
 .emoji-picker-custom input { flex: 1; min-width: 0; width: 100%; font-size: 16px; }
 .emoji-picker-custom input[aria-invalid="true"] { border-color: var(--danger); }

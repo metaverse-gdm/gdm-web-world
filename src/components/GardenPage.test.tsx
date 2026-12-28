@@ -212,6 +212,21 @@ it('links to all friends when the catalog has members', async () => {
   expect(host.querySelector('.garden-section-link')?.getAttribute('href')).toBe('#/people')
 })
 
+it('tells the author what a reaction with a meaning says and leaves other emojis as they are', async () => {
+  const { host, runtime, catalog, reviewer } = await setup()
+  const at = Date.now()
+  const sent = await Promise.all(['🛠️', '👍'].map(emoji => makeWire(reviewer, {
+    type: 'gdmw:reaction', projectId: PROJECT_ID, emoji, active: true, updatedAt: at,
+  })))
+  catalog.reactions.set(PROJECT_ID, {
+    byAuthor: new Map([[reviewer.did, new Map(sent.map(record => [record.emoji, record]))]]), firstReacted: new Map(sent.map(record => [record.emoji, at])),
+  })
+  act(() => render(<LanguageContext.Provider value="ja"><GardenPage runtime={runtime} /></LanguageContext.Provider>, host))
+  const news = host.querySelector('.garden-unread')!.textContent
+  expect(news).toContain('楓さんが「My project」に🛠️（自分も作りたくなった）を送りました')
+  expect(news).toContain('楓さんが「My project」に👍を送りました')
+})
+
 it('shows feedback signed before the previous visit beyond the feed limits until it is confirmed', async () => {
   const { host, runtime, catalog, reviewer } = await setup()
   const now = Date.now()

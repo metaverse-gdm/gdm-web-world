@@ -4,7 +4,7 @@ import { GLOBAL_ROOM_ID } from '../config'
 import type { DidIdentity } from '../crypto/didIdentity'
 import { approve, identities, PROJECT_ID, revoke, upsert } from '../test/fixtures'
 import { deriveCatalog, projectReactions, createRecordStore } from './catalogStore'
-import { COMMON_EMOJIS, MAX_PROJECT_REACTIONS, validEmoji } from './emoji'
+import { COMMON_EMOJIS, MAX_PROJECT_REACTIONS, MEANING_EMOJIS, validEmoji } from './emoji'
 import { createHistorySync } from './sync'
 import { createCatalogAdapter } from './vault/catalogAdapter'
 import { isCatalog, LIMITS, makeWire, readRecord, readWire } from './wires'
@@ -30,7 +30,7 @@ const remove = (from: DidIdentity, target: DidIdentity = author) => makeWire(fro
 })
 
 it('validates one emoji grapheme within 32 UTF-8 bytes', () => {
-  for (const emoji of [...COMMON_EMOJIS, '🇯🇵', '1️⃣', '👨‍👩‍👧', '👍🏽', '👩‍💻']) expect(validEmoji(emoji), emoji).toBe(true)
+  for (const emoji of [...COMMON_EMOJIS, ...MEANING_EMOJIS, '🇯🇵', '1️⃣', '👨‍👩‍👧', '👍🏽', '👩‍💻']) expect(validEmoji(emoji), emoji).toBe(true)
   for (const invalid of ['a', '👍👍', '', ' 👍', '👍 ', '🇯', '🇯🇵🇨🇳', '👨‍👩‍👧‍👦‍👨‍👩', 'a'.repeat(50), 1]) {
     expect(validEmoji(invalid), String(invalid)).toBe(false)
   }

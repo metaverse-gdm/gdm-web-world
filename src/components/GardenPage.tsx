@@ -5,6 +5,7 @@ import { useUnreadFeedback } from '../hooks/useUnreadFeedback'
 import { useAdultSettings } from '../hooks/useAdultSettings'
 import { listedProjects } from '../lib/adultContent'
 import { documentLanguages, LanguageContext, useMessages } from '../i18n'
+import { reactionMeaning } from '../lib/emoji'
 import { gardenEventKey } from '../lib/gardenFeed'
 import type { GardenEvent } from '../lib/gardenFeed'
 import { narrate } from '../lib/gardenNarration'
@@ -124,7 +125,7 @@ function FeedItem({ event, runtime, reviewText }: { event: GardenEvent; runtime:
   const feed = t.garden.feed
   const text = event.type === 'member.joined' ? feed[event.type](actorToken)
     : event.type === 'project.published' || event.type === 'standin.note' ? feed[event.type](actorToken, title ? titleToken : undefined)
-      : event.type === 'reaction.added' ? feed[event.type](actorToken, titleToken, event.emoji)
+      : event.type === 'reaction.added' ? feed[event.type](actorToken, titleToken, event.emoji, reactionMeaning(t.reactionMeanings, event.emoji))
         : feed[event.type](actorToken, titleToken)
   return <li class="garden-feed-item" data-mine={!!event.mine}>
     <span class="garden-feed-icon"><Icon name={eventIcons[event.type]} /></span>

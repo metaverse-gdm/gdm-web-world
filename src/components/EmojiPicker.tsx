@@ -1,7 +1,7 @@
 import { createPortal } from 'preact/compat'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useMessages } from '../i18n'
-import { COMMON_EMOJIS, validEmoji } from '../lib/emoji'
+import { COMMON_EMOJIS, MEANING_EMOJIS, reactionMeaning, validEmoji } from '../lib/emoji'
 import { Icon } from './Icon'
 
 export function EmojiPicker({ id, anchor, recent, onChoose, onClose }: {
@@ -70,6 +70,8 @@ export function EmojiPicker({ id, anchor, recent, onChoose, onClose }: {
     }
   }, [anchor, container, onClose])
 
+  // The emojis with a meaning are always listed first, so a bare duplicate would only take up room.
+  const others = recent.filter(emoji => !reactionMeaning(t.reactionMeanings, emoji))
   const options = (emojis: readonly string[]) => emojis.map(emoji =>
     <button type="button" key={emoji} class="emoji-option" aria-label={emoji} onClick={() => onChoose(emoji)}>{emoji}</button>)
   return createPortal(<div id={id} ref={panel} class="emoji-picker" role="dialog" aria-label={t.addReaction}
@@ -87,7 +89,12 @@ export function EmojiPicker({ id, anchor, recent, onChoose, onClose }: {
         }
       }
     }}>
-    {recent.length > 0 && <><p class="emoji-picker-label">{t.recentEmojis}</p><div class="emoji-picker-grid emoji-picker-recent">{options(recent)}</div></>}
+    <p class="emoji-picker-label">{t.meaningEmojis}</p>
+    <div class="emoji-picker-meanings">{MEANING_EMOJIS.map(emoji =>
+      <button type="button" key={emoji} class="emoji-option" onClick={() => onChoose(emoji)}>
+        <span class="reaction-emoji">{emoji}</span> <span>{t.reactionMeanings[emoji]}</span>
+      </button>)}</div>
+    {others.length > 0 && <><p class="emoji-picker-label">{t.recentEmojis}</p><div class="emoji-picker-grid emoji-picker-recent">{options(others)}</div></>}
     <p class="emoji-picker-label">{t.commonEmojis}</p>
     <div class="emoji-picker-grid">{options(COMMON_EMOJIS)}</div>
     <form class="emoji-picker-custom" onSubmit={event => {

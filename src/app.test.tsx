@@ -850,7 +850,7 @@ it('adds a member reaction using the picker, persists recents and toggles it in 
   const add = host.querySelector<HTMLButtonElement>('.reaction-add')!
   act(() => add.click())
   const picker = () => document.querySelector<HTMLElement>('.emoji-picker')!
-  expect(picker().querySelectorAll('.emoji-option')).toHaveLength(40)
+  expect(picker().querySelectorAll('.emoji-option')).toHaveLength(42)
   await act(async () => picker().querySelector<HTMLButtonElement>('button[aria-label="👍"]')!.click())
   expect(setReaction).toHaveBeenLastCalledWith(PROJECT_ID, '👍', true)
   const chip = host.querySelector<HTMLButtonElement>('.reaction-chip')!
@@ -884,6 +884,28 @@ it('adds a member reaction using the picker, persists recents and toggles it in 
   await act(async () => submit.click())
   expect(setReaction).toHaveBeenLastCalledWith(PROJECT_ID, '🇯🇵', true)
   expect(createLocalPreferences().getRecentEmojis()).toEqual(['🇯🇵', '👍'])
+})
+
+it('offers three reactions with their meaning, records only the emoji and shows the meaning in detail', async () => {
+  localStorage.setItem('gdm-world:language', 'ja')
+  history.replaceState(null, '', '#/')
+  const { setReaction } = await setup('member')
+  const picker = () => document.querySelector<HTMLElement>('.emoji-picker')!
+  const choices = () => [...picker().querySelectorAll<HTMLButtonElement>('.emoji-picker-meanings button')]
+  const labels = ['🔁 また遊びたい', '🤯 発想がすごい', '🛠️ 自分も作りたくなった']
+  for (const [index, emoji] of ['🔁', '🤯', '🛠️'].entries()) {
+    act(() => host.querySelector<HTMLButtonElement>('.reaction-add')!.click())
+    expect(choices().map(choice => choice.textContent)).toEqual(labels)
+    expect(picker().querySelector('.emoji-picker-recent')).toBeNull()
+    await act(async () => choices()[index].click())
+    expect(setReaction).toHaveBeenLastCalledWith(PROJECT_ID, emoji, true)
+  }
+  const cardChips = [...host.querySelectorAll('.reaction-chip')]
+  expect(cardChips.map(chip => chip.textContent)).toEqual(['🔁', '🤯', '🛠️'])
+  expect(cardChips[0].getAttribute('aria-label')).toContain('また遊びたい')
+  act(() => card().click())
+  expect([...dialog().querySelectorAll('.reaction-chip')].map(chip => chip.textContent))
+    .toEqual(['🔁また遊びたい', '🤯発想がすごい', '🛠️自分も作りたくなった'])
 })
 
 it('shows only the top three reactions on cards, hides zero counts and labels single reactions in detail', async () => {
