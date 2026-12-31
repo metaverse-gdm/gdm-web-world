@@ -18,6 +18,8 @@ export {
 }
 export const localNodeId = () => nodeId ??= crypto.randomUUID()
 let nodeId: string | undefined
+/** Only for tools that need a fixed ordering. Call before the node is created. */
+export function setLocalNodeId(id: string) { nodeId = id }
 let initializing: Promise<MistNode> | undefined
 const initializationBudget = createConnectionBudget()
 type EventListener = (type: number, from: string, payload: unknown, roomId: string) => void
